@@ -1,7 +1,9 @@
 #include <algorithm>
+#include <chrono>
 #include <iostream>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "RhiSwitch.hpp"
@@ -272,6 +274,94 @@ void TestZeroSizeGate() {
            "usable framebuffer publishes success");
 }
 
+// Issue #96: a new window stuck at 0x0 must fail explicitly within the
+// settle bound instead of parking in FirstFrame forever (observed hang 3/3
+// on Windows AMD with the recreated GL window reporting a degenerate size).
+void TestSettleFrameBound() {
+    Fixture f;
+    auto controller = f.MakeController();
+    controller->Request(RhiBackend::OpenGL);
+    controller->ProcessFrameBoundary();
+    Expect(controller->State() == RhiSwitchState::FirstFrame, "gate armed");
+    f.app.fbWidth = 0;
+    f.app.fbHeight = 0;
+    int boundaries = 0;
+    while (!controller->ExitRequested() && boundaries < 1000) {
+        controller->ProcessFrameBoundary();
+        ++boundaries;
+    }
+    Expect(boundaries == RhiSwitchController::kDefaultSettleMaxFrames,
+           "default frame budget is 120 boundaries");
+    Expect(boundaries < 1000, "settle gate is bounded, never hangs");
+    Expect(controller->ExitRequested(),
+           "degenerate framebuffer eventually requests an orderly exit");
+    Expect(controller->LastError() ==
+               "switch not settled: framebuffer 0x0 after 120 frames",
+           "explicit not-settled diagnostic");
+    std::string msg;
+    Expect(controller->ConsumeSwitchFailure(msg) && msg == controller->LastError(),
+           "not-settled publishes a switch-failure event");
+    controller->ProcessFrameBoundary();
+    Expect(controller->ExitRequested(), "exit state is terminal");
+    Expect(controller->Request(RhiBackend::Vulkan) ==
+               RhiSwitchRequestResult::Overlapping,
+           "no switch is accepted after the exit state");
+}
+
+void TestSettleTimeBound() {
+    Fixture f;
+    auto controller = f.MakeController();
+    // Wall-clock bound far below the frame bound: exit must come on the
+    // first boundary after the deadline, not after 120 frames.
+    controller->SetSettleBound(1200, std::chrono::milliseconds(5));
+    controller->Request(RhiBackend::OpenGL);
+    controller->ProcessFrameBoundary();
+    f.app.fbWidth = 0;
+    f.app.fbHeight = 0;
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    controller->ProcessFrameBoundary();
+    Expect(controller->ExitRequested(),
+           "wall-clock bound settles the gate before the frame bound");
+    Expect(controller->LastError().find("switch not settled: framebuffer 0x0") ==
+               0,
+           "time-bound exit keeps the not-settled diagnostic shape");
+}
+
+void TestSettleGateRearmsPerSwitch() {
+    Fixture f;
+    auto controller = f.MakeController();
+    controller->SetSettleBound(3, std::chrono::milliseconds(60000));
+    // First switch settles after two degenerate boundaries, then succeeds;
+    // the counter must not leak into the next gate arming.
+    controller->Request(RhiBackend::OpenGL);
+    controller->ProcessFrameBoundary();
+    f.app.fbWidth = 0;
+    f.app.fbHeight = 0;
+    controller->ProcessFrameBoundary();
+    controller->ProcessFrameBoundary();
+    Expect(controller->State() == RhiSwitchState::FirstFrame,
+           "two degenerate boundaries stay inside the 3-frame bound");
+    f.app.fbWidth = 320;
+    f.app.fbHeight = 240;
+    controller->ProcessFrameBoundary();
+    Expect(controller->State() == RhiSwitchState::Running,
+           "success clears the gate before the bound");
+    controller->Request(RhiBackend::Metal);
+    controller->ProcessFrameBoundary();
+    f.app.fbWidth = 0;
+    f.app.fbHeight = 0;
+    int boundaries = 0;
+    while (!controller->ExitRequested() && boundaries < 100) {
+        controller->ProcessFrameBoundary();
+        ++boundaries;
+    }
+    Expect(boundaries == 3,
+           "re-armed gate counts from zero for the new switch");
+    Expect(controller->LastError() ==
+               "switch not settled: framebuffer 0x0 after 3 frames",
+           "re-armed budget reports its own frame count");
+}
+
 void TestPreflightKeepsOldSession() {
     Fixture f;
     auto controller = f.MakeController();
@@ -356,6 +446,9 @@ int main() {
     TestRequestContract();
     TestSuccessfulSwitchCycle();
     TestZeroSizeGate();
+    TestSettleFrameBound();
+    TestSettleTimeBound();
+    TestSettleGateRearmsPerSwitch();
     TestPreflightKeepsOldSession();
     TestRecoveryAfterRetirement();
     TestRecoveryFailureExits();

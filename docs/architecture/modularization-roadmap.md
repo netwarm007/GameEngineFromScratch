@@ -321,7 +321,17 @@ states and requires the corresponding `SCENE_CYCLE_READY` log marker. Without
 this argument the ordinary Viewer load path is unchanged. CI sets
 `GEFS_SCREENSHOT_WAIT_FOR` to a readiness marker written only after the requested
 scene has rendered multiple frames; capture waits for it instead of relying on
-a fixed delay that can expire during scene uploads. Empty-scene and
+a fixed delay that can expire during scene uploads. A `-sceneCycle` run with no
+termination owner self-terminates (issue #96): 8 frames after `SCENE_CYCLE_READY`
+it logs `SCENE_CYCLE_QUIT` and requests an orderly exit with code 0, so automation
+that waits for process exit no longer hangs. Runs that do have an owner are left
+alone: a `-screenshot` argument or a `GEFS_SCREENSHOT_WAIT_FOR` marker keeps the
+existing in-app-capture or harness-driven exit, and the opt-in `--keep-open` flag
+suppresses auto-exit for interactive verification. In parallel, the runtime switch
+first-frame gate is bounded (issue #96): if the recreated window still reports a
+zero-size framebuffer after 120 frame boundaries or 10 s wall clock (whichever
+comes first), the switch is reported as a failed `switch not settled: framebuffer
+0x0 after N frames` and the driver exits nonzero instead of pausing forever. Empty-scene and
 same-name material retirement are checked by RenderServicesTest; native Metal
 buffer release and subsequent reuse are checked by MetalInitializationTest.
 

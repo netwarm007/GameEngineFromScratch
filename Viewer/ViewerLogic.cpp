@@ -15,6 +15,10 @@ int ViewerLogic::Initialize() {
     int result;
     m_SceneCycle = 0;
     m_SceneCycleTick = 0;
+    m_SceneCycleReady = false;
+    m_SceneCycleKeepOpen = false;
+    m_SceneCycleGate = false;
+    m_SceneCyclePostReadyTicks = 0;
     m_SceneCycleReadyPath.clear();
 
     if (!m_pApp) {
@@ -41,6 +45,19 @@ int ViewerLogic::Initialize() {
             m_SceneCycle = phase[0] - '0';
             continue;
         }
+        if (arg == "--keep-open") {
+            // Escape hatch: hold the window after the scene-cycle ready
+            // marker (interactive verification); never affects non-cycle use.
+            m_SceneCycleKeepOpen = true;
+            continue;
+        }
+        if (arg == "-screenshot") {
+            // An in-app screenshot owns the exit for this run (issue #96:
+            // gate-driven runs keep their existing termination path).
+            m_SceneCycleGate = true;
+            if (++i >= m_pApp->GetCommandLineArgumentsCount()) break;
+            continue;
+        }
         if (!arg.empty() && arg[0] == '-') {
             i++;
             continue;
@@ -53,6 +70,9 @@ int ViewerLogic::Initialize() {
         if (const char* path = std::getenv("GEFS_SCREENSHOT_WAIT_FOR")) {
             m_SceneCycleReadyPath = path;
         }
+        // A readiness marker or in-app screenshot means another path owns
+        // the termination (CI gates); do not auto-quit those runs (issue #96).
+        if (!m_SceneCycleReadyPath.empty()) m_SceneCycleGate = true;
         if (!m_SceneCycleReadyPath.empty()) {
             std::error_code error;
             std::filesystem::remove(m_SceneCycleReadyPath, error);
@@ -79,6 +99,20 @@ void ViewerLogic::Finalize() { cout << "[ViewerLogic] Finalize" << endl; }
 
 void ViewerLogic::Tick() {
     if (m_SceneCycle == 0) return;
+    if (m_SceneCycleReady) {
+        // Issue #96: without an owning gate the ready marker must also be
+        // the start of self-termination: a few settled frames stay available
+        // for capture, then the run quits on its own (exit code 0). Runs
+        // with a screenshot/gate consumer or --keep-open keep exiting
+        // through their existing owner (unchanged behavior).
+        if (m_SceneCycleGate || m_SceneCycleKeepOpen) return;
+        if (++m_SceneCyclePostReadyTicks == kSceneCycleQuitAfterFrames) {
+            cout << "SCENE_CYCLE_QUIT after " << m_SceneCyclePostReadyTicks
+                 << " post-ready frames" << endl;
+            m_pApp->RequestQuit();
+        }
+        return;
+    }
     ++m_SceneCycleTick;
     const char* scene = nullptr;
     if (m_SceneCycleTick == 8) scene = "Scene/billiard.ogex";
@@ -104,6 +138,7 @@ void ViewerLogic::Tick() {
             }
         }
         cout << "SCENE_CYCLE_READY phase=" << m_SceneCycle << endl;
+        m_SceneCycleReady = true;
     }
 }
 

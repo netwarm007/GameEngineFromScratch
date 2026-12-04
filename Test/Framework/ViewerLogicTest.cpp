@@ -106,6 +106,7 @@ void TestLoadingAndCycle() {
         Expect(scenes.loads == expected, "cycle preserves A/B and A/B/A loading order");
         logic.Finalize();
     }
+    app.quit = false;  // phase 1 self-terminates at tick 24 now (issue #96)
     app.args = {"Viewer", "-sceneCycle", "2"};
     logic.Initialize();
     scenes.result = -1;
@@ -119,6 +120,88 @@ void TestLoadingAndCycle() {
     for (int tick = 0; tick < 24; ++tick) logic.Tick();
     Expect(scenes.loads.size() == 1 && !app.quit,
            "new ordinary lifecycle does not retain previous cycle state");
+}
+
+void TestSceneCycleAutoQuit() {
+    TestApplication app;
+    TestScenes scenes;
+    ViewerLogic viewer(scenes);
+    IGameLogic& logic = viewer;
+    logic.SetAppPointer(&app);
+
+    // Default scene-cycle contract (issue #96): self-terminate 8 frames
+    // after ready (ready tick is 16 for phase 1).
+    app.args = {"Viewer", "-sceneCycle", "1"};
+    scenes.loads.clear();
+    Expect(logic.Initialize() == 0, "scene-cycle run initializes");
+    for (int tick = 0; tick < 23; ++tick) logic.Tick();
+    Expect(!app.quit, "ready tick alone does not quit");
+    logic.Tick();
+    Expect(app.quit, "scene cycle self-terminates 8 frames after ready");
+    Expect(scenes.loads ==
+               std::vector<std::string>{"Scene/splash.ogex", "Scene/billiard.ogex"},
+           "auto-quit keeps the scene load schedule");
+
+    // --keep-open escape hatch after the cycle argument pair.
+    app.quit = false;
+    app.args = {"Viewer", "-sceneCycle", "1", "--keep-open"};
+    scenes.loads.clear();
+    Expect(logic.Initialize() == 0, "keep-open cycle initializes");
+    for (int tick = 0; tick < 40; ++tick) logic.Tick();
+    Expect(!app.quit, "--keep-open holds the window past the quit budget");
+    Expect(scenes.loads ==
+               std::vector<std::string>{"Scene/splash.ogex", "Scene/billiard.ogex"},
+           "keep-open does not consume the scene-cycle argument pair");
+
+    // Flag order and a positional scene after the cycle still parse.
+    app.quit = false;
+    app.args = {"Viewer", "--keep-open", "-sceneCycle", "2", "Scene/custom.ogex"};
+    scenes.loads.clear();
+    Expect(logic.Initialize() == 0, "flag order and trailing scene are parsed");
+    for (int tick = 0; tick < 60; ++tick) logic.Tick();
+    Expect(!app.quit &&
+               scenes.loads == std::vector<std::string>{"Scene/custom.ogex",
+                                                        "Scene/billiard.ogex",
+                                                        "Scene/splash.ogex"},
+           "keep-open holds a phase-2 cycle with the positional scene");
+
+    // Interactive use without -sceneCycle is never force-quit.
+    app.quit = false;
+    app.args = {"Viewer", "--keep-open"};
+    scenes.loads.clear();
+    Expect(logic.Initialize() == 0 &&
+               scenes.loads == std::vector<std::string>{"Scene/splash.ogex"},
+           "plain startup still loads the splash scene");
+    for (int tick = 0; tick < 60; ++tick) logic.Tick();
+    Expect(!app.quit, "interactive use is not force-quit");
+
+    // A -screenshot argument means the in-app capture path owns the exit;
+    // the scene cycle must not preempt it (CI capture legs stay unchanged).
+    app.quit = false;
+    app.args = {"Viewer", "-sceneCycle", "1", "-screenshot", "frame.png"};
+    scenes.loads.clear();
+    Expect(logic.Initialize() == 0, "screenshot-gated cycle initializes");
+    for (int tick = 0; tick < 40; ++tick) logic.Tick();
+    Expect(!app.quit, "screenshot gate owns termination, no auto-quit");
+    Expect(scenes.loads ==
+               std::vector<std::string>{"Scene/splash.ogex", "Scene/billiard.ogex"},
+           "screenshot option value is not mistaken for the scene name");
+
+    // A readiness marker gate (GEFS_SCREENSHOT_WAIT_FOR) also owns termination.
+    const auto heldMarker = std::filesystem::temp_directory_path() /
+                            ("gefs-viewer-gate-" +
+                             std::to_string(std::chrono::steady_clock::now()
+                                                .time_since_epoch()
+                                                .count()));
+    Expect(SetMarkerPath(heldMarker), "gate marker path is configurable");
+    app.quit = false;
+    app.args = {"Viewer", "-sceneCycle", "1"};
+    Expect(logic.Initialize() == 0, "marker-gated cycle initializes");
+    for (int tick = 0; tick < 40; ++tick) logic.Tick();
+    Expect(!app.quit, "marker gate owns termination, no auto-quit");
+    Expect(std::filesystem::exists(heldMarker),
+           "marker-gated cycle still writes the readiness marker");
+    std::filesystem::remove(heldMarker);
 }
 
 void TestSceneCycleMarker() {
@@ -245,6 +328,7 @@ int main() {
     if (unsetenv("GEFS_SCREENSHOT_WAIT_FOR") != 0) return 1;
 #endif
     TestLoadingAndCycle();
+    TestSceneCycleAutoQuit();
     TestSceneCycleMarker();
     TestCameraInput();
 #if defined(_WIN32)
