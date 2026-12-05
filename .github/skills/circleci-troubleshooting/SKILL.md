@@ -158,9 +158,5 @@ description: Diagnose CircleCI pipelines for this project, including platform fa
   observations, and limitations. Preserve other revisions' records; correct
   or supplement a record only with evidence for that same revision. Merges
   require their own CI results, not their parents' results.
-- Do not update README or a shared "latest" result/index for routine acceptance.
-  README retains a fixed link to the records directory and changes only for
-  durable instructions, support, or behavior. Record-only commits use
-  `[ci skip]` and do not verify a new source revision.
 - Present a short table with platform, job number, status, failed step, and
   sanitized cause or next action. Include the pipeline link and revision.
