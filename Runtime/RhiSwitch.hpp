@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <functional>
 #include <string>
 
@@ -30,7 +31,10 @@ std::string_view RhiSwitchRequestResultName(RhiSwitchRequestResult result);
 // succeeds; recovery failure requests an orderly exit with both errors.
 // The retired session is never reused. Simulation stays paused until the
 // restored scene completes a rendered/presented frame (FirstFrame gate);
-// a zero-size framebuffer neither publishes success nor busy-waits.
+// the gate is bounded (issue #96): if no usable framebuffer arrives within
+// the settle budget (default: 120 frame boundaries or 10 s wall clock,
+// whichever comes first) the switch is reported as a failed, not-settled
+// switch and an orderly exit is requested instead of waiting forever.
 class RhiSwitchController {
    public:
     using BackendFactory =
@@ -57,6 +61,14 @@ class RhiSwitchController {
     // after main and secondary viewport submission).
     void ProcessFrameBoundary();
 
+    // Override the FirstFrame settle bound (defaults: 120 frame boundaries
+    // or 10 s wall clock, whichever comes first). A non-positive limit
+    // disables that check. Applies to the next gate arming; used by tests.
+    void SetSettleBound(int maxFrames, std::chrono::milliseconds maxTime);
+
+    static constexpr int kDefaultSettleMaxFrames = 120;
+    static constexpr std::chrono::milliseconds kDefaultSettleMaxTime{10000};
+
     RhiSwitchState State() const { return m_State; }
     bool IsSimulationPaused() const { return m_State != RhiSwitchState::Running; }
     bool ExitRequested() const { return m_State == RhiSwitchState::ExitRequested; }
@@ -77,6 +89,9 @@ class RhiSwitchController {
     // is recorded. Never recovers internally.
     int ActivateBackend(RhiBackend target);
     void RecoverPrevious(RhiBackend previous, const std::string& switchError);
+    // Arm the FirstFrame settle gate: resets the attempt counter and the
+    // wall-clock start so every gate entry gets the full budget.
+    void EnterFirstFrameGate();
 
     RuntimeRoot& m_Root;
     RhiStartupComposition& m_Composition;
@@ -96,6 +111,10 @@ class RhiSwitchController {
     std::string m_LastError;
     bool m_HasSwitchFailure = false;
     std::string m_SwitchFailureMsg;
+    int m_FirstFrameAttempts = 0;
+    std::chrono::steady_clock::time_point m_FirstFrameStart{};
+    int m_SettleMaxFrames = kDefaultSettleMaxFrames;
+    std::chrono::milliseconds m_SettleMaxTime = kDefaultSettleMaxTime;
 };
 
 }  // namespace My

@@ -76,8 +76,10 @@ void RhiSwitchController::ProcessFrameBoundary() {
 
     if (m_State == RhiSwitchState::FirstFrame) {
         // Publish success only after a rendered/presented frame at a usable
-        // framebuffer size; a minimized/zero-size window keeps waiting
-        // without busy-looping (one check per frame boundary).
+        // framebuffer size; a minimized/zero-size window waits without
+        // busy-looping (one check per frame boundary) but only up to the
+        // settle bound (issue #96): past it the switch is an explicit
+        // failure with a diagnostic and an orderly exit, never a hang.
         uint32_t width = 0, height = 0;
         if (m_FramebufferQuery) {
             m_FramebufferQuery(width, height);
@@ -89,7 +91,24 @@ void RhiSwitchController::ProcessFrameBoundary() {
             m_LastError.clear();
             std::cout << "RHI switch complete: "
                       << RhiBackendName(m_Composition.backend) << '\n';
+            return;
         }
+        ++m_FirstFrameAttempts;
+        const bool framesExhausted =
+            m_SettleMaxFrames > 0 && m_FirstFrameAttempts >= m_SettleMaxFrames;
+        const bool timeExhausted =
+            m_SettleMaxTime.count() > 0 &&
+            std::chrono::steady_clock::now() - m_FirstFrameStart >=
+                m_SettleMaxTime;
+        if (!framesExhausted && !timeExhausted) return;
+        m_State = RhiSwitchState::ExitRequested;
+        m_LastError = "switch not settled: framebuffer " +
+                      std::to_string(width) + "x" + std::to_string(height) +
+                      " after " + std::to_string(m_FirstFrameAttempts) +
+                      " frames";
+        m_HasSwitchFailure = true;
+        m_SwitchFailureMsg = m_LastError;
+        std::cerr << "RHI switch: " << m_LastError << "; exiting orderly\n";
         return;
     }
 
@@ -102,7 +121,19 @@ void RhiSwitchController::ProcessFrameBoundary() {
         RecoverPrevious(previous, m_LastError);
         return;
     }
+    EnterFirstFrameGate();
+}
+
+void RhiSwitchController::SetSettleBound(int maxFrames,
+                                         std::chrono::milliseconds maxTime) {
+    m_SettleMaxFrames = maxFrames;
+    m_SettleMaxTime = maxTime;
+}
+
+void RhiSwitchController::EnterFirstFrameGate() {
     m_State = RhiSwitchState::FirstFrame;
+    m_FirstFrameAttempts = 0;
+    m_FirstFrameStart = std::chrono::steady_clock::now();
 }
 
 int RhiSwitchController::ActivateBackend(RhiBackend target) {
@@ -215,7 +246,7 @@ void RhiSwitchController::RecoverPrevious(RhiBackend previous,
                       std::string(RhiBackendName(previous));
         m_HasSwitchFailure = true;
         m_SwitchFailureMsg = m_LastError;
-        m_State = RhiSwitchState::FirstFrame;
+        EnterFirstFrameGate();
         return;
     }
     m_LastError = "switch failed: " + switchError + "; recovery failed: " +
