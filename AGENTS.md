@@ -74,6 +74,9 @@
   scripts, assets, or tests is not exempt, even if the commit also changes
   documentation. A documentation-only commit does not verify a new source
   revision or supersede an existing verification record.
+- After all enabled CircleCI platforms pass for the exact revision, add its
+  revision-specific verification record using
+  [the CircleCI troubleshooting skill](.github/skills/circleci-troubleshooting/SKILL.md).
 - Do not imply untested configurations passed in verification records.
 - Known limitations of a roadmap-tracked effort (for example the memory
   allocator roadmap) belong in that roadmap's "Known limitations and follow-ups"
