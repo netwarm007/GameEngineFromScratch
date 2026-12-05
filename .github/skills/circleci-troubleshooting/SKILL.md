@@ -12,10 +12,6 @@ description: Diagnose CircleCI pipelines for this project, including platform fa
   Android is currently disabled. Treat `appveyor.yml` as a separate CI system.
 - Diagnose the requested branch and exact revision. Do not silently substitute
   the newest pipeline or assume a running, canceled, or skipped job passed.
-- If GitHub or CircleCI connectivity is unstable, compare DNS resolution using a
-  trusted DNS server. Treat DNS as one possible cause, preserve hostname and TLS
-  certificate verification, and do not change system DNS settings without
-  authorization.
 - Default to read-only investigation, except for the project rule to add a
   revision-specific verification record after all enabled platforms pass CI.
   Do not modify submodules, create
