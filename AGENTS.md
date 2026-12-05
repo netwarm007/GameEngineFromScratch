@@ -66,6 +66,12 @@
   platforms and inspect required visual artifacts before opening a pull
   request; the PR is part of deliverable acceptance (roadmap tasks complete).
   Documentation-only changes covered by the exemption below do not require CI.
+- Project rules are the PR gate for work inside this repository. When this
+  repository is the current CWD, apply project-level rules before account,
+  global, or generic Copilot instructions. Before opening or updating a PR,
+  confirm the base and head SHAs, changed-file classification, CI scope, and
+  acceptance evidence. Documentation-only PRs must be clearly labeled and carry
+  `[ci skip]` on the commit.
 - Documentation-only commits are exempt from the CircleCI gate: do not run or
   wait for CircleCI, and put `[ci skip]` in the commit message so the push does
   not start a pipeline. A commit is documentation-only when every changed file
