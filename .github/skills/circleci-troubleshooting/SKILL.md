@@ -28,9 +28,9 @@ description: Diagnose CircleCI pipelines for this project, including platform fa
 1. Before pushing CircleCI configuration, run `circleci config validate` once.
    Do not repeat YAML parsing or push a revision merely to discover a syntax
    error.
-2. Confirm CLI authentication with `circleci auth me`. If it fails, do not loop
-   on `circleci auth login`; report that the user must configure CircleCI
-   authentication through the system interface.
+2. When using the CLI, confirm authentication with `circleci auth me`. If it
+   fails, do not loop on `circleci auth login`; report that the user must
+   configure CircleCI authentication through the system interface.
 3. For iteration, when authentication is available, monitor an exact pushed
    revision with one command:
    `circleci run watch --sha "$(git rev-parse HEAD)" --failfast`.
