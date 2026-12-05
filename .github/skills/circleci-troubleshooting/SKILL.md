@@ -12,10 +12,6 @@ description: Diagnose CircleCI pipelines for this project, including platform fa
   Android is currently disabled. Treat `appveyor.yml` as a separate CI system.
 - Diagnose the requested branch and exact revision. Do not silently substitute
   the newest pipeline or assume a running, canceled, or skipped job passed.
-- If GitHub or CircleCI connectivity is unstable, compare DNS resolution using a
-  trusted DNS server. Treat DNS as one possible cause, preserve hostname and TLS
-  certificate verification, and do not change system DNS settings without
-  authorization.
 - Default to read-only investigation, except for the project rule to add a
   revision-specific verification record after all enabled platforms pass CI.
   Do not modify submodules, create
@@ -32,11 +28,11 @@ description: Diagnose CircleCI pipelines for this project, including platform fa
 1. Before pushing CircleCI configuration, run `circleci config validate` once.
    Do not repeat YAML parsing or push a revision merely to discover a syntax
    error.
-2. Confirm CLI authentication with `circleci auth me`. If it fails, do not loop
-   on `circleci auth login`; report that the user must configure CircleCI
-   authentication through the system interface.
-3. For iteration, when authentication is available, monitor an exact pushed
-   revision with one command:
+2. When using the CLI, confirm authentication with `circleci auth me`. If it
+   fails, do not loop on `circleci auth login`; report that the user must
+   configure CircleCI authentication through the system interface.
+3. For iteration, when the CLI and authentication are available, monitor an
+   exact pushed revision with one command:
    `circleci run watch --sha "$(git rev-parse HEAD)" --failfast`.
    This is more efficient than polling GitHub status or multiple job endpoints.
    For full-scope verification or when the CLI is unavailable, use one read-only
@@ -45,9 +41,11 @@ description: Diagnose CircleCI pipelines for this project, including platform fa
 4. For iteration, stop monitoring on the first failure; for full-scope
    verification, keep the background monitor collecting every enabled
    platform's terminal results while you retrieve
-   `circleci run get <run-id> --failure-report`. Start with the reported first
+   `circleci run get <run-id> --failure-report` when the CLI is available,
+   or inspect the first failed step through CircleCI's API or signed-in UI
+   otherwise. Start with the reported first
    failing step; do not fetch all logs for the workflow. Do not rerun a failed
-   job until that report identifies a transient or corrected cause.
+   job until the failure evidence identifies a transient or corrected cause.
 
 5. Record the pipeline number, branch, revision, workflow, and link. A workflow
    named `quick-*` (fast tests only) is not acceptance evidence; the full
@@ -160,9 +158,5 @@ description: Diagnose CircleCI pipelines for this project, including platform fa
   observations, and limitations. Preserve other revisions' records; correct
   or supplement a record only with evidence for that same revision. Merges
   require their own CI results, not their parents' results.
-- Do not update README or a shared "latest" result/index for routine acceptance.
-  README retains a fixed link to the records directory and changes only for
-  durable instructions, support, or behavior. Record-only commits use
-  `[ci skip]` and do not verify a new source revision.
 - Present a short table with platform, job number, status, failed step, and
   sanitized cause or next action. Include the pipeline link and revision.
