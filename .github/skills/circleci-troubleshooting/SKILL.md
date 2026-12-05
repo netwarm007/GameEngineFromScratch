@@ -41,9 +41,11 @@ description: Diagnose CircleCI pipelines for this project, including platform fa
 4. For iteration, stop monitoring on the first failure; for full-scope
    verification, keep the background monitor collecting every enabled
    platform's terminal results while you retrieve
-   `circleci run get <run-id> --failure-report`. Start with the reported first
+   `circleci run get <run-id> --failure-report` when the CLI is available,
+   or inspect the first failed step through CircleCI's API or signed-in UI
+   otherwise. Start with the reported first
    failing step; do not fetch all logs for the workflow. Do not rerun a failed
-   job until that report identifies a transient or corrected cause.
+   job until the failure evidence identifies a transient or corrected cause.
 
 5. Record the pipeline number, branch, revision, workflow, and link. A workflow
    named `quick-*` (fast tests only) is not acceptance evidence; the full
