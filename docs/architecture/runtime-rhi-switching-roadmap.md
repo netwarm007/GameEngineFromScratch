@@ -26,10 +26,12 @@ composition with same-backend reconstruction, hardening, and the native
 reconstruction matrix are implemented and verified by full native
 three-platform CI (pipeline 1138). The M3 checkpoint is human-confirmed;
 the integration merge into `feat/runtime-rhi-build` is verified separately
-(pipeline 1139). M4 (cross-backend switching) is in progress under the
-execution plan below. UI rollout (M5) remains a separate checkpoint
-requiring human confirmation. Deliverable acceptance is the later all-roadmap +
-three-platform-CI + PR gate.
+(pipeline 1139). M4 (cross-backend switching) and M5 (UI rollout) have also
+landed: runtime backend switching with the geometry-preservation fixes and
+the per-backend visual/layout acceptance matrix are merged to `master`
+(PR #94, verification records `7262cdcb`, `0f5492a3907bee3e0271f1b1eb58826136f69adf.md`).
+The M0-M5 chain is delivered on `master`; remaining roadmap items are
+tracked as open work items (K-cards) rather than milestone gates.
 
 The working branch was fast-forwarded to master
 `175d3567bb032e5356a8b537b5c5bb5f50edc6b2` before preparing this draft.
