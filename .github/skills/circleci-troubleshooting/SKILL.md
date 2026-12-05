@@ -1,6 +1,6 @@
 ---
 name: circleci-troubleshooting
-description: Diagnose CircleCI pipelines for this project, including platform failures, inaccessible submodule revisions, and credential-safe log summaries. Use when investigating CircleCI builds, tests, checkout failures, or cross-platform regressions.
+description: Diagnose CircleCI pipelines and author revision-specific verification records for this project, including platform failures, inaccessible submodule revisions, and credential-safe log summaries. Use when investigating CircleCI builds, tests, checkout failures, cross-platform regressions, or recording verification after all enabled platforms pass for an exact revision.
 ---
 
 # CircleCI troubleshooting
