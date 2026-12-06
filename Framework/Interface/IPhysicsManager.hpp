@@ -1,12 +1,12 @@
 #pragma once
 #include <vector>
 
-#include "IRuntimeModule.hpp"
+#include "IFrameModule.hpp"
 #include "SceneGeometryNode.hpp"
 #include "SceneObjectGeometry.hpp"
 
 namespace My {
-_Interface_ IPhysicsManager : _inherits_ IRuntimeModule {
+_Interface_ IPhysicsManager : _inherits_ IFrameModule {
    public:
     IPhysicsManager() = default;
     virtual ~IPhysicsManager() = default;

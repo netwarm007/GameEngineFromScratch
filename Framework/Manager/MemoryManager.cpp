@@ -28,8 +28,6 @@ void MemoryManager::Finalize() {
     assert(m_mapMemoryAllocationInfo.empty());
 }
 
-void MemoryManager::Tick() {}
-
 void* MemoryManager::Register(void* p, size_t size, bool aligned) {
     if (p) {
         lock_guard<mutex> lock(m_Mutex);

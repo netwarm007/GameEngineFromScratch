@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "IApplication.hpp"
+#include "IFrameModule.hpp"
 #include "IPlatformHost.hpp"
 #include "IRenderBackend.hpp"
 #include "MemorySystem.hpp"
@@ -45,7 +46,7 @@ class RuntimeRoot {
 
     // Borrowed frame participants in the desired tick order; the caller
     // rebuilds the plan when session modules are replaced.
-    void SetFramePlan(std::vector<IRuntimeModule*> plan);
+    void SetFramePlan(std::vector<IFrameModule*> plan);
 
     // Startup: backend graphics resources -> GUI platform binding -> engine
     // memory system -> persistent modules -> session activation. On failure
@@ -90,7 +91,7 @@ class RuntimeRoot {
     bool m_GuiPlatformInitialized = false;
     RuntimeModuleGroup m_Persistent;
     RenderSessionSlot m_Session;
-    std::vector<IRuntimeModule*> m_FramePlan;
+    std::vector<IFrameModule*> m_FramePlan;
     std::unique_ptr<MemorySystem> m_pMemorySystem;
 };
 

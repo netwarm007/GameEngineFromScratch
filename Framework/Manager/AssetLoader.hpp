@@ -14,7 +14,6 @@ class AssetLoader : _implements_ IAssetLoader {
     ~AssetLoader() override = default;
     int Initialize() override; 
     void Finalize() override {}
-    void Tick() override {}
 
     bool AddSearchPath(const char* path) override;
 

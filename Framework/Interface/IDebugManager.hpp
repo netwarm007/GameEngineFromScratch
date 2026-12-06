@@ -1,9 +1,9 @@
 #pragma once
 #ifdef DEBUG
-#include "IRuntimeModule.hpp"
+#include "IFrameModule.hpp"
 
 namespace My {
-_Interface_ IDebugManager : _inherits_ IRuntimeModule {
+_Interface_ IDebugManager : _inherits_ IFrameModule {
    public:
     IDebugManager() = default;
     virtual ~IDebugManager() = default;

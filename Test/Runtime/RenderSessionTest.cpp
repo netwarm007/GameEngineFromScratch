@@ -21,7 +21,7 @@ void Expect(bool condition, const char* message) {
     }
 }
 
-class RecordingModule : _implements_ IRuntimeModule {
+class RecordingModule : _implements_ IFrameModule {
    public:
     RecordingModule(std::string name, std::vector<std::string>& events)
         : m_Name(std::move(name)), m_Events(events) {}
@@ -171,7 +171,7 @@ void TestFrameOrderPreserved() {
 
     // The caller composes the interleaved frame order; the session boundary
     // must not force a persistent-then-session grouping.
-    const std::array<IRuntimeModule*, 4> frame = {&p1, &s1, &p2, &s2};
+    const std::array<IFrameModule*, 4> frame = {&p1, &s1, &p2, &s2};
     TickFrame(frame);
     Expect(events == std::vector<std::string>{"tick p1", "tick s1", "tick p2",
                                               "tick s2"},
@@ -183,7 +183,7 @@ void TestFrameOrderPreserved() {
     root.Session().Register(s3);
     Expect(root.Session().Activate() == 0, "new session participants");
     events.clear();
-    const std::array<IRuntimeModule*, 3> nextFrame = {&p1, &s3, &p2};
+    const std::array<IFrameModule*, 3> nextFrame = {&p1, &s3, &p2};
     TickFrame(nextFrame);
     Expect(events == std::vector<std::string>{"tick p1", "tick s3", "tick p2"},
            "reconstruction swaps participants without reordering the frame");

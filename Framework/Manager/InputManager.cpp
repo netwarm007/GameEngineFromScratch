@@ -22,8 +22,6 @@ void InputManager::Finalize() {
     m_bRightKeyPressed = false;
 }
 
-void InputManager::Tick() {}
-
 void InputManager::UpArrowKeyDown() {
     m_GameLogic.OnUpKeyDown();
     if (!m_bUpKeyPressed) {
