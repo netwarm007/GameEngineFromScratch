@@ -19,7 +19,6 @@ class MemoryManager : _implements_ IMemoryManager {
     ~MemoryManager() override = default;
     int Initialize() override;
     void Finalize() override;
-    void Tick() override;
 
     void* AllocatePage(size_t size) override;
     void* AllocateAlignedPage(size_t size, size_t alignment) override;

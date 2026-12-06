@@ -1,6 +1,8 @@
 #include "GfxConfiguration.hpp"
 #include "config.h"
 
+#include "IFrameModule.hpp"
+
 #include "AnimationManager.hpp"
 #include "AssetLoader.hpp"
 #include "DebugManager.hpp"
@@ -365,10 +367,9 @@ int main(int argc, char** argv) {
     }
     root.SetHost(app, *platformHost, *renderBackend);
     auto buildFramePlan = [&] {
-        std::vector<IRuntimeModule*> plan = {
-            &animationManager, &splashSequence, &assetLoader, graphicsManager,
-            &inputManager, &memoryManager, &physicsManager, pipelineStateManager,
-            &sceneManager, &gameLogic};
+        std::vector<IFrameModule*> plan = {
+            &animationManager, &splashSequence, graphicsManager,
+            &physicsManager, &sceneManager, &gameLogic};
 #ifdef DEBUG
         plan.push_back(&debugManager);
 #endif
@@ -377,9 +378,7 @@ int main(int argc, char** argv) {
     // Simulation pauses during a switch; rendering, input, and asset loading
     // continue (no catch-up interval accumulates).
     auto buildPausedFramePlan = [&] {
-        std::vector<IRuntimeModule*> plan = {
-            &assetLoader, graphicsManager, &inputManager, &memoryManager,
-            pipelineStateManager};
+        std::vector<IFrameModule*> plan = {graphicsManager};
 #ifdef DEBUG
         plan.push_back(&debugManager);
 #endif

@@ -1,5 +1,5 @@
 #pragma once
-#include "IRuntimeModule.hpp"
+#include "IFrameModule.hpp"
 
 #include <memory>
 #include <optional>
@@ -9,7 +9,7 @@
 namespace My {
 class IRhiSelectionProvider;
 
-_Interface_ IGraphicsManager : _inherits_ IRuntimeModule {
+_Interface_ IGraphicsManager : _inherits_ IFrameModule {
    public:
     IGraphicsManager() = default;
     virtual ~IGraphicsManager() = default;

@@ -13,8 +13,6 @@ _Interface_ IRuntimeModule {
     virtual int Initialize() = 0;
     virtual void Finalize() = 0;
 
-    virtual void Tick() = 0;
-
     void SetAppPointer(IApplication* pApp) { m_pApp = pApp; }
 
    protected:

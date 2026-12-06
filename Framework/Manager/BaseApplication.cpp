@@ -87,7 +87,7 @@ void BaseApplication::ReleaseMemorySystem() {
 // One cycle of the main loop
 void BaseApplication::Tick() {
     if (m_pMemorySystem) m_pMemorySystem->BeginFrame();
-    TickFrame(runtime_modules.GetInitializedModules());
+    TickFrame(runtime_modules.GetFrameModules());
 }
 
 void BaseApplication::SetCommandLineParameters(int argc, char** argv) {

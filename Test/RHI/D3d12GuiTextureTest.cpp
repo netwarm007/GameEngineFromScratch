@@ -2,12 +2,13 @@
 
 #include "D3d12Application.hpp"
 #include "D3d/D3d12GraphicsManager.hpp"
+#include "IFrameModule.hpp"
 #include "imgui.h"
 
 using namespace My;
 
 namespace {
-class LaterModule : public IRuntimeModule {
+class LaterModule : public IFrameModule {
    public:
     int Initialize() override { return result; }
     void Finalize() override {}

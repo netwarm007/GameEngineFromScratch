@@ -9,7 +9,6 @@ class PipelineStateManager : _implements_ IPipelineStateManager {
 
     int Initialize() override;
     void Finalize() override;
-    void Tick() override {}
 
     bool RegisterPipelineState(PipelineState& pipelineState) override;
     void UnregisterPipelineState(PipelineState& pipelineState) override;
