@@ -107,6 +107,7 @@ commands:
     steps:
       - run:
           name: Install CMake and Ninja
+          no_output_timeout: 20m
           command: |
             $chocolateyPath = "$env:AllUsersProfile\chocolatey\bin"
             if (-not (Get-Command choco -ErrorAction SilentlyContinue)) {
