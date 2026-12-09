@@ -10,8 +10,10 @@ endif()
 
 # Allocators are self-contained and are tested without the rest of the engine.
 set(ALLOCATOR_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../Framework/Manager")
+# The memory service itself lives under System/Memory; the allocator stack stays in Manager.
+set(MEMORY_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../Framework/System/Memory")
 set(ALLOCATOR_SOURCES
-    "${ALLOCATOR_DIR}/MemoryManager.cpp"
+    "${MEMORY_DIR}/MemoryManager.cpp"
     "${ALLOCATOR_DIR}/BlockAllocator.cpp"
     "${ALLOCATOR_DIR}/BuddyAllocator.cpp"
     "${ALLOCATOR_DIR}/LinearAllocator.cpp"
@@ -25,7 +27,7 @@ set(ALLOCATOR_SOURCES
     "${ALLOCATOR_DIR}/GpuSubAllocator.cpp"
     "${ALLOCATOR_DIR}/ThreadCacheAllocator.cpp"
     "${ALLOCATOR_DIR}/RoutingAllocator.cpp"
-    "${ALLOCATOR_DIR}/MemorySystem.cpp"
+    "${MEMORY_DIR}/MemorySystem.cpp"
     "${ALLOCATOR_DIR}/EngineAllocation.cpp")
 
 find_package(Threads REQUIRED)
@@ -39,7 +41,8 @@ foreach(TEST_CASE MemoryAllocatorTest LinearAllocatorTest StackAllocatorTest
     target_include_directories(${TEST_CASE} PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/../../Framework/Common"
         "${CMAKE_CURRENT_SOURCE_DIR}/../../Framework/Interface"
-        "${ALLOCATOR_DIR}")
+        "${ALLOCATOR_DIR}"
+        "${MEMORY_DIR}")
     target_link_libraries(${TEST_CASE} PRIVATE Threads::Threads)
     add_test(NAME TEST_${TEST_CASE} COMMAND ${TEST_CASE})
 endforeach()

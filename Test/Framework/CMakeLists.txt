@@ -45,7 +45,7 @@ target_link_libraries(ApplicationLifetimeTest PRIVATE Manager)
 add_test(NAME TEST_ApplicationLifetimeTest COMMAND ApplicationLifetimeTest)
 
 add_executable(InputManagerTest InputManagerTest.cpp
-    ${PROJECT_SOURCE_DIR}/Framework/Manager/InputManager.cpp)
+    ${PROJECT_SOURCE_DIR}/Framework/System/Input/InputManager.cpp)
 add_test(NAME TEST_InputManagerTest COMMAND InputManagerTest)
 
 add_executable(ViewerLogicTest ViewerLogicTest.cpp

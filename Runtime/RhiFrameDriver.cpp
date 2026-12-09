@@ -5,7 +5,7 @@
 #include "Framework/Interface/IAssetReader.hpp"
 #include "Framework/Interface/ISceneManager.hpp"
 #include "Framework/Manager/BaseApplication.hpp"
-#include "Framework/Manager/InputManager.hpp"
+#include "Framework/System/Input/InputManager.hpp"
 #include "Framework/Manager/RuntimeRoot.hpp"
 #include "RhiComposition.hpp"
 

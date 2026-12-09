@@ -68,6 +68,7 @@ endif()
 target_include_directories(VulkanShaderTest PRIVATE "${config_dir}"
     "${CROSSGUID_INCLUDE_DIR}" "${root}/Framework/Common"
     "${root}/Framework/Manager" "${root}/Framework/SceneGraph"
+    "${root}/Framework/System/IO"
     "${root}/Framework/GeomMath" "${root}/Framework/Algorism" "${root}/RHI")
 if(MSVC)
     target_compile_options(VulkanShaderTest PRIVATE /utf-8)
@@ -86,7 +87,7 @@ add_library(VulkanRegressionRHI STATIC "${root}/RHI/Vulkan/VulkanRHI.cpp"
     "${root}/RHI/Vulkan/VulkanRHIResources.cpp"
     "${root}/RHI/Vulkan/VulkanPipelineStateManager.cpp"
     "${root}/Framework/Manager/PipelineStateManager.cpp"
-    "${root}/Framework/Manager/AssetLoader.cpp")
+    "${root}/Framework/System/IO/AssetLoader.cpp")
 target_include_directories(VulkanRegressionRHI PUBLIC
     $<TARGET_PROPERTY:VulkanShaderTest,INCLUDE_DIRECTORIES>
     "${root}/Framework/Interface")
@@ -135,7 +136,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
             $<TARGET_PROPERTY:VulkanRegressionRHI,INTERFACE_INCLUDE_DIRECTORIES>
             "${root}/Framework/DrawPass" "${root}/Framework/DispatchPass"
             "${root}/Framework/DrawSubPass" "${root}/Framework/Parser"
-            "${root}/Framework/Ability"
+            "${root}/Framework/Ability" "${root}/Framework/System/IO"
             "${root}/Framework/Geometries" "${root}/External/src"
             "${root}/External/src/imgui")
         if(MSVC)
