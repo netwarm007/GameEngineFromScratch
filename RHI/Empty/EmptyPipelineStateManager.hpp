@@ -9,8 +9,6 @@ class EmptyPipelineStateManager : public PipelineStateManager {
     int Initialize() final { return 0; }
     void Finalize() final {}
 
-    void Tick() final {}
-
    protected:
     bool InitializePipelineState(PipelineState** ppPipelineState) final;
     void DestroyPipelineState(PipelineState& pipelineState) final;

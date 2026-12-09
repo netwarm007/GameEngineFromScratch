@@ -29,7 +29,7 @@ void RuntimeRoot::RegisterSessionModule(IRuntimeModule& module) {
     m_Session.Register(module);
 }
 
-void RuntimeRoot::SetFramePlan(std::vector<IRuntimeModule*> plan) {
+void RuntimeRoot::SetFramePlan(std::vector<IFrameModule*> plan) {
     m_FramePlan = std::move(plan);
 }
 

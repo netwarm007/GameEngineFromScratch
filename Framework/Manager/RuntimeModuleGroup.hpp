@@ -7,7 +7,7 @@
 #include <stdexcept>
 #include <vector>
 
-#include "IRuntimeModule.hpp"
+#include "IFrameModule.hpp"
 
 namespace My {
 // Modules are borrowed and must outlive the group. Register before Initialize.
@@ -22,6 +22,9 @@ class RuntimeModuleGroup {
             throw std::invalid_argument("Module is already registered");
         }
         m_Modules.push_back(&module);
+        if (auto* frameModule = dynamic_cast<IFrameModule*>(&module)) {
+            m_FrameModules.push_back(frameModule);
+        }
     }
 
     // The caller may synchronize borrowed resources before failure rollback.
@@ -40,6 +43,7 @@ class RuntimeModuleGroup {
                 return result;
             }
             ++m_InitializedCount;
+            if (dynamic_cast<IFrameModule*>(module)) ++m_FrameInitializedCount;
         }
         m_Initialized = true;
         return 0;
@@ -48,23 +52,32 @@ class RuntimeModuleGroup {
     void Finalize() {
         Unwind();
         m_Modules.clear();
+        m_FrameModules.clear();
         m_Initialized = false;
     }
 
-    // Borrowed view; do not retain it across registration or lifecycle changes.
+    // Borrowed views; do not retain them across registration or lifecycle changes.
     std::span<IRuntimeModule* const> GetInitializedModules() const {
         return {m_Modules.data(), m_InitializedCount};
+    }
+
+    std::span<IFrameModule* const> GetFrameModules() const {
+        return {m_FrameModules.data(), m_FrameInitializedCount};
     }
 
    private:
     void Unwind() {
         while (m_InitializedCount != 0) {
-            m_Modules[--m_InitializedCount]->Finalize();
+            auto* module = m_Modules[--m_InitializedCount];
+            module->Finalize();
+            if (dynamic_cast<IFrameModule*>(module)) --m_FrameInitializedCount;
         }
     }
 
     std::vector<IRuntimeModule*> m_Modules;
+    std::vector<IFrameModule*> m_FrameModules;
     size_t m_InitializedCount = 0;
+    size_t m_FrameInitializedCount = 0;
     bool m_Initialized = false;
 };
 }  // namespace My

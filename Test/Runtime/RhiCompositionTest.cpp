@@ -70,7 +70,6 @@ class ThrowingPipelineManager : _implements_ IPipelineStateManager {
     }
     int Initialize() override { return 0; }
     void Finalize() override {}
-    void Tick() override {}
     bool RegisterPipelineState(PipelineState&) override { return false; }
     void UnregisterPipelineState(PipelineState&) override {}
     void Clear() override {}

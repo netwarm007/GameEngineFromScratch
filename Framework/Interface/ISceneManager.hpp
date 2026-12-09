@@ -1,10 +1,10 @@
 #pragma once
 #include <memory>
-#include "IRuntimeModule.hpp"
+#include "IFrameModule.hpp"
 #include "Scene.hpp"
 
 namespace My {
-_Interface_ ISceneManager : _inherits_ IRuntimeModule {
+_Interface_ ISceneManager : _inherits_ IFrameModule {
    public:
     ISceneManager() = default;
     virtual ~ISceneManager() = default;

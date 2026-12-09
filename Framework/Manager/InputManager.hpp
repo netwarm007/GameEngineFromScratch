@@ -10,7 +10,6 @@ class InputManager : _implements_ IInputManager {
 
     int Initialize() override;
     void Finalize() override;
-    void Tick() override;
 
     // keyboard handling
     void UpArrowKeyDown() override;

@@ -60,7 +60,7 @@ class RecordingApplication : public BaseApplication {
     }
 };
 
-class RecordingModule : public IMemoryManager {
+class RecordingModule : public IFrameModule {
    public:
     RecordingModule(std::string name, RecordingApplication& app)
         : m_Name(std::move(name)), m_App(app) {}
@@ -83,8 +83,6 @@ class RecordingModule : public IMemoryManager {
         m_App.gpuWorkPending = true;
         m_App.events.push_back("tick " + m_Name);
     }
-    void* AllocatePage(size_t) override { return nullptr; }
-    void FreePage(void*) override {}
 
     int result = 0;
     bool submitWorkOnInitialize = false;

@@ -2,7 +2,7 @@
 
 #include <memory>
 
-#include "IRuntimeModule.hpp"
+#include "IFrameModule.hpp"
 #include "SceneGeometryNode.hpp"
 
 namespace My {
@@ -10,7 +10,7 @@ class AnimationManager;
 class IPhysicsManager;
 class ISceneManager;
 
-class SplashSequence : public IRuntimeModule {
+class SplashSequence : public IFrameModule {
    public:
     SplashSequence(ISceneManager& scenes, IPhysicsManager& physics,
                    AnimationManager& animations)

@@ -1,9 +1,9 @@
 #pragma once
-#include "IRuntimeModule.hpp"
+#include "IFrameModule.hpp"
 #include "SceneObjectAnimation.hpp"
 
 namespace My {
-_Interface_ IAnimationManager : _inherits_ IRuntimeModule {
+_Interface_ IAnimationManager : _inherits_ IFrameModule {
    public:
     IAnimationManager() = default;
     virtual ~IAnimationManager() = default;

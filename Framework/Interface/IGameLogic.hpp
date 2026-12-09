@@ -1,8 +1,8 @@
 #pragma once
-#include "IRuntimeModule.hpp"
+#include "IFrameModule.hpp"
 
 namespace My {
-_Interface_ IGameLogic : _inherits_ IRuntimeModule {
+_Interface_ IGameLogic : _inherits_ IFrameModule {
    public:
     IGameLogic() = default;
     virtual ~IGameLogic() = default;
