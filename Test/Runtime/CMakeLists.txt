@@ -71,9 +71,9 @@ if(TARGET Manager)
 else()
     add_library(RuntimeRootDeps STATIC
         ../../Framework/Manager/RuntimeRoot.cpp
-        ../../Framework/Manager/MemorySystem.cpp
+        ../../Framework/System/Memory/MemorySystem.cpp
         ../../Framework/Manager/EngineAllocation.cpp
-        ../../Framework/Manager/MemoryManager.cpp
+        ../../Framework/System/Memory/MemoryManager.cpp
         ../../Framework/Manager/RoutingAllocator.cpp
         ../../Framework/Manager/ThreadCacheAllocator.cpp
         ../../Framework/Manager/TlsfAllocator.cpp
@@ -85,7 +85,8 @@ else()
     target_include_directories(RuntimeRootDeps PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}/../../Framework/Common"
         "${CMAKE_CURRENT_SOURCE_DIR}/../../Framework/Interface"
-        "${CMAKE_CURRENT_SOURCE_DIR}/../../Framework/Manager")
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../Framework/Manager"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../Framework/System/Memory")
     add_executable(RenderSessionTest RenderSessionTest.cpp)
     target_link_libraries(RenderSessionTest PRIVATE RuntimeRootDeps)
 endif()

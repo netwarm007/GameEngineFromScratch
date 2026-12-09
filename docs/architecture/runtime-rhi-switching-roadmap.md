@@ -856,6 +856,15 @@ The classification criterion is the semantic role (time-driven simulation /
 rendering vs demand-driven service) and lifetime (app vs session), not whether
 a Tick body happens to be empty today.
 
+Status: the lifecycle split (`IFrameModule`, services out of the frame plan)
+landed at `955c2510`. The `System/` directory split has started with the
+file-level move of the demand-driven services — `System/Memory/`
+(`MemoryManager`, `MemorySystem`), `System/Input/` (`InputManager`) and
+`System/IO/` (`AssetLoader`) — as a pure path/reference refactor with no
+behavioural or target-composition change. Still open in this subsection: the
+allocator stack, `PmrAdapter`/`AllocatorUtils` move from `Manager/` into
+`System/Memory/`, and the `Core/` engine-entry rename below.
+
 ### Engine entry (Runtime/ renamed Core/) and app-as-consumer
 
 The application shell (bootstrap, main loop, switch orchestration, capture

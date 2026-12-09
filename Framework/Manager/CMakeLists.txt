@@ -1,5 +1,3 @@
-add_library(AssetIO AssetLoader.cpp)
-
 if(NOT TARGET RhiStartup)
     add_library(RhiStartup RhiStartup.cpp)
     target_include_directories(RhiStartup PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -21,22 +19,25 @@ add_library(RenderServices GraphicsManager.cpp)
 target_link_libraries(RenderServices PUBLIC SceneCamera SceneLighting
     PRIVATE DrawPass DrawSubPass DispatchPass)
 
+# The memory/input service sources now live under Framework/System/. They stay in this
+# target because the allocator stack (which they own) remains here; the target list,
+# ordering and link libraries are otherwise unchanged.
 add_library(Manager
         BaseApplication.cpp
         BlockAllocator.cpp
         BuddyAllocator.cpp
         DebugManager.cpp
         FrameAllocator.cpp
-        InputManager.cpp
+        "${PROJECT_SOURCE_DIR}/Framework/System/Input/InputManager.cpp"
         LinearAllocator.cpp
-        MemoryManager.cpp
+        "${PROJECT_SOURCE_DIR}/Framework/System/Memory/MemoryManager.cpp"
         StackAllocator.cpp
         TlsfAllocator.cpp
         TrackingAllocator.cpp
         GpuSubAllocator.cpp
         ThreadCacheAllocator.cpp
         RoutingAllocator.cpp
-        MemorySystem.cpp
+        "${PROJECT_SOURCE_DIR}/Framework/System/Memory/MemorySystem.cpp"
         EngineAllocation.cpp
         RuntimeRoot.cpp
         PipelineStateManager.cpp
