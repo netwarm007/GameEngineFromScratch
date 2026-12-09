@@ -76,7 +76,6 @@ class TestPipelines : public IPipelineStateManager {
    public:
     int Initialize() override { return 0; }
     void Finalize() override {}
-    void Tick() override {}
     bool RegisterPipelineState(PipelineState&) override { return true; }
     void UnregisterPipelineState(PipelineState&) override {}
     void Clear() override {}

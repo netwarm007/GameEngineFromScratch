@@ -110,7 +110,6 @@ void TestButtonsAndDrags() {
     input.LeftMouseButtonUp();
     input.RightMouseButtonDown();
     input.RightMouseButtonUp();
-    input.Tick();
     Expect(logic.events == std::vector<std::string>{
                "button down", "button down", "button release"},
            "button mapping, repeats and reserved/no-op events are preserved");

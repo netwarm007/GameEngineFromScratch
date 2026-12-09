@@ -26,7 +26,6 @@ class TestScenes : _implements_ ISceneManager {
    public:
     int Initialize() override { return 0; }
     void Finalize() override {}
-    void Tick() override {}
     int LoadScene(const char*) override { return 0; }
     uint64_t GetSceneRevision() const override { return 0; }
     const std::shared_ptr<Scene> GetSceneForRendering() const override { return {}; }
@@ -70,7 +69,6 @@ class ThrowingPipelineManager : _implements_ IPipelineStateManager {
     }
     int Initialize() override { return 0; }
     void Finalize() override {}
-    void Tick() override {}
     bool RegisterPipelineState(PipelineState&) override { return false; }
     void UnregisterPipelineState(PipelineState&) override {}
     void Clear() override {}

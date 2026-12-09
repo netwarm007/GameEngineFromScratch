@@ -1,3 +1,4 @@
+#include "IFrameModule.hpp"
 #include <iostream>
 
 #include "OpenGLApplication.hpp"
@@ -5,7 +6,7 @@
 using namespace My;
 
 namespace {
-class ContextCheckingModule : public IMemoryManager {
+class ContextCheckingModule : public IFrameModule {
    public:
     explicit ContextCheckingModule(OpenGLApplication& app) : m_App(app) {}
 
@@ -20,8 +21,6 @@ class ContextCheckingModule : public IMemoryManager {
         finalized = true;
     }
     void Tick() override { ++tickCount; }
-    void* AllocatePage(size_t) override { return nullptr; }
-    void FreePage(void*) override {}
 
     bool finalized = false;
     bool initializedWithContext = false;

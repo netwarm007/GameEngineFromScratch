@@ -1,3 +1,4 @@
+#include "IFrameModule.hpp"
 #include <iostream>
 
 #include "VulkanApplication.hpp"
@@ -5,7 +6,7 @@
 using namespace My;
 
 namespace {
-class CountingModule : public IMemoryManager {
+class CountingModule : public IFrameModule {
    public:
     int Initialize() override {
         ++initializeCount;
@@ -13,8 +14,6 @@ class CountingModule : public IMemoryManager {
     }
     void Finalize() override { ++finalizeCount; }
     void Tick() override { ++tickCount; }
-    void* AllocatePage(size_t) override { return nullptr; }
-    void FreePage(void*) override {}
 
     int initializeCount = 0;
     int finalizeCount = 0;

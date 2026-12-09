@@ -1,3 +1,4 @@
+#include "IFrameModule.hpp"
 #include <wrl/client.h>
 #include <iostream>
 #include <thread>
@@ -27,7 +28,7 @@ class FailingApplication : public D3d12Application {
     }
 };
 
-class RecordingModule : public IMemoryManager {
+class RecordingModule : public IFrameModule {
    public:
     int Initialize() override {
         ++initialized;
@@ -35,8 +36,6 @@ class RecordingModule : public IMemoryManager {
     }
     void Finalize() override { ++finalized; }
     void Tick() override { ++ticks; }
-    void* AllocatePage(size_t) override { return nullptr; }
-    void FreePage(void*) override {}
     int initialized = 0, finalized = 0, ticks = 0;
 };
 
