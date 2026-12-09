@@ -1,0 +1,2468 @@
+version: 2.1
+orbs:
+  win: circleci/windows@4.1.1
+
+# Branch pushes run the full scope on every platform, needing no API token.
+# For iteration, trigger a pipeline through the API with `run_full: false` to
+# run the quick scope (fast tests only, no screenshots, coverage or packaging)
+# on `platforms`. A quick result is never acceptance.
+parameters:
+  run_full:
+    type: boolean
+    default: true
+  platforms:
+    type: string
+    default: "windows,linux,macos"
+  # Set by the setup workflow; false only when every changed file is Markdown.
+  run_acceptance:
+    type: boolean
+    default: true
+
+commands:
+  # Weekly cache period: each cache is saved at most once per period (an
+  # existing key is never overwritten), and restores fall back to the newest
+  # older period. This replaces per-commit keys that stored a full copy every push.
+  cache_period_unix:
+    steps:
+      - run:
+          name: Compute cache period
+          command: |
+            echo "$(date -u +%Y)-$(( 10#$(date -u +%j) / 7 ))" > /tmp/cache-period.txt
+  cache_period_windows:
+    steps:
+      - run:
+          name: Compute cache period
+          command: |
+            $now = (Get-Date).ToUniversalTime()
+            "$($now.Year)-$([int][math]::Floor($now.DayOfYear / 7))" | Set-Content -NoNewline C:\cache-period.txt
+  build_windows_dependency:
+    parameters:
+      dependency:
+        type: string
+      script:
+        type: string
+    steps:
+      - run:
+          name: "Build << parameters.dependency >>"
+          command: |
+            $ErrorActionPreference = 'Stop'
+            if (Test-Path .circleci\windows-deps-cache\complete.txt) {
+              Write-Output "Using cached << parameters.dependency >>"
+            } else {
+              & (Join-Path 'scripts' '<< parameters.script >>.bat')
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
+
+  # Deploy the cached Mesa drivers next to both executables and register the
+  # lavapipe ICDs machine-wide (elevated runners ignore VK_ICD_FILENAMES).
+  windows_matrix_deploy:
+    steps:
+      - run:
+          name: Deploy Mesa drivers and lavapipe ICDs
+          no_output_timeout: 10m
+          command: |
+            $ErrorActionPreference = 'Stop'
+            $mesa = Join-Path (Get-Location) 'mesa-matrix'
+            if (-not (Test-Path "$mesa\extracted")) { throw 'Mesa extract missing (windows_matrix_env must run first)' }
+            $viewer = Get-ChildItem build/Viewer -Filter Viewer.exe -Recurse | Select-Object -First 1
+            $billiard = Get-ChildItem build/Game/Billiard -Filter BilliardGame.exe -Recurse | Select-Object -First 1
+            if (-not ($viewer -and $billiard)) { throw 'Application executables not found' }
+            function Find-MesaFile($name) {
+              $all = Get-ChildItem "$mesa\extracted" -Recurse -Filter $name
+              $x64 = $all | Where-Object { $_.FullName -match 'x64' } | Select-Object -First 1
+              if ($x64) { return $x64 }
+              return ($all | Select-Object -First 1)
+            }
+            $sysLoader = "$env:SystemRoot\System32\vulkan-1.dll"
+            if (-not (Test-Path $sysLoader)) { throw 'System32 Vulkan loader missing' }
+            Write-Output "System32 Vulkan loader version: $((Get-Item $sysLoader).VersionInfo.FileVersion)"
+            if ($env:VULKAN_SDK -and (Test-Path "$env:VULKAN_SDK\Bin\vulkan-1.dll")) {
+              $env:GEFS_VULKAN_LIBRARY = "$env:VULKAN_SDK\Bin\vulkan-1.dll"
+              Write-Output "Using SDK loader override: $env:GEFS_VULKAN_LIBRARY"
+            }
+            $lvp = Find-MesaFile 'vulkan_lvp.dll'
+            $icd = Get-ChildItem "$mesa\extracted" -Recurse -Filter 'lvp_icd.x86_64.json' | Select-Object -First 1
+            if (-not ($lvp -and $icd)) { throw 'Mesa lavapipe components not found in package' }
+            $hive = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
+            $reg = $hive.CreateSubKey('SOFTWARE\Khronos\Vulkan\Drivers')
+            foreach ($app in @($viewer.DirectoryName, $billiard.DirectoryName)) {
+              # App-directory deployment: the application directory is first in
+              # the Windows DLL search order, so the ICD's dependencies resolve.
+              foreach ($name in @('opengl32.dll','libgallium_wgl.dll','dxil.dll')) {
+                $f = Find-MesaFile $name
+                if ($f) { Copy-Item $f.FullName $app -Force }
+              }
+              Get-ChildItem $lvp.DirectoryName -Filter '*.dll' | ForEach-Object { Copy-Item $_.FullName $app -Force }
+              $json = Get-Content $icd.FullName -Raw | ConvertFrom-Json
+              $json.ICD.library_path = (Join-Path $app 'vulkan_lvp.dll')
+              $leaf = Split-Path $app -Leaf
+              # ASCII (no BOM) so the loader's JSON parser accepts the file.
+              $json | ConvertTo-Json -Depth 10 | Set-Content "$mesa\lvp_icd_$leaf.json" -Encoding ascii
+              $reg.SetValue("$mesa\lvp_icd_$leaf.json", 0, [Microsoft.Win32.RegistryValueKind]::DWord)
+              Write-Output "Registered lavapipe ICD for $leaf ($mesa\lvp_icd_$leaf.json)"
+            }
+            $reg.Close(); $hive.Close()
+
+  windows_test_setup:
+    steps:
+      - run:
+          name: Install CMake and Ninja
+          no_output_timeout: 30m
+          command: |
+            $chocolateyPath = "$env:AllUsersProfile\chocolatey\bin"
+            if (-not (Get-Command choco -ErrorAction SilentlyContinue)) {
+              Invoke-Expression ((new-object net.webclient).DownloadString('https://chocolatey.org/install.ps1'))
+              $env:Path += ";$chocolateyPath"
+            }
+            $cmakeVersion = [version]'0.0'
+            if (Get-Command cmake -ErrorAction SilentlyContinue) {
+              $cmakeVersion = [version]((cmake --version | Select-Object -First 1) -replace '^cmake version ', '')
+            }
+            if ($cmakeVersion -lt [version]'4.0') {
+              choco upgrade cmake.portable -y --no-progress
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              $env:Path = "$chocolateyPath;$env:Path"
+            }
+            if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) {
+              choco install ninja -y --no-progress
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
+      - cache_period_windows
+      - restore_cache:
+          keys:
+            # K-4c: consumer jobs reuse build_windows' weekly source cache
+            # (.git with submodules objects), turning the cold 5-7m checkout
+            # + submodule init into a near no-op. Save stays master-only in
+            # build_windows; misses fall back to the full path below.
+            - source-v2-{{ arch }}-{{ checksum "C:/cache-period.txt" }}
+            - source-v2-{{ arch }}-
+      - run:
+          name: restore repo
+          command: |
+            if (Test-Path -Path ".git") {
+              git restore .
+            }
+      - checkout
+      - run:
+          name: init submodules
+          command: |
+            git submodule sync
+            git submodule update --init --recursive
+      # The dependency cache key hashes tool versions (cmake/python/VS),
+      # which can differ between jobs; reuse the exact key file computed
+      # by build_windows through the workspace instead of recomputing it.
+      - attach_workspace:
+          at: .
+      - run:
+          name: Unpack build archive when present
+          no_output_timeout: 10m
+          command: |
+            # Branch/PR context ships build.zip (Phase A); tag context ships
+            # the raw build tree and this no-ops. Same guarded pattern as the
+            # build-release.zip unpack in windows_regression.
+            if ((Test-Path build.zip) -and -not (Test-Path build)) {
+              $sevenZip = 'C:\Program Files\7-Zip\7z.exe'
+              if (-not (Test-Path $sevenZip)) {
+                choco install 7zip -y --no-progress
+                if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              }
+              & $sevenZip x build.zip "-o$PWD\build" -y | Select-Object -Last 6
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
+      - restore_cache:
+          key: windows-deps-v1-{{ arch }}-{{ checksum ".circleci/windows-deps-key.txt" }}
+      - run:
+          name: Restore Windows dependency files
+          command: |
+            cmake -DACTION=restore -P .circleci/windows-dependency-cache.cmake
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  # Phase B: shared environment for all Windows matrix scenario jobs.
+  # Choco installs retry transient community-repo 504s (job 5411 class);
+  # the Mesa lavapipe/llvmpipe bundle is cached across jobs by URL hash.
+  windows_matrix_env:
+    steps:
+      - run:
+          name: Install matrix tooling (retried)
+          no_output_timeout: 15m
+          command: |
+            $ErrorActionPreference = 'Stop'
+            function Install-ChocoRetry($pkg) {
+              for ($i = 1; $i -le 3; $i++) {
+                choco install $pkg -y --no-progress
+                if ($LASTEXITCODE -eq 0) { return }
+                Write-Output "choco install $pkg attempt $i failed (exit $LASTEXITCODE); retrying"
+                Start-Sleep -Seconds 20
+              }
+              throw "choco install $pkg failed after 3 attempts"
+            }
+            Install-ChocoRetry python3
+            Install-ChocoRetry vulkan-sdk
+            if (-not (Test-Path 'C:\Program Files\7-Zip\7z.exe')) { Install-ChocoRetry 7zip }
+            $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+      - restore_cache:
+          keys:
+            - mesa-matrix-v1-{{ arch }}-26-3-0
+      - run:
+          name: Stage Mesa software drivers
+          no_output_timeout: 15m
+          command: |
+            $ErrorActionPreference = 'Stop'
+            $mesa = Join-Path (Get-Location) 'mesa-matrix'
+            New-Item -ItemType Directory -Force $mesa | Out-Null
+            if (Test-Path "$mesa\extracted") { Write-Output 'Mesa extracted present (cache hit)'; exit 0 }
+            $archive = Join-Path $mesa 'mesa.7z'
+            Invoke-WebRequest 'https://github.com/pal1000/mesa-dist-win/releases/download/26.3.0/mesa3d-26.3.0-release-msvc.7z' -OutFile $archive
+            if ((Get-Item $archive).Length -lt 50MB) { throw 'Mesa archive download too small' }
+            $sevenZip = 'C:\Program Files\7-Zip\7z.exe'
+            & $sevenZip x $archive "-o$mesa\extracted" -y | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw 'Mesa archive extraction failed' }
+      - save_cache:
+          key: mesa-matrix-v1-{{ arch }}-26-3-0
+          paths:
+            - mesa-matrix/extracted
+
+jobs:
+  build_windows:
+    parameters:
+      scope:
+        type: enum
+        enum: [quick, full]
+        default: full
+    executor:
+      name: win/server-2022
+      shell: powershell.exe
+      size: large
+    environment:
+      CMAKE_BUILD_PARALLEL_LEVEL: "8"
+      SCCACHE_DIR: C:/Users/circleci/sccache
+      SCCACHE_CACHE_SIZE: 10G
+    steps:
+      - run: systeminfo
+      - run:
+          name: "Install CMake, Ninja, Flex and Bison"
+          command: |
+            $machinePath = [Environment]::GetEnvironmentVariable('Path', 'MACHINE')
+            $newMachineEnvironmentPath = $machinePath
+            
+            # install chocolatey
+            $chocolateyPath = "$env:AllUsersProfile\chocolatey\bin"
+            if(Get-Command "choco" -ErrorAction SilentlyContinue)
+            {
+              echo "Chocolatey is already installed. Skipping installation."
+            }
+            else
+            {
+              echo "Chocolatey net present. Installing chocolatey."
+              Invoke-Expression ((new-object net.webclient).DownloadString('https://chocolatey.org/install.ps1'))
+              if (-not ($machinePath.ToLower().Contains($chocolateyPath.ToLower())))
+              {
+                echo "Adding $chocolateyPath to Path environment variable"
+                $env:Path += ";$chocolateyPath"
+                $newMachineEnvironmentPath += ";$chocolateyPath"
+              }
+              else
+              {
+                echo "$chocolateyPath already present in Path environment variable"
+              }
+            }
+            
+            # The project requires CMake 4 or newer.
+            $cmakeVersion = [version]'0.0'
+            if (Get-Command "cmake" -ErrorAction SilentlyContinue) {
+              $cmakeVersion = [version]((cmake --version | Select-Object -First 1) -replace '^cmake version ', '')
+            }
+            if ($cmakeVersion -lt [version]'4.0') {
+              choco upgrade cmake.portable -y --no-progress
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              $env:Path = "$chocolateyPath;$env:Path"
+              $newMachineEnvironmentPath = "$chocolateyPath;$newMachineEnvironmentPath"
+            }
+            $cmakeVersion = [version]((cmake --version | Select-Object -First 1) -replace '^cmake version ', '')
+            if ($cmakeVersion -lt [version]'4.0') { throw "CMake 4.0 or newer is required" }
+
+            if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) {
+              choco install ninja -y --no-progress
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
+
+            if (-not (Get-Command sccache -ErrorAction SilentlyContinue)) {
+              choco install sccache -y --no-progress
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
+
+            # install winflexbison3
+            $winflexbison3Path = "${env:ProgramFiles(x86)}\WinFlexBison\bin"
+            if(Get-Command "bison" -ErrorAction SilentlyContinue)
+            {
+              echo "bison is already installed. Skipping installation."
+            }
+            else
+            {
+              echo "bison not present. Installing bison."
+              choco install winflexbison3 -y
+
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+              if (-not ($machinePath.ToLower().Contains($winflexbison3Path.ToLower())))
+              {
+                echo "Adding $winflexbison3Path to Path environment variable"
+                $env:Path += ";$winflexbison3Path"
+                $newMachineEnvironmentPath = "$winflexbison3Path;$newMachineEnvironmentPath"
+              }
+              else
+              {
+                echo "$winflexbison3Path already present in Path environment variable"
+              }
+            }
+
+            # update machine environment path
+            if ($newMachineEnvironmentPath -ne $machinePath)
+            {
+              [Environment]::SetEnvironmentVariable('Path', $newMachineEnvironmentPath, 'MACHINE')
+            }
+
+            # install NSIS for packaging
+            $nsisInstalled = $false
+            for ($attempt = 1; $attempt -le 3; $attempt++) {
+              choco install nsis -y --no-progress
+              if ($LASTEXITCODE -eq 0) {
+                $nsisInstalled = $true
+                break
+              }
+              if ($attempt -lt 3) {
+                Write-Warning "NSIS installation failed (attempt $attempt/3); retrying in 10 seconds."
+                Start-Sleep -Seconds 10
+              }
+            }
+            if (-not $nsisInstalled) { throw "NSIS installation failed after 3 attempts" }
+
+            # install vulkan SDK
+            choco install vulkan-sdk -y
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            refreshenv
+            $nsisPath = Join-Path "${env:ProgramFiles(x86)}" "NSIS"
+            $makensisPath = Join-Path $nsisPath "makensis.exe"
+            if (-not (Test-Path -LiteralPath $makensisPath)) {
+              throw "NSIS compiler was not found at $makensisPath after installation"
+            }
+            $env:Path = "$nsisPath;$env:Path"
+      - cache_period_windows
+      - restore_cache:
+          keys:
+            - source-v2-{{ arch }}-{{ checksum "C:/cache-period.txt" }}
+            - source-v2-{{ arch }}-
+      - restore_cache:
+          keys:
+            - sccache-windows-v1-{{ arch }}-{{ checksum "C:/cache-period.txt" }}
+            - sccache-windows-v1-{{ arch }}-
+      - run:
+          name: restore repo
+          command: |
+            if (Test-Path -Path ".git" ) {
+              git restore .
+            }
+      - checkout
+      - run:
+          name: init submodules
+          command: |
+            git submodule sync
+            git submodule update --init --recursive
+      - when:
+          condition:
+            equal: [ master, << pipeline.git.branch >> ]
+          steps:
+            - run:
+                name: git gc
+                command: |
+                  git gc
+                  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            - save_cache:
+                key: source-v2-{{ arch }}-{{ checksum "C:/cache-period.txt" }}
+                paths:
+                  - ".git"
+      - run:
+          name: ISPC and C++ math regression
+          command: |
+            scripts/build_ispc.bat
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+            $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+            if (-not $vs) { throw "Visual Studio C++ tools were not found" }
+            & $env:ComSpec /c "call `"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && cmake -S Test\Runtime -B build-runtime -G Ninja -DCMAKE_BUILD_TYPE=Debug && cmake --build build-runtime --parallel 2 && ctest --test-dir build-runtime --output-on-failure"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & $env:ComSpec /c "call `"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && cmake -S Test\GeomMath -B build-geommath -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build-geommath --parallel 2 && ctest --test-dir build-geommath --output-on-failure --output-junit junit.xml"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - store_test_results:
+          path: build-geommath/junit.xml
+      - run:
+          name: Prepare Windows dependency cache key
+          command: |
+            cmake -DACTION=key -P .circleci/windows-dependency-cache.cmake
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - restore_cache:
+          key: windows-deps-v1-{{ arch }}-{{ checksum ".circleci/windows-deps-key.txt" }}
+      - run:
+          name: Restore Windows dependency files
+          command: |
+            cmake -DACTION=restore -P .circleci/windows-dependency-cache.cmake
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - run:
+          name: Prepare ImGui backends
+          command: |
+            scripts/build_imgui
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - build_windows_dependency:
+          dependency: crossguid
+          script: build_crossguid
+      - build_windows_dependency:
+          dependency: OpenGEX
+          script: build_opengex
+      - build_windows_dependency:
+          dependency: zlib
+          script: build_zlib
+      - build_windows_dependency:
+          dependency: Bullet
+          script: build_bullet
+      - build_windows_dependency:
+          dependency: glslang
+          script: build_glslangValidator
+      - build_windows_dependency:
+          dependency: SPIRV-Cross
+          script: build_spirvcross
+      - build_windows_dependency:
+          dependency: ISPC texture compressor
+          script: build_libispc-texcomp
+      - build_windows_dependency:
+          dependency: OpenAL
+          script: build_openal
+      - run:
+          name: Prepare Windows dependency cache
+          command: |
+            cmake -DACTION=save -P .circleci/windows-dependency-cache.cmake
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - save_cache:
+          key: windows-deps-v1-{{ arch }}-{{ checksum ".circleci/windows-deps-key.txt" }}
+          paths:
+            - ".circleci/windows-deps-cache"
+      - run:
+          name: "Build Engine"
+          command: |
+            if (-not (Get-Command dxc.exe -ErrorAction SilentlyContinue)) {
+              $dxc = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Filter dxc.exe -Recurse |
+                Where-Object { $_.DirectoryName -match '\\x64$' } |
+                Sort-Object FullName -Descending | Select-Object -First 1
+              if (-not $dxc) { throw "Windows SDK dxc.exe was not found" }
+              $env:Path = "$($dxc.DirectoryName);$env:Path"
+            }
+            $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+            $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+            if (-not $vs) { throw "Visual Studio C++ tools were not found" }
+            & $env:ComSpec /c "call `"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DOPENGL_RHI_DEBUG=ON -DD3D12_RHI_DEBUG=ON -DBILLIARD_USE_D3D12=ON -DUSE_ENGINE_ALLOCATORS=ON -DENABLE_ALLOCATOR_TRACKING=ON -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache && cmake --build build"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            sccache --show-stats
+      - run:
+          name: "Cook Asset"
+          command: |
+            scripts/cook_material
+      - when:
+          condition:
+            or:
+              - equal: [ master, << pipeline.git.branch >> ]
+              - << pipeline.git.tag >>
+          steps:
+          - run:
+              name: Package
+              # CPack/NSIS can compress debug payloads for tens of minutes
+              # with no stdout; the 5m default no-output killed master runs
+              # ecdc78a9 and d05652f1 mid-package. 40m ~= 1.2GB at the
+              # measured ~30MB/min LZMA throughput, sized for M5's
+              # Debug+Embedded build tree growth.
+              no_output_timeout: 40m
+              command: |
+                 cmake --build ./build --target package
+          - persist_to_workspace:
+              root: build
+              paths:
+                - GEFS-0.1.0-win64.exe
+          - store_artifacts:
+              path: build/GEFS-0.1.0-win64.exe
+      - when:
+          condition:
+            equal: [full, << parameters.scope >>]
+          steps:
+            - restore_cache:
+                key: windows-deps-release-v1-{{ arch }}-{{ checksum ".circleci/windows-deps-key.txt" }}
+            - run:
+                name: "Build Windows dependencies (Release)"
+                command: |
+                  $ErrorActionPreference = 'Stop'
+                  if (Test-Path .circleci\windows-deps-cache-release\complete.txt) {
+                    Write-Output "Using cached Release dependencies"
+                    cmake -DACTION=restore -DCONFIG=Release -P .circleci/windows-dependency-cache.cmake
+                    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                  } else {
+                    scripts/build_crossguid Release
+                    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                    scripts/build_opengex Release
+                    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                    scripts/build_zlib Release
+                    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                    scripts/build_bullet Release
+                    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                    scripts/build_glslangValidator Release
+                    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                    scripts/build_spirvcross Release
+                    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                    scripts/build_libispc-texcomp Release
+                    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                    scripts/build_openal Release
+                    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                    cmake -DACTION=save -DCONFIG=Release -P .circleci/windows-dependency-cache.cmake
+                    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                  }
+            - save_cache:
+                key: windows-deps-release-v1-{{ arch }}-{{ checksum ".circleci/windows-deps-key.txt" }}
+                paths:
+                  - ".circleci/windows-deps-cache-release"
+            - run:
+                name: "Build Engine (Release)"
+                command: |
+                  if (-not (Get-Command dxc.exe -ErrorAction SilentlyContinue)) {
+                    $dxc = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Filter dxc.exe -Recurse |
+                      Where-Object { $_.DirectoryName -match '\\x64$' } |
+                      Sort-Object FullName -Descending | Select-Object -First 1
+                    if (-not $dxc) { throw "Windows SDK dxc.exe was not found" }
+                    $env:Path = "$($dxc.DirectoryName);$env:Path"
+                  }
+                  $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+                  $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+                  if (-not $vs) { throw "Visual Studio C++ tools were not found" }
+                  & $env:ComSpec /c "call `"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DOPENGL_RHI_DEBUG=OFF -DD3D12_RHI_DEBUG=OFF -DBILLIARD_USE_D3D12=ON -DUSE_ENGINE_ALLOCATORS=ON -DENABLE_ALLOCATOR_TRACKING=ON -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache && cmake --build build-release"
+                  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                  sccache --show-stats
+            - when:
+                condition:
+                  equal: [ master, << pipeline.git.branch >> ]
+                steps:
+                  - save_cache:
+                      key: sccache-windows-v1-{{ arch }}-{{ checksum "C:/cache-period.txt" }}
+                      paths:
+                        - "C:/Users/circleci/sccache"
+      - unless:
+          condition: << pipeline.git.tag >>
+          steps:
+          # Branch/PR context: ship the Debug tree as a single archive too
+          # (mirrors the build-release.zip lesson from #88). Master runs pay
+          # a 14m+ raw-tree workspace attach per consumer on top of Package
+          # blobs, which pushed windows_matrix over the 60m cap twice
+          # (runs 5400/5402, killed at exactly 60.0m with no step failure).
+          # Tag pipelines keep the raw persist unchanged: publish attaches
+          # the installer files directly and no matrix runs there.
+          - when:
+              condition:
+                equal: [full, << parameters.scope >>]
+              steps:
+                - run:
+                    name: Capture Viewer baseline for matrix comparison
+                    no_output_timeout: 5m
+                    command: |
+                      New-Item -ItemType Directory -Force screenshots | Out-Null
+                      $viewer = Get-ChildItem build/Viewer -Filter Viewer.exe -Recurse |
+                        Select-Object -First 1
+                      if (-not $viewer) { throw "Viewer.exe not found" }
+                      $env:GEFS_SCREENSHOT_PATH = Join-Path (Resolve-Path screenshots).Path "viewer-render.png"
+                      $process = Start-Process -FilePath $viewer.FullName -PassThru `
+                        -RedirectStandardOutput screenshots/viewer.log `
+                        -RedirectStandardError screenshots/viewer-error.log
+                      if (-not $process.WaitForExit(180000)) {
+                        Stop-Process -Id $process.Id -ErrorAction SilentlyContinue
+                        throw "Viewer baseline capture timed out after 180 seconds"
+                      }
+                      $process.WaitForExit()
+                      Remove-Item Env:GEFS_SCREENSHOT_PATH -ErrorAction SilentlyContinue
+                      if (-not (Test-Path screenshots/viewer-render.png)) {
+                        throw "Viewer did not produce the baseline PNG (exit $($process.ExitCode))"
+                      }
+          - run:
+              name: Archive build (Debug) for workspace transfer
+              no_output_timeout: 15m
+              command: |
+                $zip = "$PWD\build.zip"
+                if (Test-Path $zip) { Remove-Item $zip -Force }
+                $sevenZip = 'C:\Program Files\7-Zip\7z.exe'
+                if (-not (Test-Path $sevenZip)) {
+                  choco install 7zip -y --no-progress
+                  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                }
+                Get-PSDrive C | Select-Object Used,Free | Format-List
+                Push-Location build
+                & $sevenZip a -tzip -mx1 "$zip" * | Select-Object -Last 6
+                $archiveRc = $LASTEXITCODE
+                Pop-Location
+                if ($archiveRc -ne 0) { exit $archiveRc }
+                Get-Item $zip | Format-List Name,Length
+          - persist_to_workspace:
+              root: .
+              paths:
+                - build.zip
+                - .circleci/windows-deps-key.txt
+                # Generated in-source by configure_file; downstream jobs check
+                # out fresh sources and need it for shader preprocessing tests.
+                - config.h
+          - when:
+              condition:
+                equal: [full, << parameters.scope >>]
+              steps:
+                - persist_to_workspace:
+                    root: .
+                    paths:
+                      - screenshots/viewer-render.png
+      - when:
+          condition: << pipeline.git.tag >>
+          steps:
+            - persist_to_workspace:
+                root: .
+                paths:
+                  - build
+                  - .circleci/windows-deps-key.txt
+                  - config.h
+      - when:
+          condition:
+            equal: [full, << parameters.scope >>]
+          steps:
+            # Workspace upload cost scales with file count: persisting the raw
+            # Ninja build-release tree ran >=19.6min and was killed by the 60min
+            # Windows job cap (master run 3b438d4d).  Pack it into a single
+            # archive first; windows_regression unpacks before Test (Release).
+            - run:
+                name: Archive build-release for workspace transfer
+                command: |
+                  # Windows PowerShell 5.1 does not bind the 4-argument
+                  # ZipFile.CreateFromDirectory overload (master PR #88 run
+                  # 5357 died in 5s with MethodCountCouldNotFindBest), and the
+                  # .NET zip APIs also choke on deep Ninja output paths unless
+                  # LongPathsEnabled is set on the VM. 7-Zip handles both;
+                  # archive entries are stored relative to build-release, the
+                  # same layout CreateFromDirectory produced, and
+                  # windows_regression extracts with the same tool.
+                  $zip = "$PWD\build-release.zip"
+                  if (Test-Path $zip) { Remove-Item $zip -Force }
+                  $sevenZip = 'C:\Program Files\7-Zip\7z.exe'
+                  if (-not (Test-Path $sevenZip)) {
+                    choco install 7zip -y --no-progress
+                    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                  }
+                  Push-Location build-release
+                  & $sevenZip a -tzip -mx1 "$zip" * | Select-Object -Last 6
+                  $archiveRc = $LASTEXITCODE
+                  Pop-Location
+                  if ($archiveRc -ne 0) { exit $archiveRc }
+                  Get-Item $zip | Format-List Name,Length
+            - persist_to_workspace:
+                root: .
+                paths:
+                  - build-release.zip
+  # K-4 prune① (user nod): the full Debug unit suite used to run serially
+  # inside windows_regression; it now runs as its own slot in parallel with
+  # the matrix jobs and the Release suite, shortening both feedback latency
+  # and the regression job's wall time without losing any coverage.
+  windows_unit_debug:
+    executor:
+      name: win/server-2022
+      shell: powershell.exe
+      size: large
+    steps:
+      - windows_test_setup
+      - run:
+          name: "Test (unit, Debug)"
+          command: |
+            $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+            $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+            if (-not $vs) { throw "Visual Studio C++ tools were not found" }
+            circleci testsuite --help *> $null
+            if ($LASTEXITCODE -ne 0) { circleci extension install testsuite }
+            & $env:ComSpec /c "call `"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && circleci testsuite run engine-windows"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  windows_regression:
+    parameters:
+      scope:
+        type: enum
+        enum: [quick, full]
+        default: full
+    executor:
+      name: win/server-2022
+      shell: powershell.exe
+      size: large
+    steps:
+      - windows_test_setup
+      - when:
+          condition:
+            equal: [quick, << parameters.scope >>]
+          steps:
+            - run:
+                name: "Test"
+                command: |
+                  $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+                  $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+                  if (-not $vs) { throw "Visual Studio C++ tools were not found" }
+                  $env:GEFS_CTEST_LABEL = 'fast'
+                  circleci testsuite --help *> $null
+                  if ($LASTEXITCODE -ne 0) { circleci extension install testsuite }
+                  & $env:ComSpec /c "call `"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && circleci testsuite run engine-windows"
+                  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - when:
+          condition:
+            equal: [full, << parameters.scope >>]
+          steps:
+            - run:
+                name: Unpack build-release archive
+                command: |
+                  if (-not (Test-Path build-release) -and (Test-Path build-release.zip)) {
+                    # Same rationale as the archive step: extract with 7-Zip so
+                    # deep paths are not gated on LongPathsEnabled.
+                    $sevenZip = 'C:\Program Files\7-Zip\7z.exe'
+                    if (-not (Test-Path $sevenZip)) {
+                      choco install 7zip -y --no-progress
+                      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                    }
+                    & $sevenZip x build-release.zip "-o$PWD\build-release" -y | Select-Object -Last 6
+                    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                  }
+            - run:
+                name: "Test (Release)"
+                command: |
+                  $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+                  $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+                  if (-not $vs) { throw "Visual Studio C++ tools were not found" }
+                  $env:GEFS_CTEST_DIR = 'build-release'
+                  & $env:ComSpec /c "call `"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && circleci testsuite run engine-windows"
+                  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - run:
+          name: Capture Viewer screenshot
+          when: always
+          command: |
+            New-Item -ItemType Directory -Force screenshots | Out-Null
+            $process = $null
+            try {
+              $viewer = Get-ChildItem build/Viewer -Filter Viewer.exe -Recurse |
+                Select-Object -First 1
+              if (-not $viewer) { throw "Viewer.exe not found" }
+              $env:GEFS_SCREENSHOT_PATH = Join-Path (Resolve-Path screenshots).Path "viewer-render.png"
+              $process = Start-Process -FilePath $viewer.FullName -PassThru `
+                -RedirectStandardOutput screenshots/viewer.log `
+                -RedirectStandardError screenshots/viewer-error.log
+              if (-not $process.WaitForExit(180000)) {
+                throw "Viewer screenshot timed out after 180 seconds"
+              }
+              if (-not (Test-Path $env:GEFS_SCREENSHOT_PATH)) {
+                throw "Viewer did not produce a PNG; see viewer logs (exit $($process.ExitCode))"
+              }
+              Add-Type -AssemblyName System.Drawing
+              $image = [System.Drawing.Image]::FromFile($env:GEFS_SCREENSHOT_PATH)
+              try { Write-Output "Screenshot saved: $($image.Width)x$($image.Height)" }
+              finally { $image.Dispose() }
+            } catch {
+              $_.Exception.Message | Out-File screenshots/capture.log -Append
+              Write-Output "Viewer screenshot failed; see viewer-screenshots artifacts"
+            } finally {
+              if ($process -and -not $process.HasExited) {
+                Stop-Process -Id $process.Id
+              }
+              Remove-Item Env:GEFS_SCREENSHOT_PATH -ErrorAction SilentlyContinue
+            }
+      - run:
+          name: Viewer scene replacement regression
+          no_output_timeout: 10m
+          command: |
+            $viewer = Get-ChildItem build/Viewer -Filter Viewer.exe -Recurse |
+              Select-Object -First 1
+            if (-not $viewer) { throw "Viewer.exe not found" }
+            foreach ($phase in 1, 2) {
+              $output = "screenshots/scene-cycle-$phase"
+              New-Item -ItemType Directory -Force $output | Out-Null
+              $env:GEFS_SCREENSHOT_PATH = Join-Path (Resolve-Path $output).Path "viewer-render.png"
+              $env:GEFS_SCREENSHOT_WAIT_FOR = Join-Path (Resolve-Path $output).Path "scene-ready"
+              $process = $null
+              try {
+                $process = Start-Process -FilePath $viewer.FullName -PassThru `
+                  -ArgumentList "-sceneCycle", "$phase" `
+                  -RedirectStandardOutput "$output/viewer.log" `
+                  -RedirectStandardError "$output/viewer-error.log"
+                $handle = $process.Handle
+                if (-not $process.WaitForExit(180000)) { throw "Scene cycle timed out" }
+                $process.Refresh()
+                if ($process.ExitCode -ne 0) { throw "Scene cycle exited $($process.ExitCode)" }
+                if (-not (Test-Path $env:GEFS_SCREENSHOT_PATH)) { throw "Scene cycle PNG missing" }
+                if (-not (Select-String -Path "$output/viewer.log" -SimpleMatch "SCENE_CYCLE_READY phase=$phase" -Quiet)) {
+                  throw "Scene cycle did not reach phase $phase"
+                }
+              } finally {
+                if ($process -and -not $process.HasExited) { Stop-Process -Id $process.Id }
+                Remove-Item Env:GEFS_SCREENSHOT_PATH -ErrorAction SilentlyContinue
+                Remove-Item Env:GEFS_SCREENSHOT_WAIT_FOR -ErrorAction SilentlyContinue
+              }
+            }
+      - run:
+          name: Billiard physics regression and screenshots
+          no_output_timeout: 15m
+          command: |
+            $output = New-Item -ItemType Directory -Force billiard-screenshots
+            $billiard = Get-ChildItem build/Game/Billiard -Filter BilliardGame.exe -Recurse |
+              Select-Object -First 1
+            if (-not $billiard) { throw "BilliardGame.exe not found" }
+            $env:GEFS_SCREENSHOT_PATH = Join-Path $output.FullName "billiard-after.png"
+            $env:GEFS_SCREENSHOT_WAIT_FOR = Join-Path $output.FullName "physics-passed"
+            $process = Start-Process -FilePath $billiard.FullName -PassThru `
+              -ArgumentList @('--rhi', 'd3d12', '-physicsRegression', ('"' + $output.FullName + '"')) `
+              -RedirectStandardOutput billiard-screenshots/billiard.log `
+              -RedirectStandardError billiard-screenshots/billiard-error.log
+            $handle = $process.Handle
+            try {
+              if (-not $process.WaitForExit(600000)) { throw "Billiard regression timed out" }
+              $process.Refresh()
+              if ($process.ExitCode -ne 0) { throw "Billiard regression failed; see billiard logs" }
+              if (-not (Test-Path billiard-screenshots/physics-passed)) { throw "Physics result missing" }
+              if (-not (Test-Path $env:GEFS_SCREENSHOT_PATH)) { throw "Billiard screenshot missing" }
+              Add-Type -AssemblyName System.Drawing
+              $image = [System.Drawing.Image]::FromFile($env:GEFS_SCREENSHOT_PATH)
+              try { Write-Output "Billiard screenshot: $($image.Width)x$($image.Height)" }
+              finally { $image.Dispose() }
+            } finally {
+              if (-not $process.HasExited) { Stop-Process -Id $process.Id }
+              Remove-Item Env:GEFS_SCREENSHOT_PATH -ErrorAction SilentlyContinue
+              Remove-Item Env:GEFS_SCREENSHOT_WAIT_FOR -ErrorAction SilentlyContinue
+            }
+      - run:
+          name: RHI selection diagnostics smoke
+          command: |
+            $viewer = Get-ChildItem build/Viewer -Filter Viewer.exe -Recurse | Select-Object -First 1
+            & $viewer.FullName --list-rhi | Tee-Object -FilePath rhi-list.txt
+            if ($LASTEXITCODE -ne 0) { throw '--list-rhi failed' }
+            if (-not (Select-String -Path rhi-list.txt -Pattern 'opengl' -Quiet)) { throw '--list-rhi missing opengl' }
+            & $viewer.FullName --rhi bogus *> rhi-unknown.txt
+            if ($LASTEXITCODE -eq 0) { throw 'invalid --rhi unexpectedly succeeded' }
+            if (-not (Select-String -Path rhi-unknown.txt -Pattern "Unknown RHI 'bogus'" -Quiet)) { throw 'missing unknown-RHI diagnostic' }
+            & $viewer.FullName --rhi opengl --rhi vulkan *> rhi-dup.txt
+            if ($LASTEXITCODE -eq 0) { throw 'repeated --rhi unexpectedly succeeded' }
+            if (-not (Select-String -Path rhi-dup.txt -Pattern 'only once' -Quiet)) { throw 'missing repeated-RHI diagnostic' }
+      - store_artifacts:
+          path: billiard-screenshots
+          destination: billiard-screenshots
+      - store_artifacts:
+          path: screenshots
+          destination: viewer-screenshots
+  windows_matrix_startup:
+    executor:
+      name: win/server-2022
+      shell: powershell.exe
+      size: large
+    steps:
+      - windows_test_setup
+      - windows_matrix_env
+      - windows_matrix_deploy
+      - run:
+          name: Viewer startup matrix and capture comparison
+          no_output_timeout: 30m
+          command: |
+            $ErrorActionPreference = 'Stop'
+            $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+            $baseline = 'screenshots/viewer-render.png'
+            if (-not (Test-Path $baseline)) { throw 'Baseline Viewer capture missing' }
+            $viewer = Get-ChildItem build/Viewer -Filter Viewer.exe -Recurse | Select-Object -First 1
+            $viewerDir = $viewer.DirectoryName
+            # Diagnostic: confirm the ICD loads and which instance extensions
+                              # it exposes before the Viewer run.
+                              $vulkaninfo = Get-ChildItem 'C:\VulkanSDK' -Recurse -Filter 'vulkaninfo.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+                              if ($vulkaninfo) {
+                                $env:VK_LOADER_DEBUG = 'all'
+                                & $vulkaninfo.FullName --summary *> "$mesa\vulkaninfo.log"
+                                Remove-Item Env:VK_LOADER_DEBUG -ErrorAction SilentlyContinue
+                                Write-Output '=== vulkaninfo lavapipe/ICD diagnostics ==='
+                                Get-Content "$mesa\vulkaninfo.log" | Where-Object { $_ -match 'lvp|lavapipe|ICD|ERROR|error|deviceName|VK_KHR_get_surface_capabilities2|VK_KHR_win32_surface' } | Select-Object -First 50
+                              } else {
+                                Write-Output 'vulkaninfo.exe not found in SDK; skipping ICD diagnostic'
+                              }
+
+
+            function Run-Viewer($backend, $outDir) {
+                                New-Item -ItemType Directory -Force $outDir | Out-Null
+                                $resolved = (Resolve-Path $outDir).Path
+                                $ext = 'png'
+                                if ($backend -eq 'vulkan') { $ext = 'ppm' }
+                                $png = Join-Path $resolved "viewer-render.$ext"
+                                if ($backend -eq 'opengl') {
+                                  $env:GALLIUM_DRIVER = 'llvmpipe'
+                                  $env:LIBGL_ALWAYS_SOFTWARE = '1'
+                                }
+                                if ($backend -eq 'vulkan') {
+                                  # Loader debug reveals whether the lavapipe ICD loads and
+                                  # which instance extensions it exposes (stderr is captured).
+                                  $env:VK_LOADER_DEBUG = 'all'
+                                }
+                                # All three backends honor GEFS_SCREENSHOT_PATH self-capture
+                                # (the Win32 OpenGL host reads the presented front buffer in
+                                # its main loop); no visible interactive desktop is needed.
+                                $env:GEFS_SCREENSHOT_PATH = $png
+                                $proc = Start-Process -FilePath $viewer.FullName -ArgumentList @('--rhi',$backend) -PassThru -RedirectStandardOutput "$outDir/viewer.log" -RedirectStandardError "$outDir/viewer-error.log"
+                                try {
+                                  if (-not $proc.WaitForExit(240000)) { throw "$backend matrix run timed out" }
+                                } finally {
+                                  # A live child keeps the step console open and would trip
+                                  # the no-output timeout; always reap it.
+                                  Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+                                  Wait-Process -Id $proc.Id -ErrorAction SilentlyContinue
+                                  Remove-Item Env:GEFS_SCREENSHOT_PATH -ErrorAction SilentlyContinue
+                                  if ($backend -eq 'opengl') {
+                                    Remove-Item Env:GALLIUM_DRIVER -ErrorAction SilentlyContinue
+                                    Remove-Item Env:LIBGL_ALWAYS_SOFTWARE -ErrorAction SilentlyContinue
+                                  }
+                                  if ($backend -eq 'vulkan') {
+                                    Remove-Item Env:VK_LOADER_DEBUG -ErrorAction SilentlyContinue
+                                  }
+                                }
+                                # Self-capture paths may exit nonzero after a successful
+                                # save (the baseline capture step also asserts the file,
+                                # not the exit code); the capture itself is the assertion.
+                                if (-not (Test-Path $png)) {
+                                  Get-Content "$outDir/viewer.log" -ErrorAction SilentlyContinue
+                                  Write-Output "=== $backend loader/stderr diagnostics ==="
+                                  Get-Content "$outDir/viewer-error.log" -ErrorAction SilentlyContinue |
+                                    Where-Object { $_ -match 'lvp|lavapipe|icd|ICD|ERROR|error|surface|Surface|extension|Extension|driver|Driver|Cannot|cannot|fail|Fail' } |
+                                    Select-Object -First 80
+                                  throw "$backend matrix capture missing"
+                                }
+                                $tolArgs = @()
+                                if ($backend -ne 'd3d12') { $tolArgs = @('--max-diff-fraction','0.40','--max-high-delta-fraction','0.02') }
+                                python scripts/compare_captures.py $baseline $png --label "windows-$backend" @tolArgs
+                                if ($LASTEXITCODE -ne 0) { throw "windows-$backend capture comparison failed" }
+                              }
+                              Run-Viewer 'd3d12' 'screenshots/matrix/d3d12'
+            Run-Viewer 'opengl' 'screenshots/matrix/opengl'
+            Run-Viewer 'vulkan' 'screenshots/matrix/vulkan'
+      - store_artifacts:
+          path: screenshots/matrix
+          destination: screenshots-matrix
+  windows_matrix_physics:
+    parameters:
+      backend:
+        type: enum
+        enum: [d3d12, opengl, vulkan]
+    executor:
+      name: win/server-2022
+      shell: powershell.exe
+      size: large
+    steps:
+      - windows_test_setup
+      - windows_matrix_env
+      - windows_matrix_deploy
+      - run:
+          name: "Billiard startup matrix (<< parameters.backend >>)"
+          no_output_timeout: 20m
+          command: |
+            $ErrorActionPreference = 'Stop'
+            $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+            $baseline = 'screenshots/viewer-render.png'
+            if (-not (Test-Path $baseline)) { throw 'Baseline Viewer capture missing' }
+            $viewer = Get-ChildItem build/Viewer -Filter Viewer.exe -Recurse | Select-Object -First 1
+            $billiard = Get-ChildItem build/Game/Billiard -Filter BilliardGame.exe -Recurse | Select-Object -First 1
+            if (-not $billiard) { throw 'BilliardGame.exe not found' }
+            function Run-Billiard($backend, $outDir) {
+                          New-Item -ItemType Directory -Force $outDir | Out-Null
+                          $resolved = (Resolve-Path $outDir).Path
+                          $shot = $null
+                          if ($backend -eq 'd3d12') { $shot = Join-Path $resolved 'billiard.png' }
+                          if ($backend -eq 'vulkan') { $shot = Join-Path $resolved 'billiard.ppm' }
+                          if ($shot) { $env:GEFS_SCREENSHOT_PATH = $shot }
+                          else { Remove-Item Env:GEFS_SCREENSHOT_PATH -ErrorAction SilentlyContinue }
+                          $env:GEFS_SCREENSHOT_WAIT_FOR = Join-Path $resolved 'physics-passed'
+                          if ($backend -eq 'opengl') { $env:GALLIUM_DRIVER = 'llvmpipe'; $env:LIBGL_ALWAYS_SOFTWARE = '1' }
+                          $proc = Start-Process -FilePath $billiard.FullName -ArgumentList @('--rhi',$backend,'-physicsRegression',$resolved) -PassThru -RedirectStandardOutput "$outDir/billiard.log" -RedirectStandardError "$outDir/billiard-error.log"
+                          # Retain the process handle so ExitCode is readable after exit.
+                          $null = $proc.Handle
+                          try {
+                            if (-not $proc.WaitForExit(600000)) { throw "$backend billiard timed out" }
+                            $proc.Refresh()
+                            if ($proc.ExitCode -ne 0) {
+                              Get-Content "$outDir/billiard.log","$outDir/billiard-error.log" -ErrorAction SilentlyContinue
+                              throw "$backend billiard regression failed (exit $($proc.ExitCode))"
+                            }
+                          } finally {
+                            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+                            Wait-Process -Id $proc.Id -ErrorAction SilentlyContinue
+                            Remove-Item Env:GEFS_SCREENSHOT_PATH -ErrorAction SilentlyContinue
+                            Remove-Item Env:GEFS_SCREENSHOT_WAIT_FOR -ErrorAction SilentlyContinue
+                            if ($backend -eq 'opengl') {
+                              Remove-Item Env:GALLIUM_DRIVER -ErrorAction SilentlyContinue
+                              Remove-Item Env:LIBGL_ALWAYS_SOFTWARE -ErrorAction SilentlyContinue
+                            }
+                          }
+                          if (-not (Test-Path (Join-Path $resolved 'physics-passed'))) { throw "$backend physics-passed missing" }
+                          if ($shot) { if (-not (Test-Path $shot)) { throw "$backend capture missing" } }
+                          elseif (-not (Test-Path (Join-Path $resolved 'billiard-after.bmp'))) { throw "$backend BMP capture missing" }
+                          Write-Output "windows-billiard-${backend}: startup + physics + capture OK"
+                        }
+                        Run-Billiard '<< parameters.backend >>' 'billiard-matrix/<< parameters.backend >>'
+      - store_artifacts:
+          path: billiard-matrix
+          destination: billiard-matrix
+  windows_matrix_reconstruct_viewer:
+    executor:
+      name: win/server-2022
+      shell: powershell.exe
+      size: large
+    steps:
+      - windows_test_setup
+      - windows_matrix_env
+      - windows_matrix_deploy
+      - run:
+          name: Same-backend viewer reconstruction matrix
+          no_output_timeout: 30m
+          command: |
+            $ErrorActionPreference = 'Stop'
+            $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+            $baseline = 'screenshots/viewer-render.png'
+            if (-not (Test-Path $baseline)) { throw 'Baseline Viewer capture missing' }
+            $viewer = Get-ChildItem build/Viewer -Filter Viewer.exe -Recurse | Select-Object -First 1
+            if (-not $viewer) { throw 'Viewer.exe not found' }
+            foreach ($backend in @('d3d12','opengl','vulkan')) {
+                          $out = "screenshots/reconstruct/$backend"
+                          New-Item -ItemType Directory -Force $out | Out-Null
+                          $resolved = (Resolve-Path $out).Path
+                          $ext = 'png'; if ($backend -eq 'vulkan') { $ext = 'ppm' }
+                          $png = Join-Path $resolved "viewer-render.$ext"
+                          if ($backend -eq 'opengl') { $env:GALLIUM_DRIVER = 'llvmpipe'; $env:LIBGL_ALWAYS_SOFTWARE = '1' }
+                          $env:GEFS_SCREENSHOT_PATH = $png
+                          $proc = Start-Process -FilePath $viewer.FullName -ArgumentList @('--rhi',$backend,'--rhi-reconstruct','2') -PassThru -RedirectStandardOutput "$out/viewer.log" -RedirectStandardError "$out/viewer-error.log"
+                          try {
+                            if (-not $proc.WaitForExit(240000)) { throw "$backend viewer reconstruction timed out" }
+                          } finally {
+                            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+                            Wait-Process -Id $proc.Id -ErrorAction SilentlyContinue
+                            Remove-Item Env:GEFS_SCREENSHOT_PATH -ErrorAction SilentlyContinue
+                            if ($backend -eq 'opengl') {
+                              Remove-Item Env:GALLIUM_DRIVER -ErrorAction SilentlyContinue
+                              Remove-Item Env:LIBGL_ALWAYS_SOFTWARE -ErrorAction SilentlyContinue
+                            }
+                          }
+                          if (-not (Test-Path $png)) {
+                            Get-Content "$out/viewer.log","$out/viewer-error.log" -ErrorAction SilentlyContinue | Select-Object -First 60
+                            throw "$backend reconstruction capture missing"
+                          }
+                          if (-not (Select-String -Path "$out/viewer.log" -Pattern 'RHI session reconstructed \(cycle 2\)' -Quiet)) {
+                            throw "$backend reconstruction cycles did not run"
+                          }
+                          $tolArgs = @()
+                          if ($backend -ne 'd3d12') { $tolArgs = @('--max-diff-fraction','0.40','--max-high-delta-fraction','0.02') }
+                          python scripts/compare_captures.py $baseline $png --label "windows-reconstruct-$backend" @tolArgs
+                          if ($LASTEXITCODE -ne 0) { throw "windows-reconstruct-$backend capture comparison failed" }
+                        }
+      - store_artifacts:
+          path: screenshots/reconstruct
+          destination: screenshots-reconstruct
+  windows_matrix_reconstruct_billiard:
+    parameters:
+      backend:
+        type: enum
+        enum: [d3d12, opengl, vulkan]
+    executor:
+      name: win/server-2022
+      shell: powershell.exe
+      size: large
+    steps:
+      - windows_test_setup
+      - windows_matrix_env
+      - windows_matrix_deploy
+      - run:
+          name: "Same-backend billiard reconstruction (<< parameters.backend >>)"
+          no_output_timeout: 20m
+          command: |
+            $ErrorActionPreference = 'Stop'
+            $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+            $baseline = 'screenshots/viewer-render.png'
+            if (-not (Test-Path $baseline)) { throw 'Baseline Viewer capture missing' }
+            $viewer = Get-ChildItem build/Viewer -Filter Viewer.exe -Recurse | Select-Object -First 1
+            $billiard = Get-ChildItem build/Game/Billiard -Filter BilliardGame.exe -Recurse | Select-Object -First 1
+            if (-not ($viewer -and $billiard)) { throw 'Application executables not found' }
+            $backend = '<< parameters.backend >>'
+            $out = "billiard-reconstruct/$backend"
+            New-Item -ItemType Directory -Force $out | Out-Null
+            $resolved = (Resolve-Path $out).Path
+            $shot = $null
+            if ($backend -eq 'd3d12') { $shot = Join-Path $resolved 'billiard.png' }
+            if ($backend -eq 'vulkan') { $shot = Join-Path $resolved 'billiard.ppm' }
+            if ($shot) { $env:GEFS_SCREENSHOT_PATH = $shot }
+            else { Remove-Item Env:GEFS_SCREENSHOT_PATH -ErrorAction SilentlyContinue }
+            $env:GEFS_SCREENSHOT_WAIT_FOR = Join-Path $resolved 'physics-passed'
+            if ($backend -eq 'opengl') { $env:GALLIUM_DRIVER = 'llvmpipe'; $env:LIBGL_ALWAYS_SOFTWARE = '1' }
+            $proc = Start-Process -FilePath $billiard.FullName -ArgumentList @('--rhi',$backend,'--rhi-reconstruct','2','-physicsRegression',$resolved) -PassThru -RedirectStandardOutput "$out/billiard.log" -RedirectStandardError "$out/billiard-error.log"
+            $null = $proc.Handle
+            try {
+              if (-not $proc.WaitForExit(600000)) { throw "$backend billiard reconstruction timed out" }
+              $proc.Refresh()
+              if ($proc.ExitCode -ne 0) {
+                Get-Content "$out/billiard.log","$out/billiard-error.log" -ErrorAction SilentlyContinue | Select-Object -First 60
+                throw "$backend billiard reconstruction failed (exit $($proc.ExitCode))"
+              }
+            } finally {
+              Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+              Wait-Process -Id $proc.Id -ErrorAction SilentlyContinue
+              Remove-Item Env:GEFS_SCREENSHOT_PATH -ErrorAction SilentlyContinue
+              Remove-Item Env:GEFS_SCREENSHOT_WAIT_FOR -ErrorAction SilentlyContinue
+              if ($backend -eq 'opengl') {
+                Remove-Item Env:GALLIUM_DRIVER -ErrorAction SilentlyContinue
+                Remove-Item Env:LIBGL_ALWAYS_SOFTWARE -ErrorAction SilentlyContinue
+              }
+            }
+            if (-not (Test-Path (Join-Path $resolved 'physics-passed'))) { throw "$backend reconstruction physics-passed missing" }
+            if ($shot) { if (-not (Test-Path $shot)) { throw "$backend reconstruction capture missing" } }
+            elseif (-not (Test-Path (Join-Path $resolved 'billiard-after.bmp'))) { throw "$backend reconstruction BMP capture missing" }
+            if (-not (Select-String -Path "$out/billiard.log" -Pattern 'RHI session reconstructed \(cycle 2\)' -Quiet)) {
+              throw "$backend billiard reconstruction cycles did not run"
+            }
+            Write-Output "windows-billiard-reconstruct-${backend}: reconstruction + physics + capture OK"
+      - store_artifacts:
+          path: billiard-reconstruct
+          destination: billiard-reconstruct
+  windows_matrix_switch_viewer:
+    executor:
+      name: win/server-2022
+      shell: powershell.exe
+      size: large
+    steps:
+      - windows_test_setup
+      - windows_matrix_env
+      - windows_matrix_deploy
+      - run:
+          name: Cross-backend switch matrix viewer and preflight
+          no_output_timeout: 40m
+          command: |
+            $ErrorActionPreference = 'Stop'
+            $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+            $baseline = 'screenshots/viewer-render.png'
+            if (-not (Test-Path $baseline)) { throw 'Baseline Viewer capture missing' }
+            $viewer = Get-ChildItem build/Viewer -Filter Viewer.exe -Recurse | Select-Object -First 1
+            if (-not $viewer) { throw 'Viewer.exe not found' }
+            $pairs = @(
+              @{ initial='d3d12'; switches='opengl@120,d3d12@300'; final='d3d12' },
+              @{ initial='d3d12'; switches='vulkan@120,d3d12@300'; final='d3d12' },
+              @{ initial='opengl'; switches='vulkan@30,opengl@60'; final='opengl' }
+            )
+            $env:GEFS_RHI_SWITCH_SUPPRESS_FAIL_DIALOG = '1'
+            foreach ($pair in $pairs) {
+            $tag = "$($pair.initial)-$($pair.switches)" -replace '[@,]','-'
+                          $out = "screenshots/switch/$tag"
+                          New-Item -ItemType Directory -Force $out | Out-Null
+                          $resolved = (Resolve-Path $out).Path
+                          $ext = 'png'; if ($pair.final -eq 'vulkan') { $ext = 'ppm' }
+                          $png = Join-Path $resolved "viewer-render.$ext"
+                          if ($pair.initial -eq 'opengl' -or $pair.switches -match 'opengl') {
+                            $env:GALLIUM_DRIVER = 'llvmpipe'; $env:LIBGL_ALWAYS_SOFTWARE = '1'
+                            # llvmpipe + switch simulation pauses delay splash completion;
+                            # the default 45s gate captured before the main scene loaded.
+                            $env:GEFS_SCREENSHOT_GATE_SECONDS = '120'
+                          }
+                          $env:GEFS_SCREENSHOT_PATH = $png
+                          $proc = Start-Process -FilePath $viewer.FullName -ArgumentList @('--rhi',$pair.initial,'--rhi-switch',$pair.switches) -PassThru -RedirectStandardOutput "$out/viewer.log" -RedirectStandardError "$out/viewer-error.log"
+                          try {
+                            if (-not $proc.WaitForExit(240000)) { throw "$tag viewer switch timed out" }
+                          } finally {
+                            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+                            Wait-Process -Id $proc.Id -ErrorAction SilentlyContinue
+                            Remove-Item Env:GEFS_SCREENSHOT_PATH -ErrorAction SilentlyContinue
+                            if ($pair.initial -eq 'opengl' -or $pair.switches -match 'opengl') {
+                              Remove-Item Env:GALLIUM_DRIVER -ErrorAction SilentlyContinue
+                              Remove-Item Env:LIBGL_ALWAYS_SOFTWARE -ErrorAction SilentlyContinue
+                              Remove-Item Env:GEFS_SCREENSHOT_GATE_SECONDS -ErrorAction SilentlyContinue
+                            }
+                          }
+                          if (-not (Test-Path $png)) {
+                            Get-Content "$out/viewer.log","$out/viewer-error.log" -ErrorAction SilentlyContinue | Select-Object -First 60
+                            throw "$tag switch capture missing"
+                          }
+                          if (-not (Select-String -Path "$out/viewer.log" -Pattern "RHI switch complete: $($pair.final)" -Quiet)) {
+                            Get-Content "$out/viewer.log" -ErrorAction SilentlyContinue | Select-Object -First 60
+                            throw "$tag switch did not complete"
+                          }
+                          $tolArgs = @()
+                          if ($pair.final -ne 'd3d12') { $tolArgs = @('--max-diff-fraction','0.40','--max-high-delta-fraction','0.02') }
+                          python scripts/compare_captures.py $baseline $png --label "windows-switch-$tag" @tolArgs
+                          if ($LASTEXITCODE -ne 0) { throw "windows-switch-$tag capture comparison failed" }
+
+                          }
+            # M4.4 preflight evidence: an unavailable Vulkan runtime (loader
+                        # override pointing nowhere) must be rejected before retirement,
+                        # keeping the old session rendering.
+                        $out = 'screenshots/switch-preflight'
+                        New-Item -ItemType Directory -Force $out | Out-Null
+                        $resolved = (Resolve-Path $out).Path
+                        $env:GEFS_VULKAN_LIBRARY = 'C:\nonexistent\vulkan-1.dll'
+                        $env:GEFS_SCREENSHOT_PATH = Join-Path $resolved 'viewer-render.png'
+                        $proc = Start-Process -FilePath $viewer.FullName -ArgumentList @('--rhi','d3d12','--rhi-switch','vulkan@60') -PassThru -RedirectStandardOutput "$out/viewer.log" -RedirectStandardError "$out/viewer-error.log"
+                        try {
+                          if (-not $proc.WaitForExit(240000)) { throw 'preflight smoke timed out' }
+                        } finally {
+                          Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+                          Wait-Process -Id $proc.Id -ErrorAction SilentlyContinue
+                          Remove-Item Env:GEFS_SCREENSHOT_PATH -ErrorAction SilentlyContinue
+                          Remove-Item Env:GEFS_VULKAN_LIBRARY -ErrorAction SilentlyContinue
+                        }
+                        if (-not (Select-String -Path "$out/viewer.log" -Pattern 'RHI switch request vulkan: unavailable' -Quiet)) {
+                          Get-Content "$out/viewer.log" -ErrorAction SilentlyContinue | Select-Object -First 40
+                          throw 'preflight rejection not reported'
+                        }
+                        python scripts/compare_captures.py $baseline (Join-Path $resolved 'viewer-render.png') --label windows-switch-preflight
+                        if ($LASTEXITCODE -ne 0) { throw 'preflight smoke capture comparison failed' }
+      - store_artifacts:
+          path: screenshots/switch
+          destination: screenshots-switch
+  windows_matrix_switch_billiard:
+    parameters:
+      pair:
+        type: enum
+        enum: [d3d12-opengl, d3d12-vulkan, opengl-vulkan]
+    executor:
+      name: win/server-2022
+      shell: powershell.exe
+      size: large
+    steps:
+      - windows_test_setup
+      - windows_matrix_env
+      - windows_matrix_deploy
+      - run:
+          name: "Cross-backend billiard switch (<< parameters.pair >>)"
+          no_output_timeout: 20m
+          command: |
+            $ErrorActionPreference = 'Stop'
+            $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+            $baseline = 'screenshots/viewer-render.png'
+            if (-not (Test-Path $baseline)) { throw 'Baseline Viewer capture missing' }
+            $viewer = Get-ChildItem build/Viewer -Filter Viewer.exe -Recurse | Select-Object -First 1
+            $billiard = Get-ChildItem build/Game/Billiard -Filter BilliardGame.exe -Recurse | Select-Object -First 1
+            if (-not ($viewer -and $billiard)) { throw 'Application executables not found' }
+            $pair = $null
+            switch ('<< parameters.pair >>') {
+              'd3d12-opengl' { $pair = @{ initial='d3d12'; switches='opengl@120,d3d12@300'; billiardSwitches='opengl@60,d3d12@120'; final='d3d12' } }
+              'd3d12-vulkan' { $pair = @{ initial='d3d12'; switches='vulkan@120,d3d12@300'; billiardSwitches='vulkan@60,d3d12@120'; final='d3d12' } }
+              'opengl-vulkan' { $pair = @{ initial='opengl'; switches='vulkan@30,opengl@60'; billiardSwitches='vulkan@30,opengl@60'; final='opengl' } }
+            }
+            $env:GEFS_RHI_SWITCH_SUPPRESS_FAIL_DIALOG = '1'
+            $tag = "$($pair.initial)-$($pair.switches)" -replace '[@,]','-'
+            $bout = "billiard-switch/$tag"
+                          New-Item -ItemType Directory -Force $bout | Out-Null
+                          $bresolved = (Resolve-Path $bout).Path
+                          $bshot = $null
+                          if ($pair.final -eq 'd3d12') { $bshot = Join-Path $bresolved 'billiard.png' }
+                          if ($pair.final -eq 'vulkan') { $bshot = Join-Path $bresolved 'billiard.ppm' }
+                          if ($bshot) { $env:GEFS_SCREENSHOT_PATH = $bshot }
+                          else { Remove-Item Env:GEFS_SCREENSHOT_PATH -ErrorAction SilentlyContinue }
+                          $env:GEFS_SCREENSHOT_WAIT_FOR = Join-Path $bresolved 'physics-passed'
+                          if ($pair.initial -eq 'opengl') { $env:GALLIUM_DRIVER = 'llvmpipe'; $env:LIBGL_ALWAYS_SOFTWARE = '1' }
+                          $proc = Start-Process -FilePath $billiard.FullName -ArgumentList @('--rhi',$pair.initial,'--rhi-switch',$pair.billiardSwitches,'-physicsRegression',$bresolved) -PassThru -RedirectStandardOutput "$bout/billiard.log" -RedirectStandardError "$bout/billiard-error.log"
+                          $null = $proc.Handle
+                          try {
+                            if (-not $proc.WaitForExit(600000)) { throw "$tag billiard switch timed out" }
+                            $proc.Refresh()
+                            if ($proc.ExitCode -ne 0) {
+                              Get-Content "$bout/billiard.log","$bout/billiard-error.log" -ErrorAction SilentlyContinue | Select-Object -First 60
+                              throw "$tag billiard switch failed (exit $($proc.ExitCode))"
+                            }
+                          } finally {
+                            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+                            Wait-Process -Id $proc.Id -ErrorAction SilentlyContinue
+                            Remove-Item Env:GEFS_SCREENSHOT_PATH -ErrorAction SilentlyContinue
+                            Remove-Item Env:GEFS_SCREENSHOT_WAIT_FOR -ErrorAction SilentlyContinue
+                            if ($pair.initial -eq 'opengl') {
+                              Remove-Item Env:GALLIUM_DRIVER -ErrorAction SilentlyContinue
+                              Remove-Item Env:LIBGL_ALWAYS_SOFTWARE -ErrorAction SilentlyContinue
+                            }
+                          }
+                          if (-not (Test-Path (Join-Path $bresolved 'physics-passed'))) { throw "$tag switch physics-passed missing" }
+                          if (-not (Select-String -Path "$bout/billiard.log" -Pattern "RHI switch complete: $($pair.final)" -Quiet)) {
+                            throw "$tag billiard switch did not complete"
+                          }
+                          Write-Output "windows-billiard-switch-${tag}: A/B/A + physics OK"
+      - store_artifacts:
+          path: billiard-switch
+          destination: billiard-switch
+
+  build_linux:
+    parameters:
+      scope:
+        type: enum
+        enum: [quick, full]
+        default: full
+    environment:
+      CCACHE_MAXSIZE: 2G
+      CCACHE_BASEDIR: /home/circleci/project
+    machine:
+      image: ubuntu-2404:2026.10.1
+    resource_class: large
+    steps:
+      - run: 
+          name: Install Dependencies
+          command: |
+             sudo apt-get -o Acquire::Retries=3 update
+             sudo apt-get -o Acquire::Retries=3 install -y --fix-missing curl clang python3-pip ninja-build git uuid-dev
+             sudo apt-get -o Acquire::Retries=3 install -y --fix-missing libx11-dev libx11-xcb-dev libgl1-mesa-dev libvulkan-dev libnss3-dev libxss-dev libatk1.0-dev libatk-bridge2.0-dev libglib2.0-dev libpango1.0-dev libxi-dev libfontconfig1-dev libnspr4-dev libxcomposite-dev libxcursor-dev libxrender-dev libxtst-dev libxrandr-dev libdbus-1-dev libasound2-dev libcups2-dev libncurses-dev libsdl2-dev
+             sudo apt-get -o Acquire::Retries=3 install -y --fix-missing flex bison ccache
+             sudo apt-get -o Acquire::Retries=3 install -y --fix-missing xvfb xauth mesa-utils libgl1-mesa-dri imagemagick
+             # Vulkan runtime (lavapipe) and validation layers for the startup
+             # matrix; parity with the specialized Vulkan job's environment.
+             sudo apt-get -o Acquire::Retries=3 install -y --fix-missing mesa-vulkan-drivers vulkan-validationlayers spirv-tools
+             curl -s https://packagecloud.io/install/repositories/github/git-lfs/script.deb.sh | sudo bash
+             sudo apt-get -o Acquire::Retries=3 install -y --fix-missing git-lfs
+             python3 -m pip install --user 'cmake>=4.0,<5'
+             echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$BASH_ENV"
+          environment:
+             DEBIAN_FRONTEND: noninteractive
+      - cache_period_unix
+      - restore_cache:
+          keys:
+            - ccache-linux-v2-{{ arch }}-{{ checksum "/tmp/cache-period.txt" }}
+            - ccache-linux-v2-{{ arch }}-
+      - restore_cache:
+          keys:
+            - source-v2-{{ arch }}-{{ checksum "/tmp/cache-period.txt" }}
+            - source-v2-{{ arch }}-
+      - run:
+          name: restore repo
+          command: |
+            if [ -d ".git" ]; then
+              git restore .
+            fi
+      - checkout
+      - run:
+          name: init submodules
+          command: |
+            git submodule sync
+            git submodule update --init --recursive
+      - when:
+          condition:
+            equal: [ master, << pipeline.git.branch >> ]
+          steps:
+            - run:
+                name: git gc
+                command: |
+                  git gc
+            - save_cache:
+                key: source-v2-{{ arch }}-{{ checksum "/tmp/cache-period.txt" }}
+                paths:
+                  - ".git"
+      - run:
+          name: ISPC and C++ math regression
+          command: |
+             cmake -S Test/Runtime -B build-runtime -G Ninja -DCMAKE_BUILD_TYPE=Debug
+             cmake --build build-runtime --parallel 2
+             ctest --test-dir build-runtime --output-on-failure
+             ./scripts/build_ispc.sh
+             cmake -S Test/GeomMath -B build-geommath -G Ninja -DCMAKE_BUILD_TYPE=Release
+             cmake --build build-geommath --parallel 2
+             ctest --test-dir build-geommath --output-on-failure --output-junit junit.xml
+      - store_test_results:
+          path: build-geommath/junit.xml
+      - run:
+          name: "Build Dependencies"
+          command: |
+             ./scripts/build_imgui.sh
+             ./scripts/build_crossguid.sh
+             ./scripts/build_opengex.sh
+             ./scripts/build_bullet.sh
+             ./scripts/build_glslangValidator.sh
+             ./scripts/build_spirvcross.sh
+             ./scripts/build_libispc-texcomp.sh
+             ./scripts/build_openal.sh
+      - run:
+          name: "Build Engine"
+          command: |
+             CMAKE_ARGS="-DUSE_ENGINE_ALLOCATORS=ON -DENABLE_ALLOCATOR_TRACKING=ON -DVULKAN_RHI_TESTS=ON -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache" ./scripts/build-ninja.sh
+      - when:
+          condition:
+            equal: [ master, << pipeline.git.branch >> ]
+          steps:
+            - save_cache:
+                key: ccache-linux-v2-{{ arch }}-{{ checksum "/tmp/cache-period.txt" }}
+                paths:
+                  - ~/.cache/ccache
+      - run:
+          name: "Cook Asset"
+          command: |
+            scripts/cook_material.sh
+      - run:
+          name: Test
+          command: |
+             # VULKAN_RHI_TESTS adds native-presentation Vulkan tests that need an
+             # X display plus the lavapipe ICD and validation layers.
+             lvp=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json 2>/dev/null | head -n1)
+             if [ -n "$lvp" ]; then export VK_ICD_FILENAMES="$lvp"; fi
+             export VK_LAYER_PATH=/usr/share/vulkan/explicit_layer.d
+             if [ "<< parameters.scope >>" = quick ]; then export GEFS_CTEST_LABEL=fast; fi
+             circleci testsuite --help >/dev/null 2>&1 || circleci extension install testsuite
+             xvfb-run -a circleci testsuite run engine-unix
+      - when:
+          condition:
+            equal: [quick, << parameters.scope >>]
+          steps:
+            - run: circleci-agent step halt
+      - run:
+          name: RHI selection diagnostics smoke
+          command: |
+             export LD_LIBRARY_PATH="$PWD/External/Linux/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+             ./build/Viewer/Viewer --list-rhi | tee rhi-list.txt
+             grep -q "opengl" rhi-list.txt
+             if ./build/Viewer/Viewer --rhi bogus > rhi-unknown.txt 2>&1; then
+               echo "invalid --rhi unexpectedly succeeded"; exit 1; fi
+             grep -q "Unknown RHI 'bogus'" rhi-unknown.txt
+             if ./build/Viewer/Viewer --rhi opengl --rhi vulkan > rhi-dup.txt 2>&1; then
+               echo "repeated --rhi unexpectedly succeeded"; exit 1; fi
+             grep -q "only once" rhi-dup.txt
+      - run:
+          name: Capture Viewer screenshot
+          when: always
+          command: |
+             mkdir -p screenshots
+             if ! LIBGL_ALWAYS_SOFTWARE=1 timeout --kill-after=5s 180s \
+               xvfb-run -a -s "-screen 0 1280x1024x24 +extension GLX" \
+               bash scripts/capture_viewer_linux.sh screenshots \
+               > screenshots/capture.log 2>&1; then
+               echo "Viewer screenshot failed; see viewer-screenshots/capture.log and viewer.log"
+             fi
+      - run:
+          name: Viewer scene replacement regression
+          no_output_timeout: 10m
+          command: |
+             for phase in 1 2; do
+               output="screenshots/scene-cycle-$phase"
+               mkdir -p "$output"
+               GEFS_SCREENSHOT_WAIT_FOR="$PWD/$output/scene-ready" \
+               LIBGL_ALWAYS_SOFTWARE=1 timeout --kill-after=5s 180s \
+                 xvfb-run -a -s "-screen 0 1280x1024x24 +extension GLX" \
+                 bash scripts/capture_viewer_linux.sh "$output" -sceneCycle "$phase" \
+                 > "$output/capture.log" 2>&1
+               grep -q "SCENE_CYCLE_READY phase=$phase" "$output/viewer.log"
+               test -s "$output/viewer-render.png"
+             done
+      - run:
+          name: Billiard physics regression and screenshots
+          no_output_timeout: 15m
+          command: |
+             mkdir -p billiard-screenshots
+             LIBGL_ALWAYS_SOFTWARE=1 timeout --kill-after=5s 720s \
+               xvfb-run -a -s "-screen 0 1280x1024x24 +extension GLX" \
+               bash scripts/capture_billiard_linux.sh billiard-screenshots \
+               > billiard-screenshots/capture.log 2>&1
+      - when:
+          condition:
+            equal: [<< parameters.scope >>, full]
+          steps:
+            - run:
+                name: Viewer startup matrix and capture comparison
+                no_output_timeout: 15m
+                command: |
+                   set -e
+                   baseline="screenshots/viewer-render.png"
+                   test -s "$baseline"
+                   out="screenshots/matrix/opengl"; mkdir -p "$out"
+                   LIBGL_ALWAYS_SOFTWARE=1 timeout --kill-after=5s 180s \
+                     xvfb-run -a -s "-screen 0 1280x1024x24 +extension GLX" \
+                     bash scripts/capture_viewer_linux.sh "$out" --rhi opengl \
+                     > "$out/capture.log" 2>&1 || { cat "$out/capture.log" "$out/viewer.log" 2>/dev/null; exit 1; }
+                   out="screenshots/matrix/vulkan"; mkdir -p "$out"
+                   lvp=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json 2>/dev/null | head -n1)
+                   if [ -n "$lvp" ]; then export VK_ICD_FILENAMES="$lvp"; fi
+                   export VK_LAYER_PATH=/usr/share/vulkan/explicit_layer.d
+                   timeout --kill-after=5s 240s \
+                     xvfb-run -a -s "-screen 0 1280x1024x24 +extension GLX" \
+                     ./build/Viewer/Viewer --rhi vulkan -screenshot "$PWD/$out/viewer-render.ppm" \
+                     > "$out/viewer.log" 2>&1 || true
+                   if [ ! -s "$out/viewer-render.ppm" ]; then
+                     echo "=== linux-vulkan viewer.log ==="
+                     cat "$out/viewer.log" || true
+                     exit 1
+                   fi
+                   grep -q "Vulkan application framebuffer capture saved:" "$out/viewer.log"
+                   python3 scripts/compare_captures.py "$baseline" screenshots/matrix/opengl/viewer-render.png --label linux-opengl
+                   # lavapipe vs llvmpipe: broad low-amplitude rasterizer deltas
+                   # (measured 30.2% pixels, mean delta 4.6 over all pixels);
+                   # edge-aliasing high deltas vary run to run around 2-3%, so
+                   # the high-delta guard allows 3% while an explicit mean-delta
+                   # guard (25 over differing pixels) rejects structural divergence.
+                   python3 scripts/compare_captures.py "$baseline" screenshots/matrix/vulkan/viewer-render.ppm --label linux-vulkan --max-diff-fraction 0.40 --max-high-delta-fraction 0.03 --max-mean-delta 25
+      - run:
+          name: Billiard per-backend startup matrix
+          no_output_timeout: 15m
+          command: |
+             # Each backend runs the same physics regression from the one
+             # executable; physics-passed + a window capture prove startup,
+             # simulation, and backend-correct capture/quit dispatch.
+             for backend in opengl vulkan; do
+               out="billiard-matrix/$backend"; mkdir -p "$out"
+               if [ "$backend" = vulkan ]; then
+                 lvp=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json 2>/dev/null | head -n1)
+                 if [ -n "$lvp" ]; then export VK_ICD_FILENAMES="$lvp"; fi
+                 export VK_LAYER_PATH=/usr/share/vulkan/explicit_layer.d
+               fi
+               LIBGL_ALWAYS_SOFTWARE=1 timeout --kill-after=5s 720s \
+                 xvfb-run -a -s "-screen 0 1280x1024x24 +extension GLX" \
+                 bash scripts/capture_billiard_linux.sh "$out" --rhi "$backend" \
+                 > "$out/capture.log" 2>&1 || { cat "$out/capture.log" "$out/billiard.log" 2>/dev/null; exit 1; }
+               test -s "$out/physics-passed"
+               test -s "$out/billiard-after.png"
+               echo "linux-billiard-$backend: startup + physics + capture OK"
+             done
+      - store_artifacts:
+          path: billiard-matrix
+          destination: billiard-matrix
+      - run:
+          name: Cross-backend switch matrix
+          no_output_timeout: 30m
+          command: |
+             # A/B/A directed switches (SDL OpenGL <-> XCB Vulkan through the
+             # dual-mode host); final captures must match the startup baseline.
+             set -e
+             baseline="screenshots/viewer-render.png"
+             test -s "$baseline"
+             run_switch() {
+               initial="$1"; switches="$2"; final="$3"; tag="$4"; bswitches="$5"
+               out="screenshots/switch/$tag"; mkdir -p "$out"
+               if [ "$initial" = vulkan ] || [ "$final" = vulkan ]; then
+                 lvp=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json 2>/dev/null | head -n1)
+                 if [ -n "$lvp" ]; then export VK_ICD_FILENAMES="$lvp"; fi
+                 export VK_LAYER_PATH=/usr/share/vulkan/explicit_layer.d
+               fi
+               if [ "$final" = vulkan ]; then
+                 timeout --kill-after=5s 240s \
+                   xvfb-run -a -s "-screen 0 1280x1024x24 +extension GLX" \
+                   ./build/Viewer/Viewer --rhi "$initial" --rhi-switch "$switches" -screenshot "$PWD/$out/viewer-render.ppm" \
+                   > "$out/viewer.log" 2>&1 || true
+                 test -s "$out/viewer-render.ppm"
+                 grep -q "RHI switch complete: $final" "$out/viewer.log"
+                 python3 scripts/compare_captures.py "$baseline" "$out/viewer-render.ppm" --label "linux-switch-$tag" --max-diff-fraction 0.40 --max-high-delta-fraction 0.03 --max-mean-delta 25
+               else
+                 # llvmpipe + switch pauses can push scene loading past the
+                 # default 60s capture window (empty-scene false negative).
+                 LIBGL_ALWAYS_SOFTWARE=1 GEFS_CAPTURE_WAIT_LOOPS=40 timeout --kill-after=5s 240s \
+                   xvfb-run -a -s "-screen 0 1280x1024x24 +extension GLX" \
+                   bash scripts/capture_viewer_linux.sh "$out" --rhi "$initial" --rhi-switch "$switches" \
+                   > "$out/capture.log" 2>&1 || { cat "$out/capture.log" "$out/viewer.log" 2>/dev/null; exit 1; }
+                 grep -q "RHI switch complete: $final" "$out/viewer.log"
+                 python3 scripts/compare_captures.py "$baseline" "$out/viewer-render.png" --label "linux-switch-$tag"
+               fi
+               bout="billiard-switch/$tag"; mkdir -p "$bout"
+               LIBGL_ALWAYS_SOFTWARE=1 timeout --kill-after=5s 720s \
+                 xvfb-run -a -s "-screen 0 1280x1024x24 +extension GLX" \
+                 bash scripts/capture_billiard_linux.sh "$bout" --rhi "$initial" --rhi-switch "$bswitches" \
+                 > "$bout/capture.log" 2>&1 || { cat "$bout/capture.log" "$bout/billiard.log" 2>/dev/null; exit 1; }
+               test -s "$bout/physics-passed"
+               grep -q "RHI switch complete: $final" "$bout/billiard.log"
+               echo "linux-switch-$tag: viewer + billiard A/B/A OK"
+             }
+             run_switch opengl "vulkan@120,opengl@300" opengl opengl-vulkan-opengl "vulkan@60,opengl@120"
+             run_switch vulkan "opengl@120,vulkan@300" vulkan vulkan-opengl-vulkan "opengl@60,vulkan@120"
+             # M4.4 post-retirement recovery evidence: with no usable Vulkan
+             # ICD, the switch fails after retirement and the previous backend
+             # is reconstructed once; the failed switch is still reported.
+             out="screenshots/switch-recovery"; mkdir -p "$out"
+             # -screenshot is consumed only by the Vulkan RHI; the recovered
+             # backend here is OpenGL, so use the host-agnostic external X11
+             # capture script (same mechanism as the OpenGL-final pair runs).
+             VK_ICD_FILENAMES=/nonexistent/icd.json LIBGL_ALWAYS_SOFTWARE=1 GEFS_RHI_SWITCH_SUPPRESS_FAIL_DIALOG=1 timeout --kill-after=5s 240s \
+               xvfb-run -a -s "-screen 0 1280x1024x24 +extension GLX" \
+               bash scripts/capture_viewer_linux.sh "$out" --rhi opengl --rhi-switch vulkan@60 \
+               > "$out/capture.log" 2>&1 || { cat "$out/capture.log" "$out/viewer.log" 2>/dev/null; exit 1; }
+             grep -q "recovering opengl" "$out/viewer.log"
+             grep -q "RHI switch complete: opengl" "$out/viewer.log"
+             python3 scripts/compare_captures.py "$baseline" "$out/viewer-render.png" --label linux-switch-recovery
+      - store_artifacts:
+          path: screenshots/switch
+          destination: screenshots-switch
+      - store_artifacts:
+          path: billiard-switch
+          destination: billiard-switch
+      - run:
+          name: Window geometry preservation under WM
+          no_output_timeout: 10m
+          command: |
+             # The RHI-switch geometry preservation of the XCB and SDL hosts is
+             # only observable under a reparenting window manager (decoration
+             # offsets, ICCCM placement hints). The plain engine-unix run
+             # skips these tests; here a minimal WM claims the display and
+             # GEFS_REQUIRE_WM=1 turns any missing-WM skip into a failure.
+             sudo apt-get -o Acquire::Retries=3 install -y --fix-missing openbox x11-utils
+             xvfb-run -a -s "-screen 0 1280x1024x24 +extension GLX" bash -c '
+               openbox 2>/dev/null &
+               WM_OK=""
+               for i in $(seq 1 40); do
+                 if xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q "window id # 0x"; then WM_OK=1; break; fi
+                 sleep 0.25
+               done
+               if [ -z "$WM_OK" ]; then echo "openbox never claimed _NET_SUPPORTING_WM_CHECK"; exit 1; fi
+               export GEFS_REQUIRE_WM=1 LIBGL_ALWAYS_SOFTWARE=1
+               ctest --test-dir build -R "TEST_(Xcb|Sdl)WindowGeometryPreservationTest" --output-on-failure
+             '
+      - run:
+          name: Coverage (llvm-cov)
+          command: |
+             # clang-tools provides clang-scan-deps, which CMake >= 3.28 uses
+             # for C++ module dependency scanning with Clang + Ninja.
+             sudo apt-get -o Acquire::Retries=3 install -y --fix-missing llvm clang-tools-18
+             # clang selects the newest GCC toolchain on the image, which may
+             # ship without libstdc++ dev files; pin one that can link C++.
+             for d in /usr/lib/gcc/x86_64-linux-gnu/*/; do
+               if [ -e "${d}libstdc++.so" ]; then
+                 export CFLAGS="--gcc-install-dir=${d%/}" CXXFLAGS="--gcc-install-dir=${d%/}"
+                 break
+               fi
+             done
+             ./scripts/coverage_linux.sh build-coverage coverage
+             if [ -n "$CODECOV_TOKEN" ]; then
+               curl -fsSL https://cli.codecov.io/latest/linux/codecov -o codecov
+               chmod +x codecov
+               ./codecov upload-process --token "$CODECOV_TOKEN" --file coverage/lcov.info \
+                 --sha "$CIRCLE_SHA1" --branch "$CIRCLE_BRANCH" || echo "Codecov upload failed"
+             else
+               echo "CODECOV_TOKEN not set; skipping Codecov upload"
+             fi
+      - store_artifacts:
+          path: coverage
+          destination: coverage
+      - store_artifacts:
+          path: billiard-screenshots
+          destination: billiard-screenshots
+      - store_artifacts:
+          path: screenshots
+          destination: viewer-screenshots
+      - when:
+          condition:
+            or:
+              - equal: [ master, << pipeline.git.branch >> ]
+              - << pipeline.git.tag >>
+          steps:
+          - run:
+              name: Package
+              command: |
+                 cmake --build ./build --target package
+          - persist_to_workspace:
+              root: build
+              paths:
+                - GEFS-0.1.0-Linux.sh
+                - GEFS-0.1.0-Linux.tar.gz
+                - GEFS-0.1.0-Linux.tar.Z
+          - store_artifacts:
+              path: build/GEFS-0.1.0-Linux.sh
+          - store_artifacts:
+              path: build/GEFS-0.1.0-Linux.tar.gz
+          - store_artifacts:
+              path: build/GEFS-0.1.0-Linux.tar.Z
+      - when:
+          condition:
+            equal: [full, << parameters.scope >>]
+          steps:
+            - run:
+                name: "Prepare Release dependency cache key"
+                command: |
+                  cmake -DACTION=key -DCONFIG=Release -P .circleci/unix-dependency-cache.cmake
+            - restore_cache:
+                key: unix-deps-release-v1-{{ arch }}-{{ checksum ".circleci/unix-deps-key.txt" }}
+            - run:
+                name: "Build dependencies (Release)"
+                command: |
+                  if [ -f .circleci/unix-deps-cache-Release/complete.txt ]; then
+                    echo "Using cached Release dependencies"
+                    cmake -DACTION=restore -DCONFIG=Release -P .circleci/unix-dependency-cache.cmake
+                  else
+                    ./scripts/build_crossguid.sh Release
+                    ./scripts/build_opengex.sh Release
+                    ./scripts/build_bullet.sh Release
+                    ./scripts/build_glslangValidator.sh Release
+                    ./scripts/build_spirvcross.sh Release
+                    ./scripts/build_libispc-texcomp.sh Release
+                    ./scripts/build_openal.sh Release
+                    cmake -DACTION=save -DCONFIG=Release -P .circleci/unix-dependency-cache.cmake
+                  fi
+            - save_cache:
+                key: unix-deps-release-v1-{{ arch }}-{{ checksum ".circleci/unix-deps-key.txt" }}
+                paths:
+                  - ".circleci/unix-deps-cache-Release"
+            - run:
+                name: "Build Engine (Release)"
+                command: |
+                  cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release \
+                    -DUSE_ENGINE_ALLOCATORS=ON -DENABLE_ALLOCATOR_TRACKING=ON \
+                    -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+                  cmake --build build-release
+            - run:
+                name: "Test (Release)"
+                no_output_timeout: 40m
+                command: |
+                  # Plain ctest: the testsuite CLI derives its budget from the
+                  # job's remaining time and went negative (−2m5s, job 5413)
+                  # when a cold-cache build ate the machine time limit.
+                  ctest --test-dir build-release --output-on-failure
+  build_macos:
+    parameters:
+      scope:
+        type: enum
+        enum: [quick, full]
+        default: full
+    environment:
+      CCACHE_MAXSIZE: 2G
+    macos:
+      xcode: "16.4.0"
+    resource_class: m4pro.medium
+    steps:
+      - cache_period_unix
+      - restore_cache:
+          keys:
+            - source-v2-{{ arch }}-{{ checksum "/tmp/cache-period.txt" }}
+            - source-v2-{{ arch }}-
+      - run:
+          name: restore repo
+          command: |
+            if [ -d ".git" ]; then
+              git restore .
+            fi
+      - checkout
+      - run:
+          name: init submodules
+          command: |
+            git submodule sync
+            git submodule update --init --recursive
+      - when:
+          condition:
+            equal: [ master, << pipeline.git.branch >> ]
+          steps:
+            - run:
+                name: git gc
+                command: |
+                  git gc
+            - save_cache:
+                key: source-v2-{{ arch }}-{{ checksum "/tmp/cache-period.txt" }}
+                paths:
+                  - ".git"
+      - run: 
+          name: Install Dependencies via Homebrew
+          command: |
+             export HOMEBREW_NO_AUTO_UPDATE=1
+             brew install cmake ninja flex bison ccache vulkan-headers vulkan-loader
+             echo "export PATH=\"$(brew --prefix bison)/bin:$(brew --prefix flex)/bin:\$PATH\"" >> "$BASH_ENV"
+      - restore_cache:
+          keys:
+            - ccache-macos-v2-{{ arch }}-{{ checksum "/tmp/cache-period.txt" }}
+            - ccache-macos-v2-{{ arch }}-
+      - run:
+          name: ISPC and C++ math regression
+          command: |
+             cmake -S Test/Runtime -B build-runtime -G Ninja -DCMAKE_BUILD_TYPE=Debug
+             cmake --build build-runtime --parallel 2
+             ctest --test-dir build-runtime --output-on-failure
+             ./scripts/build_ispc.sh
+             cmake -S Test/GeomMath -B build-geommath -G Ninja -DCMAKE_BUILD_TYPE=Release
+             cmake --build build-geommath --parallel 2
+             ctest --test-dir build-geommath --output-on-failure --output-junit junit.xml
+      - store_test_results:
+          path: build-geommath/junit.xml
+      - run:
+          name: "Build Dependencies"
+          command: |
+             ./scripts/build_imgui.sh
+             ./scripts/build_crossguid.sh
+             ./scripts/build_opengex.sh
+             ./scripts/build_zlib.sh
+             ./scripts/build_bullet.sh
+             ./scripts/build_glslangValidator.sh
+             ./scripts/build_spirvcross.sh
+             ./scripts/build_libispc-texcomp.sh
+             ./scripts/build_openal.sh
+      - run:
+          name: "Build Engine"
+          command: |
+             CMAKE_ARGS="-DUSE_ENGINE_ALLOCATORS=ON -DENABLE_ALLOCATOR_TRACKING=ON -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache" ./scripts/build-ninja.sh
+      - when:
+          condition:
+            equal: [ master, << pipeline.git.branch >> ]
+          steps:
+            - save_cache:
+                key: ccache-macos-v2-{{ arch }}-{{ checksum "/tmp/cache-period.txt" }}
+                paths:
+                  - ~/Library/Caches/ccache
+      - run:
+          name: "Cook Asset"
+          command: |
+            scripts/cook_material.sh
+      - run:
+          name: Test
+          command: |
+             if [ "<< parameters.scope >>" = quick ]; then export GEFS_CTEST_LABEL=fast; fi
+             circleci testsuite --help >/dev/null 2>&1 || circleci extension install testsuite
+             circleci testsuite run engine-unix
+      - when:
+          condition:
+            equal: [quick, << parameters.scope >>]
+          steps:
+            - run: circleci-agent step halt
+      - run:
+          name: Capture Viewer screenshot
+          when: always
+          command: |
+             # Never fails the job; Viewer renders headlessly and saves one frame itself.
+             mkdir -p screenshots
+             APP=$(find build -type d -name Viewer.app | head -n 1)
+             if [ -z "$APP" ]; then echo "Viewer.app not found"; exit 0; fi
+             if ! open -n --stdout "$PWD/screenshots/viewer.log" --stderr "$PWD/screenshots/viewer.log" "$APP" --args -screenshot "$PWD/screenshots/viewer-render.png" -screenshotDelay 60 -screenshotFrame 480 >screenshots/launch.log 2>&1; then
+               echo "Viewer launch failed; see screenshots/launch.log"
+               exit 0
+             fi
+             for i in $(seq 1 12); do
+               sleep 15
+               pgrep -x Viewer >/dev/null || break
+             done
+             pkill -x Viewer || true
+             cp ~/Library/Logs/DiagnosticReports/Viewer* screenshots/ 2>/dev/null || true
+             exit 0
+      - run:
+          name: Viewer scene replacement regression
+          no_output_timeout: 10m
+          command: |
+             APP=$(find build -type d -name Viewer.app | head -n 1)
+             test -n "$APP"
+             for phase in 1 2; do
+               output="$PWD/screenshots/scene-cycle-$phase"
+               mkdir -p "$output"
+               export GEFS_SCREENSHOT_WAIT_FOR="$output/scene-ready"
+               "$APP/Contents/MacOS/Viewer" -sceneCycle "$phase" \
+                 -screenshot "$output/viewer-render.png" -screenshotDelay 0 \
+                 -screenshotWaitFor "$GEFS_SCREENSHOT_WAIT_FOR" \
+                 -screenshotFrame 120 > "$output/viewer.log" 2>&1 &
+               viewer_pid=$!
+               trap 'kill "$viewer_pid" 2>/dev/null || true' EXIT
+               for i in $(seq 1 36); do
+                 sleep 5
+                 kill -0 "$viewer_pid" 2>/dev/null || break
+               done
+               if kill -0 "$viewer_pid" 2>/dev/null; then
+                 echo "Scene cycle timed out" >&2
+                 exit 1
+               fi
+               wait "$viewer_pid"
+               trap - EXIT
+               grep -q "SCENE_CYCLE_READY phase=$phase" "$output/viewer.log"
+               test -s "$output/viewer-render.png"
+             done
+             unset GEFS_SCREENSHOT_WAIT_FOR
+      - run:
+          name: Billiard physics regression and screenshot
+          no_output_timeout: 15m
+          command: |
+             mkdir -p billiard-screenshots
+             output="$PWD/billiard-screenshots"
+             APP=$(find build -type d -name BilliardGame.app | head -n 1)
+             test -n "$APP"
+             "$APP/Contents/MacOS/BilliardGame" -physicsRegression "$output" \
+               -screenshot "$output/billiard-after.png" -screenshotWaitFor "$output/physics-passed" \
+               -screenshotDelay 0 > "$output/billiard.log" 2>&1 &
+             billiard_pid=$!
+             trap 'kill "$billiard_pid" 2>/dev/null || true' EXIT
+             for i in $(seq 1 120); do
+               sleep 5
+               kill -0 "$billiard_pid" 2>/dev/null || break
+             done
+             if kill -0 "$billiard_pid" 2>/dev/null; then
+               echo "Billiard regression timed out; see billiard.log" >&2
+               exit 1
+             fi
+             wait "$billiard_pid"
+             trap - EXIT
+             test -s "$output/physics-passed"
+             test -s "$output/billiard-after.png"
+      - when:
+          condition:
+            equal: [<< parameters.scope >>, full]
+          steps:
+            - run:
+                name: Viewer startup matrix and capture comparison
+                no_output_timeout: 15m
+                command: |
+                   set -e
+                   baseline="screenshots/viewer-render.png"
+                   test -s "$baseline"
+                   APP=$(find build -type d -name Viewer.app | head -n 1)
+                   test -n "$APP"
+                   for backend in metal vulkan; do
+                     out="screenshots/matrix/$backend"; mkdir -p "$out"
+                     ext=png
+                     if [ "$backend" = vulkan ]; then
+                       ext=ppm
+                       # Debug builds require validation layers; mirror the
+                       # MoltenVK verification step's brew environment. The late
+                       # loader dlopens libvulkan by leaf name, and brew's prefix
+                       # is not in dyld's default path on Apple Silicon.
+                       export HOMEBREW_NO_AUTO_UPDATE=1
+                       brew install molten-vk vulkan-validationlayers spirv-tools
+                       export VK_DRIVER_FILES="$(brew --prefix molten-vk)/etc/vulkan/icd.d/MoltenVK_icd.json"
+                       export VK_ICD_FILENAMES="$VK_DRIVER_FILES"
+                       export VK_LAYER_PATH="$(brew --prefix vulkan-validationlayers)/share/vulkan/explicit_layer.d"
+                       export DYLD_FALLBACK_LIBRARY_PATH="$(brew --prefix vulkan-validationlayers)/lib:$(brew --prefix molten-vk)/lib:$(brew --prefix vulkan-loader)/lib${DYLD_FALLBACK_LIBRARY_PATH:+:$DYLD_FALLBACK_LIBRARY_PATH}"
+                       export DYLD_LIBRARY_PATH="$(brew --prefix)/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
+                     fi
+                     "$APP/Contents/MacOS/Viewer" --rhi "$backend" \
+                       -screenshot "$PWD/$out/viewer-render.$ext" -screenshotDelay 60 -screenshotFrame 480 \
+                       > "$out/viewer.log" 2>&1 &
+                     viewer_pid=$!
+                     for i in $(seq 1 16); do
+                       sleep 15
+                       kill -0 "$viewer_pid" 2>/dev/null || break
+                     done
+                     kill "$viewer_pid" 2>/dev/null || true
+                     wait "$viewer_pid" 2>/dev/null || true
+                     if [ ! -s "$out/viewer-render.$ext" ]; then
+                       echo "=== macos-$backend viewer.log ==="
+                       cat "$out/viewer.log" || true
+                       exit 1
+                     fi
+                     tol=""
+                     if [ "$backend" = vulkan ]; then tol="--max-diff-fraction 0.40 --max-high-delta-fraction 0.02"; fi
+                     python3 scripts/compare_captures.py "$baseline" "$out/viewer-render.$ext" --label "macos-$backend" $tol
+                   done
+      - run:
+          name: Billiard per-backend startup matrix
+          no_output_timeout: 20m
+          command: |
+             set -e
+             APP=$(find build -type d -name BilliardGame.app | head -n 1)
+             test -n "$APP"
+             for backend in metal vulkan; do
+               out="billiard-matrix/$backend"; mkdir -p "$out"
+               if [ "$backend" = vulkan ]; then
+                 export HOMEBREW_NO_AUTO_UPDATE=1
+                 brew install molten-vk vulkan-validationlayers spirv-tools
+                 export VK_DRIVER_FILES="$(brew --prefix molten-vk)/etc/vulkan/icd.d/MoltenVK_icd.json"
+                 export VK_ICD_FILENAMES="$VK_DRIVER_FILES"
+                 export VK_LAYER_PATH="$(brew --prefix vulkan-validationlayers)/share/vulkan/explicit_layer.d"
+                 export DYLD_FALLBACK_LIBRARY_PATH="$(brew --prefix vulkan-validationlayers)/lib:$(brew --prefix molten-vk)/lib:$(brew --prefix vulkan-loader)/lib${DYLD_FALLBACK_LIBRARY_PATH:+:$DYLD_FALLBACK_LIBRARY_PATH}"
+                 export DYLD_LIBRARY_PATH="$(brew --prefix)/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
+                 shot="$PWD/$out/billiard.ppm"
+                 GEFS_SCREENSHOT_WAIT_FOR="$PWD/$out/physics-passed" \
+                   "$APP/Contents/MacOS/BilliardGame" --rhi vulkan -physicsRegression "$PWD/$out" \
+                   -screenshot "$shot" > "$out/billiard.log" 2>&1 &
+               else
+                 shot="$PWD/$out/billiard.png"
+                 "$APP/Contents/MacOS/BilliardGame" --rhi metal -physicsRegression "$PWD/$out" \
+                   -screenshot "$shot" -screenshotWaitFor "$PWD/$out/physics-passed" -screenshotDelay 0 \
+                   > "$out/billiard.log" 2>&1 &
+               fi
+               pid=$!
+               for i in $(seq 1 120); do
+                 sleep 5
+                 kill -0 "$pid" 2>/dev/null || break
+               done
+               kill "$pid" 2>/dev/null || true
+               wait "$pid" 2>/dev/null || true
+               if [ ! -s "$out/physics-passed" ] || [ ! -s "$shot" ]; then
+                 echo "=== macos-billiard-$backend billiard.log ==="; cat "$out/billiard.log" || true
+                 exit 1
+               fi
+               echo "macos-billiard-$backend: startup + physics + capture OK"
+             done
+      - run:
+          name: Same-backend reconstruction matrix
+          no_output_timeout: 25m
+          command: |
+             # Two same-backend destroy/recreate cycles run after the first
+             # presented frame; captures must still match the startup baseline
+             # (CPU scene preserved, GPU resources rebuilt). Metal and Vulkan
+             # rebuild on the existing Cocoa window.
+             set -e
+             baseline="screenshots/viewer-render.png"
+             test -s "$baseline"
+             APP=$(find build -type d -name Viewer.app | head -n 1)
+             test -n "$APP"
+             BAPP=$(find build -type d -name BilliardGame.app | head -n 1)
+             test -n "$BAPP"
+             for backend in metal vulkan; do
+               out="screenshots/reconstruct/$backend"; mkdir -p "$out"
+               ext=png
+               if [ "$backend" = vulkan ]; then
+                 ext=ppm
+                 export HOMEBREW_NO_AUTO_UPDATE=1
+                 brew install molten-vk vulkan-validationlayers spirv-tools
+                 export VK_DRIVER_FILES="$(brew --prefix molten-vk)/etc/vulkan/icd.d/MoltenVK_icd.json"
+                 export VK_ICD_FILENAMES="$VK_DRIVER_FILES"
+                 export VK_LAYER_PATH="$(brew --prefix vulkan-validationlayers)/share/vulkan/explicit_layer.d"
+                 export DYLD_FALLBACK_LIBRARY_PATH="$(brew --prefix vulkan-validationlayers)/lib:$(brew --prefix molten-vk)/lib:$(brew --prefix vulkan-loader)/lib${DYLD_FALLBACK_LIBRARY_PATH:+:$DYLD_FALLBACK_LIBRARY_PATH}"
+                 export DYLD_LIBRARY_PATH="$(brew --prefix)/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
+               fi
+               "$APP/Contents/MacOS/Viewer" --rhi "$backend" --rhi-reconstruct 2 \
+                 -screenshot "$PWD/$out/viewer-render.$ext" -screenshotDelay 60 -screenshotFrame 480 \
+                 > "$out/viewer.log" 2>&1 &
+               viewer_pid=$!
+               for i in $(seq 1 16); do
+                 sleep 15
+                 kill -0 "$viewer_pid" 2>/dev/null || break
+               done
+               kill "$viewer_pid" 2>/dev/null || true
+               wait "$viewer_pid" 2>/dev/null || true
+               if [ ! -s "$out/viewer-render.$ext" ]; then
+                 echo "=== macos-reconstruct-$backend viewer.log ==="; cat "$out/viewer.log" || true; exit 1
+               fi
+               grep -q "RHI session reconstructed (cycle 2)" "$out/viewer.log"
+               tol=""
+               if [ "$backend" = vulkan ]; then tol="--max-diff-fraction 0.40 --max-high-delta-fraction 0.02"; fi
+               python3 scripts/compare_captures.py "$baseline" "$out/viewer-render.$ext" --label "macos-reconstruct-$backend" $tol
+               bout="billiard-reconstruct/$backend"; mkdir -p "$bout"
+               if [ "$backend" = vulkan ]; then
+                 shot="$PWD/$bout/billiard.ppm"
+                 GEFS_SCREENSHOT_WAIT_FOR="$PWD/$bout/physics-passed" \
+                   "$BAPP/Contents/MacOS/BilliardGame" --rhi vulkan --rhi-reconstruct 2 -physicsRegression "$PWD/$bout" \
+                   -screenshot "$shot" > "$bout/billiard.log" 2>&1 &
+               else
+                 shot="$PWD/$bout/billiard.png"
+                 "$BAPP/Contents/MacOS/BilliardGame" --rhi metal --rhi-reconstruct 2 -physicsRegression "$PWD/$bout" \
+                   -screenshot "$shot" -screenshotWaitFor "$PWD/$bout/physics-passed" -screenshotDelay 0 \
+                   > "$bout/billiard.log" 2>&1 &
+               fi
+               pid=$!
+               for i in $(seq 1 120); do
+                 sleep 5
+                 kill -0 "$pid" 2>/dev/null || break
+               done
+               kill "$pid" 2>/dev/null || true
+               wait "$pid" 2>/dev/null || true
+               if [ ! -s "$bout/physics-passed" ] || [ ! -s "$shot" ]; then
+                 echo "=== macos-billiard-reconstruct-$backend billiard.log ==="; cat "$bout/billiard.log" || true
+                 exit 1
+               fi
+               grep -q "RHI session reconstructed (cycle 2)" "$bout/billiard.log"
+               echo "macos-reconstruct-$backend: viewer + billiard reconstruction OK"
+             done
+      - store_artifacts:
+          path: screenshots/reconstruct
+          destination: screenshots-reconstruct
+      - store_artifacts:
+          path: billiard-reconstruct
+          destination: billiard-reconstruct
+      - run:
+          name: Cross-backend switch matrix
+          no_output_timeout: 30m
+          command: |
+             # A/B/A directed switches (Metal <-> Vulkan/MoltenVK on the
+             # persistent Cocoa host); final captures match the baseline.
+             set -e
+             baseline="screenshots/viewer-render.png"
+             test -s "$baseline"
+             APP=$(find build -type d -name Viewer.app | head -n 1)
+             test -n "$APP"
+             BAPP=$(find build -type d -name BilliardGame.app | head -n 1)
+             test -n "$BAPP"
+             export HOMEBREW_NO_AUTO_UPDATE=1
+             brew install molten-vk vulkan-validationlayers spirv-tools
+             export VK_DRIVER_FILES="$(brew --prefix molten-vk)/etc/vulkan/icd.d/MoltenVK_icd.json"
+             export VK_ICD_FILENAMES="$VK_DRIVER_FILES"
+             export VK_LAYER_PATH="$(brew --prefix vulkan-validationlayers)/share/vulkan/explicit_layer.d"
+             export DYLD_FALLBACK_LIBRARY_PATH="$(brew --prefix vulkan-validationlayers)/lib:$(brew --prefix molten-vk)/lib:$(brew --prefix vulkan-loader)/lib${DYLD_FALLBACK_LIBRARY_PATH:+:$DYLD_FALLBACK_LIBRARY_PATH}"
+             export DYLD_LIBRARY_PATH="$(brew --prefix)/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
+             run_switch() {
+               initial="$1"; switches="$2"; final="$3"; tag="$4"; bswitches="$5"
+               out="screenshots/switch/$tag"; mkdir -p "$out"
+               ext=png
+               if [ "$final" = vulkan ]; then ext=ppm; fi
+               "$APP/Contents/MacOS/Viewer" --rhi "$initial" --rhi-switch "$switches" \
+                 -screenshot "$PWD/$out/viewer-render.$ext" -screenshotDelay 60 -screenshotFrame 480 \
+                 > "$out/viewer.log" 2>&1 &
+               pid=$!
+               for i in $(seq 1 16); do
+                 sleep 15
+                 kill -0 "$pid" 2>/dev/null || break
+               done
+               kill "$pid" 2>/dev/null || true
+               wait "$pid" 2>/dev/null || true
+               if [ ! -s "$out/viewer-render.$ext" ]; then
+                 echo "=== macos-switch-$tag viewer.log ==="; cat "$out/viewer.log" || true; exit 1
+               fi
+               grep -q "RHI switch complete: $final" "$out/viewer.log"
+               tol=""
+               if [ "$final" = vulkan ]; then tol="--max-diff-fraction 0.40 --max-high-delta-fraction 0.02"; fi
+               python3 scripts/compare_captures.py "$baseline" "$out/viewer-render.$ext" --label "macos-switch-$tag" $tol
+               bout="billiard-switch/$tag"; mkdir -p "$bout"
+               if [ "$final" = vulkan ]; then
+                 shot="$PWD/$bout/billiard.ppm"
+                 GEFS_SCREENSHOT_WAIT_FOR="$PWD/$bout/physics-passed" \
+                   "$BAPP/Contents/MacOS/BilliardGame" --rhi "$initial" --rhi-switch "$bswitches" -physicsRegression "$PWD/$bout" \
+                   -screenshot "$shot" > "$bout/billiard.log" 2>&1 &
+               else
+                 shot="$PWD/$bout/billiard.png"
+                 "$BAPP/Contents/MacOS/BilliardGame" --rhi "$initial" --rhi-switch "$bswitches" -physicsRegression "$PWD/$bout" \
+                   -screenshot "$shot" -screenshotWaitFor "$PWD/$bout/physics-passed" -screenshotDelay 0 \
+                   > "$bout/billiard.log" 2>&1 &
+               fi
+               pid=$!
+               for i in $(seq 1 120); do
+                 sleep 5
+                 kill -0 "$pid" 2>/dev/null || break
+               done
+               kill "$pid" 2>/dev/null || true
+               wait "$pid" 2>/dev/null || true
+               if [ ! -s "$bout/physics-passed" ] || [ ! -s "$shot" ]; then
+                 echo "=== macos-billiard-switch-$tag billiard.log ==="; cat "$bout/billiard.log" || true; exit 1
+               fi
+               grep -q "RHI switch complete: $final" "$bout/billiard.log"
+               echo "macos-switch-$tag: viewer + billiard A/B/A OK"
+             }
+             run_switch metal "vulkan@120,metal@300" metal metal-vulkan-metal "vulkan@60,metal@120"
+             run_switch vulkan "metal@120,vulkan@300" vulkan vulkan-metal-vulkan "metal@60,vulkan@120"
+             # M4.4 post-retirement recovery evidence: with no MoltenVK ICD the
+             # switch fails after retirement; the previous backend is
+             # reconstructed once and the failed switch is reported.
+             out="screenshots/switch-recovery"; mkdir -p "$out"
+             VK_DRIVER_FILES=/nonexistent/icd.json VK_ICD_FILENAMES=/nonexistent/icd.json \
+               GEFS_RHI_SWITCH_SUPPRESS_FAIL_DIALOG=1 \
+               "$APP/Contents/MacOS/Viewer" --rhi metal --rhi-switch vulkan@60 \
+               -screenshot "$PWD/$out/viewer-render.png" -screenshotDelay 60 -screenshotFrame 480 \
+               > "$out/viewer.log" 2>&1 &
+             pid=$!
+             for i in $(seq 1 16); do
+               sleep 15
+               kill -0 "$pid" 2>/dev/null || break
+             done
+             kill "$pid" 2>/dev/null || true
+             wait "$pid" 2>/dev/null || true
+             test -s "$out/viewer-render.png"
+             grep -q "recovering metal" "$out/viewer.log"
+             grep -q "RHI switch complete: metal" "$out/viewer.log"
+             python3 scripts/compare_captures.py "$baseline" "$out/viewer-render.png" --label macos-switch-recovery
+      - store_artifacts:
+          path: screenshots/switch
+          destination: screenshots-switch
+      - store_artifacts:
+          path: billiard-switch
+          destination: billiard-switch
+      - run:
+          name: RHI selection diagnostics smoke
+          command: |
+             set -e
+             VAPP=$(find build -type d -name Viewer.app | head -n 1)
+             test -n "$VAPP"
+             "$VAPP/Contents/MacOS/Viewer" --list-rhi | tee rhi-list.txt
+             grep -q "opengl" rhi-list.txt || grep -q "metal" rhi-list.txt
+             if "$VAPP/Contents/MacOS/Viewer" --rhi bogus > rhi-unknown.txt 2>&1; then
+               echo "invalid --rhi unexpectedly succeeded"; exit 1; fi
+             grep -q "Unknown RHI 'bogus'" rhi-unknown.txt
+             if "$VAPP/Contents/MacOS/Viewer" --rhi metal --rhi vulkan > rhi-dup.txt 2>&1; then
+               echo "repeated --rhi unexpectedly succeeded"; exit 1; fi
+             grep -q "only once" rhi-dup.txt
+      - store_artifacts:
+          path: billiard-matrix
+          destination: billiard-matrix
+      - store_artifacts:
+          path: billiard-screenshots
+          destination: billiard-screenshots
+      - store_artifacts:
+          path: screenshots
+          destination: viewer-screenshots
+      - when:
+          condition:
+            or:
+              - equal: [ master, << pipeline.git.branch >> ]
+              - << pipeline.git.tag >>
+          steps:
+          - run:
+              name: Package
+              command: |
+                 cmake --build ./build --target package
+          - persist_to_workspace:
+              root: build
+              paths:
+                - GEFS-0.1.0-Darwin.sh
+                - GEFS-0.1.0-Darwin.tar.gz
+          - store_artifacts:
+              path: build/GEFS-0.1.0-Darwin.sh
+          - store_artifacts:
+              path: build/GEFS-0.1.0-Darwin.tar.gz
+      - run:
+          name: Compile opt-in Vulkan applications and verify bundle asset refresh
+          command: |
+             export HOMEBREW_NO_AUTO_UPDATE=1
+             cmake -S . -B build-vulkan-apps -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+               -DVULKAN_APPLICATIONS=ON -DCMAKE_CUDA_COMPILER=NOTFOUND
+             cmake --build build-vulkan-apps --target Viewer BilliardGame --parallel 2
+             cmake -E rm -f build-vulkan-apps/Viewer/Viewer.app/Contents/Resources/Asset/Shaders/Vulkan/Engine/pbr.frag.spv
+             cmake --build build-vulkan-apps --target Viewer --parallel 2
+             cmp build-vulkan-apps/Asset/Shaders/Vulkan/Engine/pbr.frag.spv \
+               build-vulkan-apps/Viewer/Viewer.app/Contents/Resources/Asset/Shaders/Vulkan/Engine/pbr.frag.spv
+      - run:
+          name: Verify explicit MoltenVK rendering and native presentation
+          command: |
+             export HOMEBREW_NO_AUTO_UPDATE=1
+             brew install molten-vk vulkan-validationlayers spirv-tools
+             brew list --versions molten-vk vulkan-headers vulkan-loader vulkan-validationlayers
+             export VK_DRIVER_FILES="$(brew --prefix molten-vk)/etc/vulkan/icd.d/MoltenVK_icd.json"
+             export VK_ICD_FILENAMES="$VK_DRIVER_FILES"
+             export VK_LAYER_PATH="$(brew --prefix vulkan-validationlayers)/share/vulkan/explicit_layer.d"
+             export DYLD_FALLBACK_LIBRARY_PATH="$(brew --prefix vulkan-validationlayers)/lib:$(brew --prefix molten-vk)/lib:$(brew --prefix vulkan-loader)/lib${DYLD_FALLBACK_LIBRARY_PATH:+:$DYLD_FALLBACK_LIBRARY_PATH}"
+             test -r "$VK_DRIVER_FILES"
+             test -r "$VK_LAYER_PATH/VkLayer_khronos_validation.json"
+             cmake -S Test/RHI/Vulkan -B build-vulkan-abi -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+               -DGLSL_VALIDATOR="$PWD/External/Darwin/bin/glslang" \
+               -DSPIRV_CROSS="$PWD/External/Darwin/bin/spirv-cross" \
+               -DZLIB_ROOT="$PWD/External/Darwin"
+             cmake --build build-vulkan-abi --parallel 2
+             GEFS_CTEST_DIR=build-vulkan-abi circleci testsuite run engine-unix
+             status=0
+             bash scripts/capture_vulkan_applications.sh moltenvk-applications || status=$?
+             if [ "$status" -ne 0 ]; then
+               mkdir -p moltenvk-applications/crash-reports
+               cp "$HOME/Library/Logs/DiagnosticReports/"*.ips moltenvk-applications/crash-reports/ 2>/dev/null || true
+               cp "$HOME/Library/Logs/DiagnosticReports/"*.crash moltenvk-applications/crash-reports/ 2>/dev/null || true
+               echo "--- capture failed (exit $status); running Viewer under lldb without validation layers"
+               unset VK_LAYER_PATH
+               viewer=./build-vulkan-apps/Viewer/Viewer.app/Contents/MacOS/Viewer
+               lldb -b -o run -o "thread backtrace -c 25" -o quit -- \
+                 "$viewer" -screenshot moltenvk-applications/Viewer-novalidation.ppm \
+                 > moltenvk-applications/Viewer-lldb.log 2>&1 || true
+             fi
+             exit "$status"
+      - store_artifacts:
+          path: moltenvk-applications
+          destination: moltenvk-applications
+          when: always
+
+      - store_artifacts:
+          path: build-vulkan-abi/Testing
+          destination: moltenvk-verification
+      - store_artifacts:
+          path: build-vulkan-abi/vulkan-images
+          destination: moltenvk-images
+      - store_artifacts:
+          path: moltenvk-applications
+          destination: moltenvk-applications
+      - when:
+          condition:
+            equal: [full, << parameters.scope >>]
+          steps:
+            - run:
+                name: "Build dependencies (Release)"
+                command: |
+                  ./scripts/build_crossguid.sh Release
+                  ./scripts/build_opengex.sh Release
+                  ./scripts/build_zlib.sh Release
+                  ./scripts/build_bullet.sh Release
+                  ./scripts/build_glslangValidator.sh Release
+                  ./scripts/build_spirvcross.sh Release
+                  ./scripts/build_libispc-texcomp.sh Release
+                  ./scripts/build_openal.sh Release
+            - run:
+                name: "Build Engine (Release)"
+                command: |
+                  cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release \
+                    -DUSE_ENGINE_ALLOCATORS=ON -DENABLE_ALLOCATOR_TRACKING=ON \
+                    -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+                  cmake --build build-release
+            - run:
+                name: "Test (Release)"
+                no_output_timeout: 40m
+                command: |
+                  # Plain ctest: the testsuite CLI derives its budget from the
+                  # job's remaining time and went negative (−2m5s, job 5413)
+                  # when a cold-cache build ate the machine time limit.
+                  ctest --test-dir build-release --output-on-failure
+  build_android:
+    working_directory: ~/project
+    docker:
+      - image: cimg/android:2022.09-ndk
+    resource_class: large
+    environment:
+      JVM_OPTS: -Xmx3200m
+    steps:
+      - run:
+          name: Install Git LFS
+          command: |
+            curl -s https://packagecloud.io/install/repositories/github/git-lfs/script.deb.sh | sudo bash
+            sudo apt install -y git-lfs
+      - run:
+          name: Install cmake
+          command: |
+            wget -O - https://apt.kitware.com/keys/kitware-archive-latest.asc 2>/dev/null | gpg --dearmor - | sudo tee /usr/share/keyrings/kitware-archive-keyring.gpg >/dev/null
+            echo 'deb [signed-by=/usr/share/keyrings/kitware-archive-keyring.gpg] https://apt.kitware.com/ubuntu/ focal main' | sudo tee /etc/apt/sources.list.d/kitware.list >/dev/null
+            sudo apt-get update
+            sudo rm /usr/share/keyrings/kitware-archive-keyring.gpg
+            sudo apt-get install kitware-archive-keyring
+            sudo apt install -y cmake=3.23.2-0kitware1ubuntu20.04.1 cmake-data=3.23.2-0kitware1ubuntu20.04.1
+      - run:
+          name: Install Dependencies
+          command: |
+            sudo apt install -y ninja-build bison flex libncurses5
+      - run:
+          name: Install LLVM 13
+          command: |
+            wget https://apt.llvm.org/llvm.sh
+            chmod +x llvm.sh
+            sudo ./llvm.sh 13
+            rm ./llvm.sh
+      #- restore_cache:
+      #    keys:
+      #      - source-android-{{ .Branch }}-{{ .Revision }}
+      #      - source-android-{{ .Branch }}-
+      #      - source-android-
+      - checkout
+      - run:
+          name: init submodules
+          command: |
+            git submodule sync
+            git submodule update --init --recursive
+      - restore_cache:
+          key: jars-{{ checksum "Game/Billiard/build.gradle" }}-{{ checksum  "Game/Billiard/app/build.gradle" }}
+      - run:
+          name: Download Dependencies
+          command: |
+                   ./gradlew androidDependencies
+          working_directory: Game/Billiard
+      - save_cache:
+          paths:
+            - Game/Billiard/.gradle
+          key: jars-{{ checksum "Game/Billiard/build.gradle" }}-{{ checksum  "Game/Billiard/app/build.gradle" }}
+      - run:
+          name: Build External Dependencies
+          command: |
+                   ./scripts/build_crossguid-android.sh
+                   ./scripts/build_opengex-android.sh
+                   ./scripts/build_bullet-android.sh
+                   ./scripts/build_zlib-android.sh
+                   ./scripts/build_openal-android.sh
+                   ./scripts/build_glslangValidator.sh
+                   ./scripts/build_spirvcross.sh
+      - run:
+          name: Build
+          command: |
+                   ./gradlew build
+          working_directory: Game/Billiard
+      - store_artifacts:
+          path: Game/Billiard/app/build/reports
+          destination: reports
+      - store_artifacts:
+          path: Game/Billiard/app/build/test-results
+          destination: test-results
+      - store_artifacts:
+          path: Game/Billiard/app/build/outputs/apk
+          destination: apk
+  publish_github_release:
+    docker:
+      - image: cibuilds/github:0.10
+    steps:
+      - attach_workspace:
+          at: ./artifacts
+      - run:
+          name: "Publish Release on GitHub"
+          command: |
+            VERSION=0.1.0
+            ghr -t ${GITHUB_TOKEN} -u ${CIRCLE_PROJECT_USERNAME} -r ${CIRCLE_PROJECT_REPONAME} -c ${CIRCLE_SHA1} -delete ${VERSION} ./artifacts/
+workflows:
+  version: 2
+  build-and-test: #default on push; acceptance
+    when:
+      and:
+        - << pipeline.parameters.run_full >>
+        - << pipeline.parameters.run_acceptance >>
+    jobs:
+      - build_windows
+      - windows_regression:
+          requires:
+            - build_windows
+      - windows_unit_debug:
+          requires:
+            - build_windows
+      - windows_matrix_startup:
+          requires:
+            - build_windows
+      - windows_matrix_physics:
+          requires:
+            - build_windows
+          matrix:
+            parameters:
+              backend: [d3d12, opengl, vulkan]
+      - windows_matrix_reconstruct_viewer:
+          requires:
+            - build_windows
+      - windows_matrix_reconstruct_billiard:
+          requires:
+            - build_windows
+          matrix:
+            parameters:
+              backend: [d3d12, opengl, vulkan]
+      - windows_matrix_switch_viewer:
+          requires:
+            - build_windows
+      - windows_matrix_switch_billiard:
+          requires:
+            - build_windows
+          matrix:
+            parameters:
+              pair: [d3d12-opengl, d3d12-vulkan, opengl-vulkan]
+      - build_linux
+      - build_macos
+      #- build_android
+  quick-windows: #iteration: API-triggered with run_full=false
+    when:
+      and:
+        - not: << pipeline.parameters.run_full >>
+        - matches: { pattern: ".*windows.*", value: << pipeline.parameters.platforms >> }
+    jobs:
+      - build_windows:
+          scope: quick
+      - windows_regression:
+          requires:
+            - build_windows
+          scope: quick
+  quick-linux:
+    when:
+      and:
+        - not: << pipeline.parameters.run_full >>
+        - matches: { pattern: ".*linux.*", value: << pipeline.parameters.platforms >> }
+    jobs:
+      - build_linux:
+          scope: quick
+  quick-macos:
+    when:
+      and:
+        - not: << pipeline.parameters.run_full >>
+        - matches: { pattern: ".*macos.*", value: << pipeline.parameters.platforms >> }
+    jobs:
+      - build_macos:
+          scope: quick
+  build-and-test-and-release: #for tags
+    jobs:
+      - build_windows:
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^\d+\.\d+\.\d+$/
+      - windows_regression:
+          requires:
+            - build_windows
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^\d+\.\d+\.\d+$/
+      - build_linux:
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^\d+\.\d+\.\d+$/
+      - build_macos:
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^\d+\.\d+\.\d+$/
+      - publish_github_release:
+          requires:
+            - build_linux
+            - build_macos
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^\d+\.\d+\.\d+$/
