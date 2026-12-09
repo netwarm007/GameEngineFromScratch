@@ -80,13 +80,10 @@
   scripts, assets, or tests is not exempt, even if the commit also changes
   documentation. A documentation-only commit does not verify a new source
   revision or supersede an existing verification record.
-- After CircleCI passes on all enabled platforms for the exact revision, add
-  `docs/verification/<full-tested-commit-sha>.md`. Include the pipeline link,
-  each platform's job number and result, tested backends, relevant artifact
-  observations, and limitations without implying untested configurations passed.
-  Preserve other revisions' records; correct or supplement an existing record
-  only with evidence for that same revision. Merges need their own CI results;
-  passing parent revisions do not verify a merge revision.
+- After all enabled CircleCI platforms pass for the exact revision, add its
+  revision-specific verification record using
+  [the CircleCI troubleshooting skill](.github/skills/circleci-troubleshooting/SKILL.md).
+- Do not imply untested configurations passed in verification records.
 - Known limitations of a roadmap-tracked effort (for example the memory
   allocator roadmap) belong in that roadmap's "Known limitations and follow-ups"
   section, with the checkpoint expected to address each. Verification records
@@ -96,7 +93,7 @@
 - Do not update `README.md` for routine verification results or maintain a shared
   "latest verified revision" or result index. README links to the records
   directory and changes only for durable instructions, support, or behavior.
-- For CircleCI investigation, use
+- For CircleCI investigation or revision-specific verification records, use
   [the CircleCI troubleshooting skill](.github/skills/circleci-troubleshooting/SKILL.md).
 - When monitoring a running CircleCI pipeline, run one background loop that
   checks the commit status about every 30 seconds and exits once every enabled
