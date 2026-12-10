@@ -9,11 +9,11 @@
 
 | 样本 | pipeline | revision | 结果 | 数据文件 |
 | --- | --- | --- | --- | --- |
-| 主样本 | [1243](https://app.circleci.com/pipelines/gh/netwarm007/GameEngineFromScratch/1243) | `ffa66cbe`（PR #102 合并） | 17/17 success | [circleci-baseline-jobs.csv](circleci-baseline-jobs.csv) / [circleci-baseline-steps.csv](circleci-baseline-steps.csv) |
+| 主样本 | [1243](https://app.circleci.com/pipelines/gh/netwarm007/GameEngineFromScratch/1243) | `ffa66cbe`（PR #102 合并） | 17/17 success | [circleci-baseline-jobs.md](circleci-baseline-jobs.md) / [circleci-baseline-steps.md](circleci-baseline-steps.md) |
 | 第二样本 | [1239](https://app.circleci.com/pipelines/gh/netwarm007/GameEngineFromScratch/1239) | `44e2c001`（PR #100 合并） | 17/17 success | 同上 CSV 内 `pipeline=1239` 行 |
 | 交叉样本 | 1221 | `9434208b`（2026-11-26） | 17/17 success | 本文 §2.4 引用 |
 
-CSV 字段：`total_min`（job 墙钟）、`install_steps_s`（所有 `Install*` 步骤合计）、`attach_workspace_s`、`persist_workspace_s`。CSV 由 CircleCI REST API 直接生成（v2 `/workflow/{id}/job` + v1.1 legacy `steps[].actions[].run_time_millis`），可复现。
+数据文件为 Markdown 内嵌 CSV（保持可直接复制/解析）；字段：`total_min`（job 墙钟）、`install_steps_s`（所有 `Install*` 步骤合计）、`attach_workspace_s`、`persist_workspace_s`。CSV 由 CircleCI REST API 直接生成（v2 `/workflow/{id}/job` + v1.1 legacy `steps[].actions[].run_time_millis`），可复现。
 
 ## 关于"工具链缓存 POC"的口径声明
 
