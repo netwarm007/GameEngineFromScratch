@@ -1,5 +1,6 @@
-# The allocator stack. Nothing here depends on the rest of the engine: only the
-# IAllocator interface under Framework/Interface is used.
+# The allocator stack plus the memory manager/routing layer it feeds.
+# Nothing here depends on the rest of the engine: only the IAllocator /
+# IMemoryManager interfaces under Framework/Interface are used.
 add_library(Memory
         BlockAllocator.cpp
         BuddyAllocator.cpp
@@ -7,6 +8,8 @@ add_library(Memory
         FrameAllocator.cpp
         GpuSubAllocator.cpp
         LinearAllocator.cpp
+        MemoryManager.cpp
+        MemorySystem.cpp
         RingAllocator.cpp
         RoutingAllocator.cpp
         SizeClassAllocator.cpp

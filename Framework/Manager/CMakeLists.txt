@@ -19,15 +19,13 @@ add_library(RenderServices GraphicsManager.cpp)
 target_link_libraries(RenderServices PUBLIC SceneCamera SceneLighting
     PRIVATE DrawPass DrawSubPass DispatchPass)
 
-# The allocator stack now lives under Framework/System/Memory and is built by the Memory
-# target; the memory service sources that own it stay in this target, which links Memory
-# publicly so downstream link order and includes are unchanged.
+# The memory service sources live under Framework/System/Memory and are built by the
+# Memory target; Manager keeps the application/manager sources and links it publicly so
+# existing downstream link order and includes are unchanged.
 add_library(Manager
         BaseApplication.cpp
         DebugManager.cpp
         "${PROJECT_SOURCE_DIR}/Framework/System/Input/InputManager.cpp"
-        "${PROJECT_SOURCE_DIR}/Framework/System/Memory/MemoryManager.cpp"
-        "${PROJECT_SOURCE_DIR}/Framework/System/Memory/MemorySystem.cpp"
         RuntimeRoot.cpp
         PipelineStateManager.cpp
 )
