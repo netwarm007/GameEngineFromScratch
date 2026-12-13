@@ -19,33 +19,17 @@ add_library(RenderServices GraphicsManager.cpp)
 target_link_libraries(RenderServices PUBLIC SceneCamera SceneLighting
     PRIVATE DrawPass DrawSubPass DispatchPass)
 
-# The memory/input service sources now live under Framework/System/. They stay in this
-# target because the allocator stack (which they own) remains here; the target list,
-# ordering and link libraries are otherwise unchanged.
+# The memory service sources live under Framework/System/Memory and are built by the
+# Memory target; Manager keeps the application/manager sources and links it publicly so
+# existing downstream link order and includes are unchanged.
 add_library(Manager
         BaseApplication.cpp
-        BlockAllocator.cpp
-        BuddyAllocator.cpp
         DebugManager.cpp
-        FrameAllocator.cpp
         "${PROJECT_SOURCE_DIR}/Framework/System/Input/InputManager.cpp"
-        LinearAllocator.cpp
-        "${PROJECT_SOURCE_DIR}/Framework/System/Memory/MemoryManager.cpp"
-        StackAllocator.cpp
-        TlsfAllocator.cpp
-        TrackingAllocator.cpp
-        GpuSubAllocator.cpp
-        ThreadCacheAllocator.cpp
-        RoutingAllocator.cpp
-        "${PROJECT_SOURCE_DIR}/Framework/System/Memory/MemorySystem.cpp"
-        EngineAllocation.cpp
         RuntimeRoot.cpp
         PipelineStateManager.cpp
-        RingAllocator.cpp
-        SizeClassAllocator.cpp
-        SlabAllocator.cpp
 )
-target_link_libraries(Manager PUBLIC AssetIO RhiStartup SceneServices SceneResources RenderServices)
+target_link_libraries(Manager PUBLIC Memory AssetIO RhiStartup SceneServices SceneResources RenderServices)
 if(USE_ENGINE_ALLOCATORS)
     target_compile_definitions(Manager PUBLIC USE_ENGINE_ALLOCATORS)
     if(ENABLE_ALLOCATOR_TRACKING)

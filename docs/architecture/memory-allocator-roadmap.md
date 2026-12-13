@@ -3,9 +3,10 @@
 ## Purpose and scope
 
 Build a tested, standalone set of memory allocators suited to a game engine
-(`Framework/System/Memory`: `MemoryManager`, `MemorySystem`; `Framework/Manager`:
-`IAllocator`, `BlockAllocator`, `StackAllocator`). This is a maintained engineering plan: update it as
-checkpoints land, findings change, or priorities shift.
+(all of it under `Framework/System/Memory`, with the interfaces in
+`Framework/Interface`: `IMemoryManager`, `IAllocator`). This is a maintained
+engineering plan: update it as checkpoints land, findings change, or priorities
+shift.
 
 **Out of scope for now:** switching other engine modules to these allocators.
 Integration is a separate later effort. Each allocator is delivered and

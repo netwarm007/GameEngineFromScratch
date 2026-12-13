@@ -72,16 +72,16 @@ else()
     add_library(RuntimeRootDeps STATIC
         ../../Framework/Manager/RuntimeRoot.cpp
         ../../Framework/System/Memory/MemorySystem.cpp
-        ../../Framework/Manager/EngineAllocation.cpp
+        ../../Framework/System/Memory/EngineAllocation.cpp
         ../../Framework/System/Memory/MemoryManager.cpp
-        ../../Framework/Manager/RoutingAllocator.cpp
-        ../../Framework/Manager/ThreadCacheAllocator.cpp
-        ../../Framework/Manager/TlsfAllocator.cpp
-        ../../Framework/Manager/SizeClassAllocator.cpp
-        ../../Framework/Manager/SlabAllocator.cpp
-        ../../Framework/Manager/FrameAllocator.cpp
-        ../../Framework/Manager/LinearAllocator.cpp
-        ../../Framework/Manager/TrackingAllocator.cpp)
+        ../../Framework/System/Memory/RoutingAllocator.cpp
+        ../../Framework/System/Memory/ThreadCacheAllocator.cpp
+        ../../Framework/System/Memory/TlsfAllocator.cpp
+        ../../Framework/System/Memory/SizeClassAllocator.cpp
+        ../../Framework/System/Memory/SlabAllocator.cpp
+        ../../Framework/System/Memory/FrameAllocator.cpp
+        ../../Framework/System/Memory/LinearAllocator.cpp
+        ../../Framework/System/Memory/TrackingAllocator.cpp)
     target_include_directories(RuntimeRootDeps PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}/../../Framework/Common"
         "${CMAKE_CURRENT_SOURCE_DIR}/../../Framework/Interface"

@@ -1,7 +1,7 @@
 // Manual micro-benchmark, not registered as a test. Build at -O2 -DNDEBUG:
 //   g++ -std=c++20 -O2 -DNDEBUG -pthread -IFramework/Common -IFramework/Interface
-//     -IFramework/Manager Test/Memory/AllocatorBenchmark.cpp
-//     Framework/Manager/{MemoryManager,MemorySystem,RoutingAllocator,
+//     -IFramework/System/Memory Test/Memory/AllocatorBenchmark.cpp
+//     Framework/System/Memory/{MemoryManager,MemorySystem,RoutingAllocator,
 //     ThreadCacheAllocator,SizeClassAllocator,SlabAllocator,TlsfAllocator,
 //     FrameAllocator,LinearAllocator,TrackingAllocator,EngineAllocation}.cpp
 //     -o bench

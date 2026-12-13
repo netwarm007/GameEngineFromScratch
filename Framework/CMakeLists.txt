@@ -14,6 +14,7 @@ add_library(Framework INTERFACE)
 if(USE_ISPC)
 target_link_libraries(Framework INTERFACE
         Manager
+        Memory
         CodeGen
         DrawPass
         DrawSubPass
@@ -26,6 +27,7 @@ target_link_libraries(Framework INTERFACE
 else()
 target_link_libraries(Framework INTERFACE
         Manager
+        Memory
         CodeGen
         DrawPass
         DrawSubPass
