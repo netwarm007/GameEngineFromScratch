@@ -9,8 +9,9 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 endif()
 
 # Allocators are self-contained and are tested without the rest of the engine.
-set(ALLOCATOR_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../Framework/Manager")
-# The memory service itself lives under System/Memory; the allocator stack stays in Manager.
+set(ALLOCATOR_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../Framework/System/Memory")
+# MemoryManager/MemorySystem sources are still owned by the Manager target; the
+# allocator stack lives beside them under System/Memory.
 set(MEMORY_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../Framework/System/Memory")
 set(ALLOCATOR_SOURCES
     "${MEMORY_DIR}/MemoryManager.cpp"
