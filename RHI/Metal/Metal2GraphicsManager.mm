@@ -96,7 +96,11 @@ void Metal2GraphicsManager::initializeGeometries(const Scene& scene) {
             for (decltype(vertexPropertiesCount) i = 0; i < vertexPropertiesCount; i++) {
                 const SceneObjectVertexArray& v_property_array = pMesh->GetVertexPropertyArray(i);
 
-                [m_pRHI createVertexBuffer:v_property_array];
+                const auto& attribute = v_property_array.GetAttributeName();
+                const bool skinned = pMesh->GetSkin() &&
+                    (attribute == "position" || attribute == "normal" ||
+                     attribute == "tangent");
+                [m_pRHI createVertexBuffer:v_property_array skinned:skinned];
             }
 
             const SceneObjectIndexArray& index_array = pMesh->GetIndexArray(0);

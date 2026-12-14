@@ -113,11 +113,17 @@ class VulkanGraphicsManager : public GraphicsManager {
         vk::UniqueDeviceMemory memory;
         vk::UniqueBuffer buffer;
     };
+    struct DynamicSkinBuffers {
+        std::array<vk::DeviceMemory, 4> memories{};
+        std::array<vk::DeviceSize, 4> sizes{};
+        std::vector<int> propertySlots;
+    };
     struct VulkanDrawBatchContext : DrawBatchContext {
         std::array<vk::Buffer, 4> vertices{};
         vk::Buffer indices;
         vk::IndexType indexType = vk::IndexType::eUint32;
         uint32_t indexCount = 0;
+        std::shared_ptr<DynamicSkinBuffers> skinBuffers;
     };
     struct RenderResources {
         std::vector<vk::UniqueImageView> views;

@@ -1,9 +1,11 @@
 #pragma once
 #include <vector>
+#include <optional>
 
 #include "BaseSceneObject.hpp"
 #include "ConvexHull.hpp"
 #include "SceneObjectIndexArray.hpp"
+#include "SceneObjectSkin.hpp"
 #include "SceneObjectTypeDef.hpp"
 #include "SceneObjectVertexArray.hpp"
 #include "geommath.hpp"
@@ -14,6 +16,7 @@ class SceneObjectMesh : public BaseSceneObject {
     std::vector<SceneObjectIndexArray> m_IndexArray;
     std::vector<SceneObjectVertexArray> m_VertexArray;
     PrimitiveType m_PrimitiveType{PrimitiveType::kPrimitiveTypeNone};
+    std::optional<SceneObjectSkin> m_Skin;
 
    public:
     explicit SceneObjectMesh(bool visible = true, bool shadow = true,
@@ -23,7 +26,8 @@ class SceneObjectMesh : public BaseSceneObject {
         : BaseSceneObject(SceneObjectType::kSceneObjectTypeMesh),
           m_IndexArray(std::move(mesh.m_IndexArray)),
           m_VertexArray(std::move(mesh.m_VertexArray)),
-          m_PrimitiveType(mesh.m_PrimitiveType){};
+          m_PrimitiveType(mesh.m_PrimitiveType),
+          m_Skin(std::move(mesh.m_Skin)){};
     void AddIndexArray(SceneObjectIndexArray&& array) {
         m_IndexArray.push_back(std::forward<SceneObjectIndexArray>(array));
     };
@@ -31,6 +35,10 @@ class SceneObjectMesh : public BaseSceneObject {
         m_VertexArray.push_back(std::forward<SceneObjectVertexArray>(array));
     };
     void SetPrimitiveType(PrimitiveType type) { m_PrimitiveType = type; };
+    void SetSkin(SceneObjectSkin&& skin) { m_Skin = std::move(skin); }
+    [[nodiscard]] const SceneObjectSkin* GetSkin() const {
+        return m_Skin ? &*m_Skin : nullptr;
+    }
 
     [[nodiscard]] size_t GetIndexGroupCount() const {
         return m_IndexArray.size();

@@ -1,4 +1,7 @@
 #pragma once
+#include <algorithm>
+#include <cmath>
+
 #include "Curve.hpp"
 #include "MatrixComposeDecompose.hpp"
 #include "geommath.hpp"
@@ -98,6 +101,88 @@ class Linear<Quaternion<T>, T> : public CurveBase,
 template <>
 class Linear<Matrix4X4f, float> : public CurveBase,
                                   public Curve<Matrix4X4f, float> {
+   private:
+    static Quaternion<float> RotationQuaternion(const Matrix3X3f& rotation) {
+        const auto m = [&](size_t row, size_t column) {
+            return rotation[column][row];
+        };
+        Quaternion<float> q;
+        const float trace = m(0, 0) + m(1, 1) + m(2, 2);
+        if (trace > 0.0f) {
+            const float scale = 2.0f * std::sqrt(trace + 1.0f);
+            q[3] = 0.25f * scale;
+            q[0] = (m(2, 1) - m(1, 2)) / scale;
+            q[1] = (m(0, 2) - m(2, 0)) / scale;
+            q[2] = (m(1, 0) - m(0, 1)) / scale;
+        } else if (m(0, 0) > m(1, 1) && m(0, 0) > m(2, 2)) {
+            const float scale = 2.0f * std::sqrt(1.0f + m(0, 0) - m(1, 1) - m(2, 2));
+            q[3] = (m(2, 1) - m(1, 2)) / scale;
+            q[0] = 0.25f * scale;
+            q[1] = (m(0, 1) + m(1, 0)) / scale;
+            q[2] = (m(0, 2) + m(2, 0)) / scale;
+        } else if (m(1, 1) > m(2, 2)) {
+            const float scale = 2.0f * std::sqrt(1.0f + m(1, 1) - m(0, 0) - m(2, 2));
+            q[3] = (m(0, 2) - m(2, 0)) / scale;
+            q[0] = (m(0, 1) + m(1, 0)) / scale;
+            q[1] = 0.25f * scale;
+            q[2] = (m(1, 2) + m(2, 1)) / scale;
+        } else {
+            const float scale = 2.0f * std::sqrt(1.0f + m(2, 2) - m(0, 0) - m(1, 1));
+            q[3] = (m(1, 0) - m(0, 1)) / scale;
+            q[0] = (m(0, 2) + m(2, 0)) / scale;
+            q[1] = (m(1, 2) + m(2, 1)) / scale;
+            q[2] = 0.25f * scale;
+        }
+        return q;
+    }
+
+    static void SplitBasis(const Matrix4X4f& matrix, Matrix3X3f& rotation,
+                           Matrix3X3f& stretch) {
+        Matrix3X3f basis;
+        for (size_t row = 0; row < 3; ++row)
+            for (size_t column = 0; column < 3; ++column)
+                basis[row][column] = matrix[row][column];
+        MatrixPolarDecompose(basis, rotation, stretch);
+        const float determinant =
+            rotation[0][0] * (rotation[1][1] * rotation[2][2] - rotation[1][2] * rotation[2][1]) -
+            rotation[0][1] * (rotation[1][0] * rotation[2][2] - rotation[1][2] * rotation[2][0]) +
+            rotation[0][2] * (rotation[1][0] * rotation[2][1] - rotation[1][1] * rotation[2][0]);
+        if (determinant < 0.0f) {
+            for (size_t row = 0; row < 3; ++row)
+                for (size_t column = 0; column < 3; ++column) {
+                    rotation[row][column] = -rotation[row][column];
+                    stretch[row][column] = -stretch[row][column];
+                }
+        }
+    }
+
+    static Quaternion<float> InterpolateRotation(Quaternion<float> a,
+                                                  Quaternion<float> b, float s) {
+        float dot = 0.0f;
+        for (size_t i = 0; i < 4; ++i) dot += a[i] * b[i];
+        if (dot < 0.0f) {
+            dot = -dot;
+            for (size_t i = 0; i < 4; ++i) b[i] = -b[i];
+        }
+        dot = (std::min)(1.0f, dot);
+        float weightA = 1.0f - s, weightB = s;
+        if (dot < 0.9995f) {
+            const float angle = std::acos(dot);
+            const float denominator = std::sin(angle);
+            weightA = std::sin((1.0f - s) * angle) / denominator;
+            weightB = std::sin(s * angle) / denominator;
+        }
+        Quaternion<float> result;
+        float lengthSquared = 0.0f;
+        for (size_t i = 0; i < 4; ++i) {
+            result[i] = weightA * a[i] + weightB * b[i];
+            lengthSquared += result[i] * result[i];
+        }
+        const float inverseLength = 1.0f / std::sqrt(lengthSquared);
+        for (size_t i = 0; i < 4; ++i) result[i] *= inverseLength;
+        return result;
+    }
+
    public:
     Linear() : CurveBase(CurveType::kLinear) {}
     explicit Linear(const std::vector<Matrix4X4f>& knots) : Linear() {
@@ -129,25 +214,27 @@ class Linear<Matrix4X4f, float> : public CurveBase,
         else if (index == 0)
             return Curve<Matrix4X4f, float>::m_Knots.front();
         else {
-            auto v1 = Curve<Matrix4X4f, float>::m_Knots[index - 1];
-            auto v2 = Curve<Matrix4X4f, float>::m_Knots[index];
+            const auto& v1 = Curve<Matrix4X4f, float>::m_Knots[index - 1];
+            const auto& v2 = Curve<Matrix4X4f, float>::m_Knots[index];
+            if (s == 0.0f) return v1;
+            if (s == 1.0f) return v2;
 
-            Vector3f translation1, translation2;
-            Vector3f scalar1, scalar2;
-            Vector3f rotation1, rotation2;
-
-            Matrix4X4fDecompose(v1, rotation1, scalar1, translation1);
-            Matrix4X4fDecompose(v2, rotation2, scalar2, translation2);
-
-            // Interpolate tranlation
-            Vector3f translation = (1.0f - s) * translation1 + s * translation2;
-            // Interpolate scalar
-            Vector3f scalar = (1.0f - s) * scalar1 + s * scalar2;
-            // Interpolate rotation
-            Vector3f rotation = (1.0f - s) * rotation1 + s * rotation2;
-
-            // compose the interpolated matrix
-            Matrix4X4fCompose(result, rotation, scalar, translation);
+            Matrix3X3f rotation1, rotation2, stretch1, stretch2;
+            SplitBasis(v1, rotation1, stretch1);
+            SplitBasis(v2, rotation2, stretch2);
+            Matrix4X4f rotation;
+            MatrixRotationQuaternion(rotation, InterpolateRotation(
+                RotationQuaternion(rotation1), RotationQuaternion(rotation2), s));
+            for (size_t row = 0; row < 3; ++row) {
+                for (size_t column = 0; column < 3; ++column) {
+                    result[row][column] = 0.0f;
+                    for (size_t k = 0; k < 3; ++k)
+                        result[row][column] +=
+                            ((1.0f - s) * stretch1[row][k] + s * stretch2[row][k]) *
+                            rotation[k][column];
+                }
+                result[3][row] = (1.0f - s) * v1[3][row] + s * v2[3][row];
+            }
         }
 
         return result;

@@ -69,5 +69,42 @@ int main() {
     Matrix4X4fDecompose(mempty.Interpolate(0.5f, 1), rot, scale, trans);
     CHECK(Near(trans[0], 10.0f));
 
+    Matrix4X4f before, after, expected;
+    MatrixRotationX(before, PI - 0.02f);
+    MatrixRotationX(after, -PI + 0.02f);
+    Linear<Matrix4X4f, float> acrossPi({before, after});
+    const auto piMid = acrossPi.Interpolate(0.5f, 1);
+    CHECK(Near(piMid[0][0], 1.0f) && Near(piMid[1][1], -1.0f) &&
+          Near(piMid[2][2], -1.0f));
+
+    MatrixRotationY(before, PI / 2.0f - 0.1f);
+    MatrixRotationY(after, PI / 2.0f + 0.1f);
+    MatrixRotationY(expected, PI / 2.0f);
+    Linear<Matrix4X4f, float> acrossGimbal({before, after});
+    const auto gimbalMid = acrossGimbal.Interpolate(0.5f, 1);
+    for (size_t row = 0; row < 4; ++row)
+        for (size_t column = 0; column < 4; ++column)
+            CHECK(Near(gimbalMid[row][column], expected[row][column]));
+
+    Matrix4X4fCompose(before, {0, 0, 0}, {1, 2, 3}, {0, 2, 4});
+    Matrix4X4fCompose(after, {0, 0, PI / 2.0f}, {3, 4, 5}, {2, 4, 6});
+    Matrix4X4fCompose(expected, {0, 0, PI / 4.0f}, {2, 3, 4}, {1, 3, 5});
+    Linear<Matrix4X4f, float> scaledRotation({before, after});
+    const auto scaledMid = scaledRotation.Interpolate(0.5f, 1);
+    for (size_t row = 0; row < 4; ++row)
+        for (size_t column = 0; column < 4; ++column)
+            CHECK(Near(scaledMid[row][column], expected[row][column]));
+
+    BuildIdentityMatrix(before);
+    before[0][0] = -2.0f;
+    before[0][1] = 0.3f;
+    before[1][1] = 1.5f;
+    before[3][0] = 4.0f;
+    Linear<Matrix4X4f, float> reflectedShear({before, before});
+    const auto reflectedMid = reflectedShear.Interpolate(0.5f, 1);
+    for (size_t row = 0; row < 4; ++row)
+        for (size_t column = 0; column < 4; ++column)
+            CHECK(Near(reflectedMid[row][column], before[row][column]));
+
     return 0;
 }

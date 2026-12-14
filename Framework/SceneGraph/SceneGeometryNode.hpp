@@ -66,5 +66,8 @@ class SceneGeometryNode : public SceneNode<SceneObjectGeometry> {
         }
         return *GetCalculatedTransform();
     }
+    [[nodiscard]] bool HasSimulationTransform() const {
+        return m_SimulationTransform.has_value();
+    }
 };
 }  // namespace My

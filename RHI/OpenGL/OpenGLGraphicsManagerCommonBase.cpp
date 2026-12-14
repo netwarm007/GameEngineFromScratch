@@ -1,4 +1,5 @@
 #include "OpenGLGraphicsManagerCommonBase.hpp"
+#include "SceneSkinning.hpp"
 
 #include <algorithm>
 #include <functional>
@@ -166,6 +167,8 @@ void OpenGLGraphicsManagerCommonBase::initializeGeometries(const Scene& scene) {
             glBindVertexArray(vao);
 
             uint32_t buffer_id;
+            std::vector<uint32_t> skinnedBuffers;
+            if (pMesh->GetSkin()) skinnedBuffers.resize(vertexPropertiesCount);
 
             for (uint32_t i = 0; i < vertexPropertiesCount; i++) {
                 const SceneObjectVertexArray& v_property_array =
@@ -180,8 +183,13 @@ void OpenGLGraphicsManagerCommonBase::initializeGeometries(const Scene& scene) {
                 // Bind the vertex buffer and load the vertex (position and
                 // color) data into the vertex buffer.
                 glBindBuffer(GL_ARRAY_BUFFER, buffer_id);
+                const auto& attribute = v_property_array.GetAttributeName();
+                const bool dynamic = pMesh->GetSkin() &&
+                    (attribute == "position" || attribute == "normal" ||
+                     attribute == "tangent");
                 glBufferData(GL_ARRAY_BUFFER, v_property_array_data_size,
-                             v_property_array_data, GL_STATIC_DRAW);
+                             v_property_array_data, dynamic ? GL_DYNAMIC_DRAW : GL_STATIC_DRAW);
+                if (dynamic) skinnedBuffers[i] = buffer_id;
 
                 glEnableVertexAttribArray(i);
 
@@ -294,6 +302,7 @@ void OpenGLGraphicsManagerCommonBase::initializeGeometries(const Scene& scene) {
                 m_Buffers.push_back(buffer_id);
 
                 auto dbc = MakeEngineShared<OpenGLDrawBatchContext>();
+                dbc->skinnedBuffers = skinnedBuffers;
 
                 const auto material_index = index_array.GetMaterialIndex();
                 const auto& material_key =
@@ -642,6 +651,18 @@ void OpenGLGraphicsManagerCommonBase::EndScene() {
 
 void OpenGLGraphicsManagerCommonBase::BeginFrame(Frame& frame) {
     GraphicsManager::BeginFrame(frame);
+
+    for (const auto& context : frame.batchContexts) {
+        if (!context->skinnedVertices) continue;
+        const auto& batch = dynamic_cast<const OpenGLDrawBatchContext&>(*context);
+        const auto& attributes = context->skinnedVertices->attributes;
+        for (size_t i = 0; i < batch.skinnedBuffers.size(); ++i) {
+            if (!batch.skinnedBuffers[i]) continue;
+            glBindBuffer(GL_ARRAY_BUFFER, batch.skinnedBuffers[i]);
+            glBufferSubData(GL_ARRAY_BUFFER, 0,
+                            attributes[i].size() * sizeof(float), attributes[i].data());
+        }
+    }
 
     SetPerFrameConstants(frame.frameContext);
     SetLightInfo(frame.lightInfo);

@@ -1,9 +1,11 @@
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <string>
 
 #include "AssetLoader.hpp"
 #include "OGEX.hpp"
+#include "SceneSkinning.hpp"
 
 using namespace My;
 using namespace std;
@@ -159,6 +161,219 @@ int main(int, char**) {
     if (!ogexParser.Parse(animationPrefix + "0, 1, 4}}}}}}")) {
         cerr << "FAILED: valid animation must load" << endl;
         return 1;
+    }
+    {
+        const auto text = assetLoader.SyncOpenAndReadTextFileToString(
+            "Scene/skeletal_stick_figure.ogex");
+        auto scene = ogexParser.Parse(text);
+        auto node = scene ? scene->GetFirstGeometryNode() : nullptr;
+        auto geometry = node ? scene->GetGeometry(node->GetSceneObjectRef()) : nullptr;
+        auto mesh = geometry ? geometry->GetMesh().lock() : nullptr;
+        if (!mesh || !mesh->GetSkin() || mesh->GetSkin()->boneNames.size() != 6) {
+            cerr << "FAILED: skeletal scene skin must load" << endl;
+            return 1;
+        }
+        SkinnedVertexStreams bind, animated;
+        string error;
+        if (!DeformSkin(*scene, *node, *mesh, bind, error)) {
+            cerr << "FAILED: bind skinning: " << error << endl;
+            return 1;
+        }
+        for (size_t stream = 0; stream < bind.attributes.size(); ++stream) {
+            if (bind.attributes[stream].empty()) continue;
+            const auto& array = mesh->GetVertexPropertyArray(stream);
+            const auto* original = static_cast<const float*>(array.GetData());
+            for (size_t i = 0; i < bind.attributes[stream].size(); ++i) {
+                if (std::abs(bind.attributes[stream][i] - original[i]) > 1e-4f) {
+                    cerr << "FAILED: bind pose must preserve vertex streams" << endl;
+                    return 1;
+                }
+            }
+        }
+        // Evaluated Blender vertex 159 at frames 1, 13, 19, 25, 31, 37, and 49.
+        const float blenderBind[] = {0.7680074f, -0.0606218f, 1.2800121f};
+        const struct {
+            int milliseconds;
+            float position[3];
+        } blenderFrames[] = {
+            {500, {0.4118866f, 0.4955977f, 1.1044898f}},
+            {750, {0.5650239f, 0.3402445f, 1.1213105f}},
+            {1000, {0.7680074f, -0.0606218f, 1.2800121f}},
+            {1250, {0.7443130f, -0.4437864f, 1.5623345f}},
+            {1500, {0.6579499f, -0.5804366f, 1.7097685f}},
+            {2000, {0.7680074f, -0.0606218f, 1.2800121f}},
+        };
+        size_t sampleVertex = bind.attributes[0].size();
+        for (size_t i = 0; i < bind.attributes[0].size(); i += 3) {
+            if (std::abs(bind.attributes[0][i] - blenderBind[0]) < 1e-4f &&
+                std::abs(bind.attributes[0][i + 1] - blenderBind[1]) < 1e-4f &&
+                std::abs(bind.attributes[0][i + 2] - blenderBind[2]) < 1e-4f) {
+                sampleVertex = i;
+                break;
+            }
+        }
+        if (sampleVertex == bind.attributes[0].size()) {
+            cerr << "FAILED: Blender reference vertex missing" << endl;
+            return 1;
+        }
+        SkinnedVertexStreams previous = bind;
+        float maxDelta = 0.0f;
+        for (int step = 1; step <= 2000; ++step) {
+            for (const auto& weak : scene->AnimatableNodes) {
+                if (auto animatedNode = weak.lock()) {
+                    BaseSceneNode::animation_clip_iterator it;
+                    if (animatedNode->GetFirstAnimationClip(it))
+                        it->second->Update(step * 0.001f);
+                }
+            }
+            SkinnedVertexStreams current;
+            if (!DeformSkin(*scene, *node, *mesh, current, error)) {
+                cerr << "FAILED: skin at " << step << " ms: " << error << endl;
+                return 1;
+            }
+            for (const auto& reference : blenderFrames) {
+                if (step != reference.milliseconds) continue;
+                for (size_t component = 0; component < 3; ++component) {
+                    if (std::abs(current.attributes[0][sampleVertex + component] -
+                                 reference.position[component]) > 1e-3f) {
+                        cerr << "FAILED: Blender vertex at " << step
+                             << " ms, component " << component << ": "
+                             << current.attributes[0][sampleVertex + component] << endl;
+                        return 1;
+                    }
+                }
+            }
+            for (size_t i = 0; i < current.attributes[0].size(); ++i) {
+                const auto delta = std::abs(current.attributes[0][i] -
+                                            previous.attributes[0][i]);
+                maxDelta = (std::max)(maxDelta, delta);
+                if (delta > 0.025f) {
+                    cerr << "FAILED: discontinuous skin at " << step
+                         << " ms, component " << i << ", delta " << delta << endl;
+                    return 1;
+                }
+            }
+            previous = std::move(current);
+        }
+        cout << "Maximum skin vertex component displacement per millisecond: "
+             << maxDelta << endl;
+        for (const auto& weak : scene->AnimatableNodes) {
+            if (auto animatedNode = weak.lock()) {
+                BaseSceneNode::animation_clip_iterator it;
+                if (animatedNode->GetFirstAnimationClip(it)) it->second->Update(0.5f);
+            }
+        }
+        if (!DeformSkin(*scene, *node, *mesh, animated, error)) {
+            cerr << "FAILED: animated skinning: " << error << endl;
+            return 1;
+        }
+        bool changed = false;
+        for (size_t stream = 0; stream < bind.attributes.size(); ++stream) {
+            for (size_t i = 0; i < bind.attributes[stream].size(); ++i)
+                changed |= std::abs(bind.attributes[stream][i] -
+                                    animated.attributes[stream][i]) > 1e-4f;
+        }
+        if (!changed) {
+            cerr << "FAILED: bone animation must deform vertices" << endl;
+            return 1;
+        }
+        auto invalidSkin = text;
+        const auto array = invalidSkin.find("BoneIndexArray");
+        const auto firstIndex = invalidSkin.find("0, 0", array);
+        if (array == string::npos || firstIndex == string::npos) {
+            cerr << "FAILED: expected skin fixture layout" << endl;
+            return 1;
+        }
+        invalidSkin.replace(firstIndex, 1, "65535");
+        if (ogexParser.Parse(invalidSkin)) {
+            cerr << "FAILED: out-of-range skin bone index must fail" << endl;
+            return 1;
+        }
+    }
+    {
+        Scene scene("weighted skin");
+        auto parent = make_shared<BaseSceneNode>("parent");
+        auto parentTranslation = make_shared<SceneObjectTranslation>('x', 10.0f);
+        parent->AppendTransform("parent", parentTranslation);
+        auto first = make_shared<SceneBoneNode>("first");
+        auto second = make_shared<SceneBoneNode>("second");
+        auto translation = make_shared<SceneObjectTranslation>('x', 0.0f);
+        second->AppendTransform("translation", translation);
+        auto node = make_shared<SceneGeometryNode>("mesh");
+        scene.BoneNodes["first"] = first;
+        scene.BoneNodes["second"] = second;
+        parent->AppendChild(shared_ptr<TreeNode>(first));
+        parent->AppendChild(shared_ptr<TreeNode>(second));
+        parent->AppendChild(shared_ptr<TreeNode>(node));
+        scene.SceneGraph->AppendChild(shared_ptr<TreeNode>(parent));
+
+        SceneObjectMesh mesh;
+        auto data = make_unique<uint8_t[]>(3 * sizeof(float));
+        const float initial[] = {0.0f, 0.0f, 0.0f};
+        memcpy(data.get(), initial, sizeof(initial));
+        mesh.AddVertexArray(SceneObjectVertexArray(
+            "position", 0, VertexDataType::kVertexDataTypeFloat3, data.release(), 3));
+        SceneObjectSkin skin;
+        BuildIdentityMatrix(skin.meshBind);
+        MatrixTranslation(skin.meshBind, 10.0f, 0.0f, 0.0f);
+        Matrix4X4f inverseBind;
+        MatrixTranslation(inverseBind, -10.0f, 0.0f, 0.0f);
+        skin.boneNames = {"first", "second"};
+        skin.inverseBoneBinds = {inverseBind, inverseBind};
+        skin.boneCounts = {2};
+        skin.boneIndices = {0, 1};
+        skin.boneWeights = {0.25f, 0.75f};
+        mesh.SetSkin(std::move(skin));
+        SkinnedVertexStreams result;
+        string error;
+        if (!DeformSkin(scene, *node, mesh, result, error) ||
+            std::abs(result.attributes[0][0]) > 1e-5f) {
+            cerr << "FAILED: transformed bind pose: " << error << endl;
+            return 1;
+        }
+        translation->Update(4.0f);
+        if (!DeformSkin(scene, *node, mesh, result, error) ||
+            std::abs(result.attributes[0][0] - 3.0f) > 1e-5f) {
+            cerr << "FAILED: weighted, parented bones: " << error << endl;
+            return 1;
+        }
+        auto invalidSkin = *mesh.GetSkin();
+        invalidSkin.boneWeights[0] = -1.0f;
+        mesh.SetSkin(std::move(invalidSkin));
+        if (DeformSkin(scene, *node, mesh, result, error)) {
+            cerr << "FAILED: negative skin weight accepted" << endl;
+            return 1;
+        }
+        invalidSkin = *mesh.GetSkin();
+        invalidSkin.boneWeights[0] = std::numeric_limits<float>::quiet_NaN();
+        mesh.SetSkin(std::move(invalidSkin));
+        if (DeformSkin(scene, *node, mesh, result, error)) {
+            cerr << "FAILED: non-finite skin weight accepted" << endl;
+            return 1;
+        }
+        invalidSkin = *mesh.GetSkin();
+        invalidSkin.boneWeights[0] = 0.25f;
+        invalidSkin.boneCounts[0] = 0;
+        mesh.SetSkin(std::move(invalidSkin));
+        if (DeformSkin(scene, *node, mesh, result, error)) {
+            cerr << "FAILED: zero skin influences accepted" << endl;
+            return 1;
+        }
+        invalidSkin = *mesh.GetSkin();
+        invalidSkin.boneCounts[0] = 2;
+        invalidSkin.boneNames[0] = "missing";
+        mesh.SetSkin(std::move(invalidSkin));
+        if (DeformSkin(scene, *node, mesh, result, error)) {
+            cerr << "FAILED: missing skin bone accepted" << endl;
+            return 1;
+        }
+        invalidSkin = *mesh.GetSkin();
+        invalidSkin.inverseBoneBinds.clear();
+        mesh.SetSkin(std::move(invalidSkin));
+        if (DeformSkin(scene, *node, mesh, result, error)) {
+            cerr << "FAILED: incomplete inverse binds accepted" << endl;
+            return 1;
+        }
     }
     {
         shared_ptr<Scene> pScene = ogexParser.Parse(ogex_text);

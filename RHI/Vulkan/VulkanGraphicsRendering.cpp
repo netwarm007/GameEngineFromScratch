@@ -7,6 +7,7 @@
 #include <stdexcept>
 
 #include "VulkanShaderBindings.hpp"
+#include "SceneSkinning.hpp"
 
 using namespace My;
 
@@ -271,6 +272,11 @@ void VulkanGraphicsManager::initializeGeometries(const Scene& scene) {
             throw std::invalid_argument("Vulkan scene meshes require nonempty triangle lists");
         }
         std::array<vk::Buffer, 4> vertices{};
+        std::shared_ptr<DynamicSkinBuffers> skinBuffers;
+        if (mesh->GetSkin()) {
+            skinBuffers = std::make_shared<DynamicSkinBuffers>();
+            skinBuffers->propertySlots.resize(mesh->GetVertexPropertiesCount(), -1);
+        }
         const std::array names{"position", "normal", "texcoord", "tangent"};
         const std::array types{VertexDataType::kVertexDataTypeFloat3, VertexDataType::kVertexDataTypeFloat3,
                               VertexDataType::kVertexDataTypeFloat2, VertexDataType::kVertexDataTypeFloat3};
@@ -283,7 +289,22 @@ void VulkanGraphicsManager::initializeGeometries(const Scene& scene) {
                 array.GetVertexCount() != mesh->GetVertexCount()) {
                 throw std::invalid_argument("Invalid Vulkan shared vertex stream layout");
             }
-            vertices[slot] = UploadVertex(array.GetData(), array.GetDataSize());
+            const bool dynamic = skinBuffers && (slot == 0 || slot == 1 || slot == 3);
+            if (dynamic) {
+                VulkanRHI::VertexBuffer buffer;
+                const auto size = array.GetDataSize();
+                m_rhi.createDynamicVertexBuffer(
+                    size * GfxConfiguration::kMaxInFlightFrameCount, buffer);
+                BufferResource owned{vk::UniqueDeviceMemory(buffer.heap, m_rhi.GetDevice()),
+                                     vk::UniqueBuffer(buffer.buffer, m_rhi.GetDevice())};
+                m_buffers.push_back(std::move(owned));
+                vertices[slot] = buffer.buffer;
+                skinBuffers->memories[slot] = buffer.heap;
+                skinBuffers->sizes[slot] = size;
+                skinBuffers->propertySlots[index] = static_cast<int>(slot);
+            } else {
+                vertices[slot] = UploadVertex(array.GetData(), array.GetDataSize());
+            }
         }
         if (!vertices[0]) throw std::invalid_argument("Vulkan mesh has no position stream");
         for (size_t slot = 1; slot < vertices.size(); ++slot) {
@@ -319,6 +340,7 @@ void VulkanGraphicsManager::initializeGeometries(const Scene& scene) {
             }
             auto batch = std::make_shared<VulkanDrawBatchContext>();
             batch->vertices = vertices;
+            batch->skinBuffers = skinBuffers;
             batch->indices = UploadIndex(indices.data(), indices.size() * sizeof(uint32_t));
             batch->indexCount = static_cast<uint32_t>(indices.size());
             batch->batchIndex = batchIndex++;
@@ -383,6 +405,23 @@ void VulkanGraphicsManager::BeginFrame(Frame& frame) {
         if (!m_rhi.BeginFrame()) return;
     } else {
         m_commands = m_rhi.BeginCommands();
+    }
+    for (const auto& context : frame.batchContexts) {
+        if (!context->skinnedVertices) continue;
+        const auto& batch = dynamic_cast<const VulkanDrawBatchContext&>(*context);
+        const auto& attributes = context->skinnedVertices->attributes;
+        for (size_t i = 0; i < batch.skinBuffers->propertySlots.size(); ++i) {
+            const auto slot = batch.skinBuffers->propertySlots[i];
+            if (slot < 0) continue;
+            const auto size = batch.skinBuffers->sizes[slot];
+            auto memory = batch.skinBuffers->memories[slot];
+            auto* mapped = static_cast<uint8_t*>(m_rhi.GetDevice().mapMemory(
+                memory, 0, size * GfxConfiguration::kMaxInFlightFrameCount));
+            const auto slotIndex = m_rhi.HasSurface() ? m_rhi.GetCurrentFrameIndex()
+                                                      : frame.frameIndex;
+            std::memcpy(mapped + size * slotIndex, attributes[i].data(), size);
+            m_rhi.GetDevice().unmapMemory(memory);
+        }
     }
     m_frameRecording = true;
     m_renderResources.at(m_nFrameIndex).Clear();
@@ -595,7 +634,13 @@ void VulkanGraphicsManager::DrawBatches(const Frame& frame) {
         if (!batch->node->Visible() || (!m_renderColor && !batch->node->CastShadow())) continue;
         BindDraw(frame, batch->material, m_batchOffsets.at(batch->batchIndex));
         const auto count = m_graphicsPipeline->a2vType == A2V_TYPES_POS_ONLY ? 1u : 4u;
-        const std::array<vk::DeviceSize, 4> offsets{};
+        std::array<vk::DeviceSize, 4> offsets{};
+        if (batch->skinBuffers) {
+            const auto slotIndex = m_rhi.HasSurface() ? m_rhi.GetCurrentFrameIndex()
+                                                      : frame.frameIndex;
+            for (size_t i = 0; i < offsets.size(); ++i)
+                offsets[i] = batch->skinBuffers->sizes[i] * slotIndex;
+        }
         Command().bindVertexBuffers(0, {count, batch->vertices.data()}, {count, offsets.data()});
         Command().bindIndexBuffer(batch->indices, 0, batch->indexType);
         Command().drawIndexed(batch->indexCount, 1, 0, 0, 0);

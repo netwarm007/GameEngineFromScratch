@@ -1415,6 +1415,21 @@ void VulkanRHI::createVertexBuffer(const void *buffer, vk::DeviceSize bufferSize
     destination.Release();
 }
 
+void VulkanRHI::createDynamicVertexBuffer(vk::DeviceSize bufferSize,
+                                          VulkanRHI::VertexBuffer& vertexBuffer) {
+    if (!bufferSize || vertexBuffer.buffer || vertexBuffer.heap) {
+        throw std::invalid_argument("Vulkan dynamic vertices require a size and empty output");
+    }
+    BufferAllocation allocation(m_vkDevice);
+    createBuffer(bufferSize, vk::BufferUsageFlagBits::eVertexBuffer,
+                 vk::MemoryPropertyFlagBits::eHostVisible |
+                     vk::MemoryPropertyFlagBits::eHostCoherent,
+                 allocation.buffer, allocation.memory);
+    vertexBuffer.buffer = allocation.buffer;
+    vertexBuffer.heap = allocation.memory;
+    allocation.Release();
+}
+
 void VulkanRHI::createIndexBuffer(const void *buffer, vk::DeviceSize bufferSize, VulkanRHI::IndexBuffer &indexBuffer) {
     if (!buffer || bufferSize == 0 || bufferSize > (std::numeric_limits<size_t>::max)() ||
         indexBuffer.buffer || indexBuffer.heap) {

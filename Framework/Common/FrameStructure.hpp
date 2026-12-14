@@ -5,12 +5,14 @@
 #include "cbuffer.h"
 
 namespace My {
+struct SkinnedVertexStreams;
 struct DrawFrameContext : PerFrameConstants, frame_textures {};
 
 struct DrawBatchContext : PerBatchConstants {
     int32_t batchIndex{0};
     std::shared_ptr<SceneGeometryNode> node;
     material_textures material;
+    std::shared_ptr<SkinnedVertexStreams> skinnedVertices;
 
     virtual ~DrawBatchContext() = default;
 };
