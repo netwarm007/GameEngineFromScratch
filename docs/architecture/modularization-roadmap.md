@@ -497,6 +497,18 @@ separately. The legacy configuration factory is compile-checked but is not
 wired into the current native executable. Configuration access remains an
 Application dependency with its existing valid-dimensions precondition.
 
+### D5. Independent material baking (K-32)
+
+Design: [material-baking-design](material-baking-design.md).
+
+Move shader and texture conversion out of the CMake build into a separate baker
+process (`gefscook`), triggered from a Viewer `Assets -> Bake…` menu, with a
+cooked-artifact manifest, runtime fallback when cooked data is absent, and
+hot reload when a source changes. Stages are event-anchored (after K-26 first
+segment, then B/C/D/E in order); each stage is independently revertible and the
+CMake path is demoted only after the fallback path has shipped one release
+cycle. Acceptance and risks are listed in the design document.
+
 ## Working and acceptance rules
 
 For each checkpoint:
