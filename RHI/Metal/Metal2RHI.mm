@@ -342,6 +342,10 @@ static const NSUInteger GEFSMaxBuffersInFlight = GfxConfiguration::kMaxInFlightF
     [super dealloc];
 }
 
+- (void)createVertexBuffer:(const SceneObjectVertexArray&)v_property_array {
+    [self createVertexBuffer:v_property_array skinned:NO];
+}
+
 - (void)createVertexBuffer:(const SceneObjectVertexArray&)v_property_array
                   skinned:(BOOL)skinned {
     id<MTLBuffer> vertexBuffer;

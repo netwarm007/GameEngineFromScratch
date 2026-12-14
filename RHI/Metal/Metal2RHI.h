@@ -36,6 +36,8 @@ struct MtlDrawBatchContext : public DrawBatchContext {
 
 - (void)setLightInfo:(const LightInfo &)lightInfo frameIndex:(const int32_t)index;
 
+- (void)createVertexBuffer:(const My::SceneObjectVertexArray &)v_property_array;
+
 - (void)createVertexBuffer:(const My::SceneObjectVertexArray &)v_property_array
                   skinned:(BOOL)skinned;
 
