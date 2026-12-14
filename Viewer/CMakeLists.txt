@@ -207,7 +207,9 @@ ELSEIF(WA AND NOT VULKAN_APPLICATIONS)
             )
 ELSEIF(WIN32 AND NOT VULKAN_APPLICATIONS)
     if(VIEWER_USE_WIN32_OPENGL AND NOT VIEWER_RUNTIME_RHI)
-        target_compile_definitions(Viewer PRIVATE VIEWER_USE_WIN32_OPENGL)
+        # MYGE_APP_WIN32_OPENGL_HOST selects the native Win32 OpenGL host inside
+        # the engine entry point (Core/EngineMain.hpp).
+        target_compile_definitions(Viewer PRIVATE VIEWER_USE_WIN32_OPENGL MYGE_APP_WIN32_OPENGL_HOST)
         set_target_properties(Viewer PROPERTIES OUTPUT_NAME ViewerOpenGL)
         set(VIEWER_WINDOWS_RHI OpenGLRHI)
         set(VIEWER_WINDOWS_SHADERS OpenGL)
@@ -258,7 +260,7 @@ endif()
 ENDIF()
 
 add_dependencies(Viewer Engine_Asset)
-target_link_libraries(Viewer SplashSequence)
+target_link_libraries(Viewer SplashSequence EngineEntry)
 
 if(VIEWER_RUNTIME_RHI)
     target_compile_definitions(Viewer PRIVATE MYGE_RUNTIME_RHI)

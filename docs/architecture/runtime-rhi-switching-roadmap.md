@@ -105,7 +105,9 @@ satisfy complete-build acceptance.
 ## Current implementation boundaries
 
 - [RHI targets](../../RHI/CMakeLists.txt) already build multiple libraries.
-  [Viewer composition](../../Viewer/main.cpp) and
+  The [Viewer composition](../../Viewer/main.cpp) is an `AppDescriptor`
+  forwarded to the [engine entry runner](../../Core/EngineMain.hpp), whose
+  platform host selection and
   [application linking/packaging](../../Viewer/CMakeLists.txt) still select one
   backend through preprocessor conditions and CMake options.
 - D3D12 graphics operations obtain the RHI through `D3d12Application` casts.
@@ -806,6 +808,7 @@ after M5 acceptance (see Post-M5 architecture adjustments).
 | WSLg real-desktop forward runtime switch (OpenGL→Vulkan) hangs in the present/present-fence path after window rebuild (lavapipe maintenance1); headless Xvfb and reverse switch are green. WSLg XWayland WSI environment characteristic, not an engine defect; real-hardware verification pending. The recovery shadow-map crash once seen on WSLg was the shared no-current-GL-context engine bug (fixed by SDL frame-start context re-bind), not WSLg-specific. | Known limitation; WSLg WSI |
 | Android and WebAssembly are unmaintained (years), disabled, and not verified by CI. Their compile-time paths predate the runtime architecture; reviving them requires refactor/rewrite against the host/backend composition model, not re-enabling the old builds. | Known limitation; follow-on rewrite after M5 |
 | Other desktop targets, macOS OpenGL, plugins, seamless switching, and device-loss recovery are deferred, not supported by implication. | Follow-on scope after M5 |
+| Engine entry extraction is landed for the Viewer only; Billiard still carries its own copy of the orchestration until its `AppDescriptor` migration, and the runner is header-only (`Core/EngineMain.hpp`) until the compiled-Core/platform-host-seam and the `Runtime/` -> `Core/` move follow (step 1 of the engine-entry phasing). | K-26 R-6 step 1; steps 2+ |
 | Legacy desktop application classes (host + `IRenderBackend` sibling inheritance) are retained through M4/M5 as the compile-time path and comparison baseline. Candidate post-acceptance simplification (maintainer decision recorded 2026-11-23): retire them once runtime switching is fully verified with no regression — trimmed builds are then served by the runtime factory with a reduced backend set, and validation-layer capture coverage migrates to runtime builds. This removes the sibling-override and delegation-recursion maintenance surface. Formal retirement is a roadmap amendment after acceptance, not part of M4/M5 scope. | Candidate after M5 acceptance |
 
 Keep open limitations here with their owning checkpoint and resolve/update them
@@ -883,6 +886,33 @@ Phased for stability (maintainer: 分步实现，稳妥为上):
    Core engine runner parameterized by the AppDescriptor. Apps keep a ~10-line
    main forwarding to `EngineMain(argc, argv, descriptor)`. Executables and
    behavior unchanged; the existing matrices verify equivalence.
+
+   Status (K-26 R-6, step 1): landed for the Viewer. `Core/EngineMain.hpp`
+   owns the bootstrap, argument/backend selection, window title composition,
+   platform host selection, module construction, registration, frame plan,
+   main loop, self-capture contract and finalize order; `Core/AppDescriptor.hpp`
+   defines the descriptor and the `EngineServices` module-creation hook.
+   `Viewer/main.cpp` is an application description (app name, logic factory,
+   splash module anchored after the animation manager, backend menu enabled).
+
+   Two deviations from the target shape are recorded deliberately:
+
+   - The runner is header-only in this step. The per-application RHI
+     configuration aliases (`TGraphicsManager`/`TPipelineStateManager`,
+     `IS_OPENGL`) are mutually exclusive in a single translation unit, so
+     `EngineMain` is compiled with the consuming application's platform
+     defines; the Win32 OpenGL host is selected by the `MYGE_APP_WIN32_OPENGL_HOST`
+     application define instead of the Viewer-specific option name. The
+     compiled Core split with an explicit platform-host seam is the follow-up.
+   - `Runtime/` still owns the startup composition; only the entry point moved
+     to `Core/`. The directory move lands with that follow-up so the composition
+     and the runner move together.
+
+   The frame plan is no longer written per application: the runner derives it
+   from the same ordered registration sequence restricted to the frame
+   participants (`IFrameModule`), which reproduces both applications'
+   historical plans exactly, and keeps the paused plan at
+   `{graphics manager, debug manager}`.
 2. Optional later polish: the engine entry library provides `main()` itself
    (app exports a logic factory symbol); Core absorbs platform entry quirks
    (WinMain/SDL_main/emscripten).
