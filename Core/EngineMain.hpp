@@ -427,13 +427,23 @@ inline int EngineMain(int argc, char** argv, const AppDescriptor& descriptor) {
     TGraphicsManager graphicsManager(sceneManager, pipelineStateManager);
 #endif
 
-    // Uniform handles for the registration and frame-plan assembly below.
+    // The switch driver holds references to these borrowed session-manager
+    // pointers and refreshes them on every reconstruction, so plans must
+    // re-read them at use time rather than capturing them once.
 #if defined(MYGE_RUNTIME_RHI)
-    IGraphicsManager& graphicsModule = *graphicsManager;
-    IPipelineStateManager& pipelineModule = *pipelineStateManager;
+    const auto currentGraphics = [&]() -> IGraphicsManager* {
+        return graphicsManager;
+    };
+    const auto currentPipeline = [&]() -> IPipelineStateManager* {
+        return pipelineStateManager;
+    };
 #else
-    IGraphicsManager& graphicsModule = graphicsManager;
-    IPipelineStateManager& pipelineModule = pipelineStateManager;
+    const auto currentGraphics = [&]() -> IGraphicsManager* {
+        return &graphicsManager;
+    };
+    const auto currentPipeline = [&]() -> IPipelineStateManager* {
+        return &pipelineStateManager;
+    };
 #endif
 
     // The registration sequence is the engine's canonical role order with the
@@ -444,40 +454,45 @@ inline int EngineMain(int argc, char** argv, const AppDescriptor& descriptor) {
         EngineModule role;
         IRuntimeModule* module;
     };
-    std::vector<ModuleSlot> sequence;
-    const auto appendRole = [&sequence](EngineModule role,
-                                        IRuntimeModule* module) {
-        sequence.push_back({role, module});
-    };
-    const auto appendAppModules = [&](EngineModule anchor) {
-        for (auto& entry : services.Modules()) {
-            if (entry.second == anchor) {
-                sequence.push_back({EngineModule::App, entry.first.get()});
+    const auto buildSequence = [&](IGraphicsManager* graphics,
+                                   IPipelineStateManager* pipeline) {
+        std::vector<ModuleSlot> sequence;
+        const auto appendRole = [&sequence](EngineModule role,
+                                            IRuntimeModule* module) {
+            sequence.push_back({role, module});
+        };
+        const auto appendAppModules = [&](EngineModule anchor) {
+            for (auto& entry : services.Modules()) {
+                if (entry.second == anchor) {
+                    sequence.push_back({EngineModule::App, entry.first.get()});
+                }
             }
-        }
-    };
-    appendRole(EngineModule::Animation, &animationManager);
-    appendAppModules(EngineModule::Animation);
-    appendRole(EngineModule::AssetLoader, &assetLoader);
-    appendAppModules(EngineModule::AssetLoader);
-    appendRole(EngineModule::Graphics, &graphicsModule);
-    appendAppModules(EngineModule::Graphics);
-    appendRole(EngineModule::Input, &inputManager);
-    appendAppModules(EngineModule::Input);
-    appendRole(EngineModule::Memory, &memoryManager);
-    appendAppModules(EngineModule::Memory);
-    appendRole(EngineModule::Physics, &physicsManager);
-    appendAppModules(EngineModule::Physics);
-    appendRole(EngineModule::PipelineState, &pipelineModule);
-    appendAppModules(EngineModule::PipelineState);
-    appendRole(EngineModule::Scene, &sceneManager);
-    appendAppModules(EngineModule::Scene);
-    appendRole(EngineModule::GameLogic, gameLogic.get());
-    appendAppModules(EngineModule::GameLogic);
+        };
+        appendRole(EngineModule::Animation, &animationManager);
+        appendAppModules(EngineModule::Animation);
+        appendRole(EngineModule::AssetLoader, &assetLoader);
+        appendAppModules(EngineModule::AssetLoader);
+        appendRole(EngineModule::Graphics, graphics);
+        appendAppModules(EngineModule::Graphics);
+        appendRole(EngineModule::Input, &inputManager);
+        appendAppModules(EngineModule::Input);
+        appendRole(EngineModule::Memory, &memoryManager);
+        appendAppModules(EngineModule::Memory);
+        appendRole(EngineModule::Physics, &physicsManager);
+        appendAppModules(EngineModule::Physics);
+        appendRole(EngineModule::PipelineState, pipeline);
+        appendAppModules(EngineModule::PipelineState);
+        appendRole(EngineModule::Scene, &sceneManager);
+        appendAppModules(EngineModule::Scene);
+        appendRole(EngineModule::GameLogic, gameLogic.get());
+        appendAppModules(EngineModule::GameLogic);
 #ifdef DEBUG
-    appendRole(EngineModule::Debug, &debugManager);
-    appendAppModules(EngineModule::Debug);
+        appendRole(EngineModule::Debug, &debugManager);
+        appendAppModules(EngineModule::Debug);
 #endif
+        return sequence;
+    };
+    const auto sequence = buildSequence(currentGraphics(), currentPipeline());
 
     // Registration uses the typed overloads so the application keeps its
     // borrowed manager pointers (input routing, resize notification, ...).
@@ -490,7 +505,8 @@ inline int EngineMain(int argc, char** argv, const AppDescriptor& descriptor) {
                 app.RegisterManagerModule(&assetLoader);
                 break;
             case EngineModule::Graphics:
-                app.RegisterManagerModule(&graphicsModule);
+                app.RegisterManagerModule(
+                    static_cast<IGraphicsManager*>(slot.module));
                 break;
             case EngineModule::Input:
                 app.RegisterManagerModule(&inputManager);
@@ -502,7 +518,8 @@ inline int EngineMain(int argc, char** argv, const AppDescriptor& descriptor) {
                 app.RegisterManagerModule(&physicsManager);
                 break;
             case EngineModule::PipelineState:
-                app.RegisterManagerModule(&pipelineModule);
+                app.RegisterManagerModule(
+                    static_cast<IPipelineStateManager*>(slot.module));
                 break;
             case EngineModule::Scene:
                 app.RegisterManagerModule(&sceneManager);
@@ -524,9 +541,10 @@ inline int EngineMain(int argc, char** argv, const AppDescriptor& descriptor) {
         }
     };
 
-    const auto buildFramePlan = [&sequence] {
+    const auto buildFramePlan = [&] {
         std::vector<IFrameModule*> plan;
-        for (const auto& slot : sequence) {
+        for (const auto& slot :
+             buildSequence(currentGraphics(), currentPipeline())) {
             if (auto* frameModule = dynamic_cast<IFrameModule*>(slot.module)) {
                 plan.push_back(frameModule);
             }
@@ -536,7 +554,7 @@ inline int EngineMain(int argc, char** argv, const AppDescriptor& descriptor) {
     // Simulation pauses during a switch; rendering, input, and asset loading
     // continue (no catch-up interval accumulates).
     const auto buildPausedFramePlan = [&] {
-        std::vector<IFrameModule*> plan = {&graphicsModule};
+        std::vector<IFrameModule*> plan = {currentGraphics()};
 #ifdef DEBUG
         plan.push_back(&debugManager);
 #endif
