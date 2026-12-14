@@ -788,6 +788,34 @@ after M5 acceptance (see Post-M5 architecture adjustments).
   revision-specific verification record. Documentation-only changes follow the
   existing exemption; this draft does not verify new source behavior.
 
+## Open K-cards
+
+### K-33: deferred rendering pipeline
+
+Plan: [Deferred rendering and graphics configuration plan](deferred-rendering-and-gfx-config-plan.md).
+
+K-33 is the deferred-rendering follow-on to the existing pass architecture.
+It must reuse `DrawPass`/`DrawSubPass`, keep Forward as the compatibility
+mode, partition G-buffer/lighting/transparency/sky/overlay work into explicit
+sub-passes, and reuse the RHI frame-boundary, quiescing, recovery and
+FirstFrame-settle contracts. Viewer hot switching belongs on the existing
+ImGui menu/provider path, with active/pending/error state and no silent
+fallback. Backend switching and graphics-mode switching remain separate
+state decisions unless a later approved manifest explicitly combines them.
+
+Deadline: `2026-12-16 23:59 +08:00`.
+
+### K-34: application gfx-config manifest
+
+Read-only K-34 review status: `application-gfx-config-manifest-plan.md` was
+not present on the inspected baseline. The manifest work therefore remains
+pending a document revision, not a production implementation. The revision
+must reconcile `GfxConfiguration`, `AppDescriptor`, CLI startup selection,
+RHI availability, K-33 Forward/Deferred availability, precedence, portable
+paths, validation, diagnostics, and explicit fallback policy.
+
+Deadline: `2026-12-16 23:59 +08:00`.
+
 ## Known limitations and follow-ups
 
 | Limitation or open decision | Owning checkpoint |
@@ -810,6 +838,8 @@ after M5 acceptance (see Post-M5 architecture adjustments).
 | Other desktop targets, macOS OpenGL, plugins, seamless switching, and device-loss recovery are deferred, not supported by implication. | Follow-on scope after M5 |
 | Engine entry extraction is landed for the Viewer only; Billiard still carries its own copy of the orchestration until its `AppDescriptor` migration, and the runner is header-only (`Core/EngineMain.hpp`) until the compiled-Core/platform-host-seam and the `Runtime/` -> `Core/` move follow (step 1 of the engine-entry phasing). | K-26 R-6 step 1; steps 2+ |
 | Legacy desktop application classes (host + `IRenderBackend` sibling inheritance) are retained through M4/M5 as the compile-time path and comparison baseline. Candidate post-acceptance simplification (maintainer decision recorded 2026-11-23): retire them once runtime switching is fully verified with no regression — trimmed builds are then served by the runtime factory with a reduced backend set, and validation-layer capture coverage migrates to runtime builds. This removes the sibling-override and delegation-recursion maintenance surface. Formal retirement is a roadmap amendment after acceptance, not part of M4/M5 scope. | Candidate after M5 acceptance |
+| Deferred rendering is not implemented. The K-33 design card requires pass ownership, G-buffer formats, graphics-mode state, Viewer hot switching, fallback, and native acceptance to be resolved before source implementation. | K-33; deadline 2026-12-16 23:59 +08:00 |
+| An application gfx-config manifest plan was not present on the inspected baseline. K-34 remains a read-only review/roadmap item until `GfxConfiguration`, `AppDescriptor`, CLI/RHI precedence, validation, portability, and fallback policy are recorded in a manifest plan. | K-34; deadline 2026-12-16 23:59 +08:00 |
 
 Keep open limitations here with their owning checkpoint and resolve/update them
 in the same implementation change. Per-revision evidence belongs in verification
