@@ -509,6 +509,67 @@ segment, then B/C/D/E in order); each stage is independently revertible and the
 CMake path is demoted only after the fallback path has shipped one release
 cycle. Acceptance and risks are listed in the design document.
 
+**Phase B feasibility (document-only conclusion):** extracting `gefscook`,
+manifest, and atomic writes is feasible without production C++ or Viewer
+changes. The evidence is the existing script/build ownership described in the
+design: shader and material conversion can become a separate executable while
+CMake remains responsible only for copying, validation, and existing packaging.
+Phase B can be measured with CLI output, manifest/record byte comparison, and
+crash-point atomic-write tests. It must not alter runtime fallback or the
+Viewer in this phase; those start at C/D only after Phase B merges. The event
+gate is `k26:core-entry-landed`, and the first segment of K-26 is present at
+`fc323dbb`.
+
+## Post-acceptance rendering cards
+
+### K-33. Deferred rendering pipeline
+
+**Open design/implementation card; documentation and source implementation are
+separate gates.** The independent
+[deferred rendering and graphics configuration plan](deferred-rendering-and-gfx-config-plan.md)
+defines pass/sub-pass ownership, G-buffer resources, hot-switch state,
+fallback/coexistence, acceptance, and event anchors for deadline
+`2026-12-16 23:59 +08:00`.
+
+- Reuse `DrawPass`/`DrawSubPass`, `ForwardGeometryPass`, `OverlayPass`,
+  `GraphicsManager`, and `IPipelineStateManager`; do not create a parallel
+  frame traversal or universal GPU API.
+- Keep Forward as the compatibility mode and make Deferred opt-in. The first
+  implementation owns opaque geometry, G-buffer resolve, transparency, sky,
+  lighting, shadow, and ImGui overlay boundaries.
+- Reuse RHI reconstruction and frame-boundary switching invariants. Graphics
+  mode is independent of RHI backend; a combined request is not the first
+  implementation scope.
+- Keep Viewer docking/floating layout and scene state through mode changes.
+  An unavailable/deferred preflight failure retains the old mode and reports
+  an explicit error.
+- Exit criterion: forward parity, deferred native smoke, failed/preflight
+  recovery, and focused tests pass; full source acceptance follows the normal
+  exact-revision three-platform gate.
+
+### K-34. Application graphics-config manifest
+
+**Open read-only review card; no production manifest implementation is in this
+change.** The requested `application-gfx-config-manifest-plan.md` is absent
+from the inspected master baseline, so it must be created or restored before
+a manifest can be implementation-authorized.
+
+Required revision work:
+
+- reconcile authoritative fields with `GfxConfiguration` and `AppDescriptor`;
+- define CLI/manifest/default/override precedence and unknown-field behavior;
+- cover RHI availability, deferred/forward availability, app inheritance,
+  diagnostics, portable paths, and explicit fallback rules;
+- align the manifest contract with
+  [runtime RHI switching](runtime-rhi-switching-roadmap.md) and the K-33
+  deferred rendering design;
+- provide a decision table and unresolved-item list; only a documentation
+  change is accepted until any manifest implementation is separately
+  authorized and reviewed.
+
+**Pending decision:** K-34's first deliverable is the missing manifest plan
+plus a revision list, not a schema guessed from source-only evidence.
+
 ## Working and acceptance rules
 
 For each checkpoint:
