@@ -51,6 +51,15 @@ reviewable distillation.
   accumulate and freed addresses get reused ("module already registered").
 - The host's borrowed manager pointers (graphics/input) must be rebound after
   reconstruction: window resize/event routing dereferences them.
+- Anything built *from* those borrowed pointers — frame plans, hook callbacks,
+  cached module lists — must dereference them at use time, never capture them.
+  The driver rebinds them in place through `IGraphicsManager*&` /
+  `IPipelineStateManager*&`, so a captured reference or a startup snapshot keeps
+  addressing the retired manager. The engine entry extraction hit exactly this:
+  deriving the frame plan from a startup sequence produced a macOS Metal
+  `--rhi-reconstruct` segfault (pipeline 1254) on the first frame after the
+  replacement session activated. Plan/hook code in any future app shell
+  (M5.3 Billiard) follows the same rule.
 - The root tick must replicate the full application tick chain, including the
   backend's buffer swap and any headless pacing. Physics is fixed-step per
   tick; losing pacing changes simulation speed and diverges timed captures.
