@@ -816,6 +816,32 @@ paths, validation, diagnostics, and explicit fallback policy.
 
 Deadline: `2026-12-16 23:59 +08:00`.
 
+### K-35: scene object picking and scene-tree selection
+
+Design: [Scene object picking and scene-tree selection design](scene-object-picking-and-scene-tree-design.md).
+
+K-35 is the Viewer interaction follow-on: left-click picking with blank-space
+cancellation, a white outline envelope on the selection, bidirectional
+scene-tree selection sync with auto expand/scroll, and consistency across
+RHI backends and forward/deferred modes. Per the design's roadmap draft it
+lands as follow-on cards rather than modifying a completed M5 checkpoint:
+
+| Card | Scope |
+| --- | --- |
+| K35.1 Stable selection identity and selection service | Scene node key, revision invalidation, tree/picking state machine. |
+| K35.2 Viewer mouse-coordinate contract | Cross-platform down event with Viewer-local coordinates and UI hit ownership. |
+| K35.3 CPU ray/AABB fallback | Eligibility, exact triangle reference, cache lifetime and headless tests. |
+| K35.4 Outline sub-pass | Select mask/stencil/post-pass, session resources and runtime fallback. |
+| K35.5 Bidirectional scene tree | Tree highlight, ancestor open and scroll-to-target. |
+| K35.6 RHI/K33 acceptance | Forward/deferred parity and switch/reconstruction matrix. |
+
+Implementation follows the design's §10 anchor order (selection service →
+coordinate contract → CPU ray → bidirectional linkage → outline → RHI
+parity); the pending decisions in design §9 are resolved per staged segment
+and recorded back into the design before the segment that needs them.
+
+Start: `2026-12-18 09:00 +08:00`.
+
 ## Known limitations and follow-ups
 
 | Limitation or open decision | Owning checkpoint |
@@ -841,6 +867,7 @@ Deadline: `2026-12-16 23:59 +08:00`.
 | K-32 Phase B (`gefscook` extraction, manifest and atomic writes) has a measured design-only feasibility conclusion but no source implementation authorization: the event gate is `k26:core-entry-landed` (`fc323dbb` first segment), with byte/manifest and atomic-crash tests required before any Viewer/runtime hookup. | K-32 Phase B; start only after the K-26 event gate and separate implementation authorization |
 | Deferred rendering is not implemented. The K-33 design card requires pass ownership, G-buffer formats, graphics-mode state, Viewer hot switching, fallback, and native acceptance to be resolved before source implementation. | K-33; deadline 2026-12-16 23:59 +08:00 |
 | An application gfx-config manifest plan was not present on the inspected baseline. K-34 remains a read-only review/roadmap item until `GfxConfiguration`, `AppDescriptor`, CLI/RHI precedence, validation, portability, and fallback policy are recorded in a manifest plan. | K-34; deadline 2026-12-16 23:59 +08:00 |
+| Scene object picking and scene-tree selection are designed but not implemented: selection service, coordinate contract, CPU ray, outline sub-pass and tree linkage are open, and the design §9 pending decisions (stable ID scheme, ray exactness, object scope, outline method, multi-select) remain to be resolved per segment. | K-35; start 2026-12-18 09:00 +08:00 |
 
 Keep open limitations here with their owning checkpoint and resolve/update them
 in the same implementation change. Per-revision evidence belongs in verification
