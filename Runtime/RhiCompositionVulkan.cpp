@@ -1,7 +1,11 @@
 #include "RhiComposition.hpp"
 
+#include <algorithm>
 #include <exception>
+#include <iterator>
+#include <string>
 #include <utility>
+#include <vector>
 
 #include "config.h"
 
@@ -75,8 +79,38 @@ std::unique_ptr<RhiStartupComposition> ComposeVulkanStartup(
 
 RhiBackendAvailability ProbeVulkanRuntimeAvailability() {
     try {
-        GetVulkanLoader();
-        return {RhiBackend::Vulkan, RhiAvailability::ReadyForInitialization, {}};
+        auto& loader = GetVulkanLoader();
+        const auto getInstanceProcAddr = loader.GetInstanceProcAddr();
+        if (!getInstanceProcAddr) {
+            return {RhiBackend::Vulkan, RhiAvailability::RuntimeUnavailable,
+                    "Vulkan loader does not expose vkGetInstanceProcAddr"};
+        }
+        const auto enumerate = reinterpret_cast<
+            PFN_vkEnumerateInstanceExtensionProperties>(
+            getInstanceProcAddr(
+                nullptr, "vkEnumerateInstanceExtensionProperties"));
+        if (!enumerate) {
+            return {RhiBackend::Vulkan, RhiAvailability::RuntimeUnavailable,
+                    "Vulkan loader does not export "
+                    "vkEnumerateInstanceExtensionProperties"};
+        }
+        uint32_t count = 0;
+        VkResult result = enumerate(nullptr, &count, nullptr);
+        if (result == VK_SUCCESS) {
+            std::vector<VkExtensionProperties> properties(count);
+            result = enumerate(nullptr, &count, properties.data());
+            if (result == VK_SUCCESS) {
+                std::vector<std::string> extensions;
+                extensions.reserve(properties.size());
+                for (const auto& property : properties) {
+                    extensions.emplace_back(property.extensionName);
+                }
+                return EvaluateVulkanInstanceExtensions(extensions);
+            }
+        }
+        return {RhiBackend::Vulkan, RhiAvailability::RuntimeUnavailable,
+                "vkEnumerateInstanceExtensionProperties failed (" +
+                    std::to_string(static_cast<int>(result)) + ")"};
     } catch (const std::exception& error) {
         return {RhiBackend::Vulkan, RhiAvailability::RuntimeUnavailable,
                 error.what()};
