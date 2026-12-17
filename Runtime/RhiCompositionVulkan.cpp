@@ -105,7 +105,47 @@ RhiBackendAvailability ProbeVulkanRuntimeAvailability() {
                 for (const auto& property : properties) {
                     extensions.emplace_back(property.extensionName);
                 }
-                return EvaluateVulkanInstanceExtensions(extensions);
+                const auto evaluated =
+                    EvaluateVulkanInstanceExtensions(extensions);
+                if (evaluated.state ==
+                    RhiAvailability::ReadyForInitialization) {
+                    return evaluated;
+                }
+                // The extension gate would refuse. A present driver that
+                // statically lacks surface-maintenance1 is refused here,
+                // before any teardown (K-37). With no usable ICD at all the
+                // enumeration cannot tell that case apart, and the
+                // documented post-retirement recovery (M4.4 switch-recovery
+                // evidence) owns the no-driver attempt: keep the historical
+                // Ready so the real switch runs and fails into recovery.
+                const auto createInstance =
+                    reinterpret_cast<PFN_vkCreateInstance>(
+                        getInstanceProcAddr(nullptr, "vkCreateInstance"));
+                if (!createInstance) {
+                    return evaluated;
+                }
+                VkApplicationInfo applicationInfo{};
+                applicationInfo.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
+                applicationInfo.pApplicationName =
+                    "GEFS availability probe";
+                applicationInfo.apiVersion = VK_API_VERSION_1_0;
+                VkInstanceCreateInfo createInfo{};
+                createInfo.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
+                createInfo.pApplicationInfo = &applicationInfo;
+                VkInstance probeInstance = VK_NULL_HANDLE;
+                createInstance(&createInfo, nullptr, &probeInstance);
+                if (probeInstance == VK_NULL_HANDLE) {
+                    return {RhiBackend::Vulkan,
+                            RhiAvailability::ReadyForInitialization, {}};
+                }
+                const auto destroyInstance =
+                    reinterpret_cast<PFN_vkDestroyInstance>(
+                        getInstanceProcAddr(probeInstance,
+                                            "vkDestroyInstance"));
+                if (destroyInstance) {
+                    destroyInstance(probeInstance, nullptr);
+                }
+                return evaluated;
             }
         }
         return {RhiBackend::Vulkan, RhiAvailability::RuntimeUnavailable,
