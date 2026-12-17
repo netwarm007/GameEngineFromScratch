@@ -1,4 +1,5 @@
 #include "D3d12GraphicsManager.hpp"
+#include "SceneSkinning.hpp"
 
 #include <objbase.h>
 
@@ -476,6 +477,36 @@ void D3d12GraphicsManager::initializeGeometries(const Scene& scene) {
                 pMesh->GetVertexPropertiesCount();
 
             const auto propertyOffset = m_VertexBuffers.size();
+            std::shared_ptr<DynamicSkinBuffers> skinBuffers;
+            if (pMesh->GetSkin()) {
+                skinBuffers = std::make_shared<DynamicSkinBuffers>();
+                skinBuffers->buffers.resize(vertexPropertiesCount);
+                skinBuffers->sizes.resize(vertexPropertiesCount);
+                for (uint32_t i = 0; i < vertexPropertiesCount; ++i) {
+                    const auto& array = pMesh->GetVertexPropertyArray(i);
+                    const auto& name = array.GetAttributeName();
+                    if (name != "position" && name != "normal" && name != "tangent") continue;
+                    const auto size = array.GetDataSize();
+                    D3D12_HEAP_PROPERTIES heap{};
+                    heap.Type = D3D12_HEAP_TYPE_UPLOAD;
+                    heap.CreationNodeMask = heap.VisibleNodeMask = 1;
+                    D3D12_RESOURCE_DESC desc{};
+                    desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+                    desc.Width = size * GfxConfiguration::kMaxInFlightFrameCount;
+                    desc.Height = 1;
+                    desc.DepthOrArraySize = 1;
+                    desc.MipLevels = 1;
+                    desc.SampleDesc.Count = 1;
+                    desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+                    if (FAILED(m_rhi.GetDevice()->CreateCommittedResource(
+                            &heap, D3D12_HEAP_FLAG_NONE, &desc,
+                            D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
+                            IID_PPV_ARGS(skinBuffers->buffers[i].GetAddressOf())))) {
+                        throw std::runtime_error("D3D12 skin vertex buffer allocation failed");
+                    }
+                    skinBuffers->sizes[i] = size;
+                }
+            }
             for (uint32_t i = 0; i < vertexPropertiesCount; i++) {
                 const SceneObjectVertexArray& v_property_array =
                     pMesh->GetVertexPropertyArray(i);
@@ -484,6 +515,7 @@ void D3d12GraphicsManager::initializeGeometries(const Scene& scene) {
 
             for (size_t group = 0; group < pMesh->GetIndexGroupCount(); ++group) {
                 auto dbc = MakeEngineShared<D3dDrawBatchContext>();
+                dbc->skinBuffers = skinBuffers;
                 dbc->property_offset = propertyOffset;
                 const SceneObjectIndexArray& index_array = pMesh->GetIndexArray(group);
                 dbc->index_offset = CreateIndexBuffer(index_array);
@@ -616,6 +648,24 @@ void D3d12GraphicsManager::BeginFrame(Frame& frame) {
         m_pendingWidth = m_pendingHeight = 0;
     }
     rhi.BeginFrame();
+    for (const auto& context : frame.batchContexts) {
+        if (!context->skinnedVertices) continue;
+        const auto& batch = dynamic_cast<const D3dDrawBatchContext&>(*context);
+        const auto& attributes = context->skinnedVertices->attributes;
+        for (size_t i = 0; i < batch.skinBuffers->buffers.size(); ++i) {
+            auto* buffer = batch.skinBuffers->buffers[i].Get();
+            if (!buffer) continue;
+            void* mapped = nullptr;
+            const D3D12_RANGE readRange{0, 0};
+            if (FAILED(buffer->Map(0, &readRange, &mapped))) {
+                throw std::runtime_error("D3D12 skin vertex buffer map failed");
+            }
+            const auto size = batch.skinBuffers->sizes[i];
+            std::memcpy(static_cast<uint8_t*>(mapped) + size * rhi.GetCurrentFrameIndex(),
+                        attributes[i].data(), size);
+            buffer->Unmap(0, nullptr);
+        }
+    }
     m_nextDrawDescriptor = 0;
 
     my_assert(frame.frameIndex == m_nFrameIndex);
@@ -679,7 +729,12 @@ void D3d12GraphicsManager::DrawBatch(const Frame& frame) {
         views.clear();
         views.reserve(dbc.property_count);
         for (size_t i = 0; i < dbc.property_count; ++i) {
-            views.push_back(m_VertexBuffers[dbc.property_offset + i].descriptor);
+            auto view = m_VertexBuffers[dbc.property_offset + i].descriptor;
+            if (dbc.skinBuffers && dbc.skinBuffers->buffers[i]) {
+                view.BufferLocation = dbc.skinBuffers->buffers[i]->GetGPUVirtualAddress() +
+                                      dbc.skinBuffers->sizes[i] * m_rhi.GetCurrentFrameIndex();
+            }
+            views.push_back(view);
         }
         cmd->IASetVertexBuffers(0, static_cast<UINT>(views.size()), views.data());
         cmd->IASetIndexBuffer(&m_IndexBuffers[dbc.index_offset].descriptor);

@@ -7,6 +7,7 @@
 #include "ISceneManager.hpp"
 #include "SceneCamera.hpp"
 #include "SceneLighting.hpp"
+#include "SceneSkinning.hpp"
 
 #include "ForwardGeometryPass.hpp"
 #include "ShadowMapPass.hpp"
@@ -211,8 +212,27 @@ bool GraphicsManager::UpdateConstants() {
     // update scene object position
     auto& frame = m_Frames[m_nFrameIndex];
 
+    std::unordered_map<const SceneGeometryNode*, std::shared_ptr<SkinnedVertexStreams>>
+        skinnedNodes;
     for (auto& pDbc : frame.batchContexts) {
         pDbc->modelMatrix = pDbc->node->GetRenderTransform();
+        if (!frame.scene) continue;
+        const auto geometry = frame.scene->GetGeometry(pDbc->node->GetSceneObjectRef());
+        const auto mesh = geometry ? geometry->GetMesh().lock() : nullptr;
+        if (!mesh || !mesh->GetSkin()) continue;
+        if (!pDbc->node->HasSimulationTransform()) {
+            pDbc->modelMatrix = GetSceneNodeWorldTransform(*pDbc->node);
+        }
+        auto& streams = skinnedNodes[pDbc->node.get()];
+        if (!streams) {
+            streams = std::make_shared<SkinnedVertexStreams>();
+            std::string error;
+            if (!DeformSkin(*frame.scene, *pDbc->node, *mesh, *streams, error)) {
+                std::cerr << "[GraphicsManager] Skinning failed: " << error << '\n';
+                return false;
+            }
+        }
+        pDbc->skinnedVertices = streams;
     }
 
     // Generate the view matrix based on the camera's position.

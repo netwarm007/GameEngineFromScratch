@@ -2,6 +2,7 @@
 #include <DXGI1_4.h>
 #include <d3d12.h>
 #include <stdint.h>
+#include <wrl/client.h>
 
 #include <array>
 #include <functional>
@@ -142,12 +143,18 @@ class D3d12GraphicsManager : public GraphicsManager {
     uint32_t m_nextDrawDescriptor = 0;
     int32_t m_currentShadowLight = -1;
 
+    struct DynamicSkinBuffers {
+        std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>> buffers;
+        std::vector<size_t> sizes;
+    };
+
     struct D3dDrawBatchContext : public DrawBatchContext {
         uint32_t index_count{0};
         size_t index_offset{0};
         uint32_t property_count{0};
         size_t property_offset{0};
         size_t cbv_srv_uav_offset{0};
+        std::shared_ptr<DynamicSkinBuffers> skinBuffers;
     };
 
     D3dDrawBatchContext m_dbcSkyBox;

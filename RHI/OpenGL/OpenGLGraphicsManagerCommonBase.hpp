@@ -113,6 +113,7 @@ class OpenGLGraphicsManagerCommonBase : public GraphicsManager {
         uint32_t mode{0};
         uint32_t type{0};
         int32_t count{0};
+        std::vector<uint32_t> skinnedBuffers;
     };
 
     std::vector<uint32_t> m_Buffers;

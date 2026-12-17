@@ -17,6 +17,7 @@
 #include "ForwardGeometryPass.hpp"
 #include "ShadowMapPass.hpp"
 #include "SkyBoxSubPass.hpp"
+#include "SceneSkinning.hpp"
 
 namespace {
 using namespace My;
@@ -431,6 +432,45 @@ std::vector<uint8_t> CheckSceneDraws(VulkanRHI& rhi, AssetLoader& assets, uint32
             "Scene resize did not recreate compatible color/depth/resolve targets");
     graphics.Finalize();
     return pbrImage;
+}
+
+void CheckSkinVertexStreaming(VulkanRHI& rhi, AssetLoader& assets) {
+    TestApplication app;
+    app.width = app.height = 64;
+    TestScenes scenes;
+    VulkanPipelineStateManager pipelines(rhi, assets);
+    RegisterRendering(pipelines, 1);
+    TestGraphics graphics(rhi, scenes, pipelines);
+    graphics.SetAppPointer(&app);
+    Require(graphics.Initialize() == 0, "Skin stream renderer initialization failed");
+    Scene scene("Vulkan skin stream");
+    scene.SkyBox.reset();
+    AddMaterial(scene, "red", {1, 0.02f, 0.02f, 1});
+    AddQuads(scene, "skin",
+        {{-0.8f, -0.5f, 0.5f}, {-0.2f, -0.5f, 0.5f},
+         {-0.2f, 0.5f, 0.5f}, {-0.8f, 0.5f, 0.5f}}, {"red"});
+    auto mesh = scene.Geometries.at("skin")->GetMesh().lock();
+    Require(mesh != nullptr, "Skin fixture mesh is unavailable");
+    mesh->SetSkin(SceneObjectSkin{});
+    graphics.BeginScene(scene);
+    std::array<std::vector<uint8_t>, 2> images;
+    for (size_t pose = 0; pose < images.size(); ++pose) {
+        auto& frame = graphics.CurrentFrame();
+        auto streams = std::make_shared<SkinnedVertexStreams>();
+        streams->attributes.resize(2);
+        const auto* positions = static_cast<const float*>(mesh->GetVertexPropertyArray(0).GetData());
+        streams->attributes[0].assign(positions, positions + 12);
+        for (size_t i = 0; i < 12; i += 3) streams->attributes[0][i] += float(pose);
+        for (auto& batch : frame.batchContexts) batch->skinnedVertices = streams;
+        images[pose] = RenderScene(graphics, pipelines);
+    }
+    const auto left = (32 * 64 + 16) * 4;
+    const auto right = (32 * 64 + 48) * 4;
+    Require(images[0][left] > 80 && images[0][right] == 0 &&
+                images[1][left] == 0 && images[1][right] > 80,
+            "Vulkan did not render the per-frame deformed vertex stream");
+    graphics.EndScene();
+    graphics.Finalize();
 }
 
 void CheckPointShadows(VulkanRHI& rhi, AssetLoader& assets, bool singleFace) {
@@ -957,6 +997,7 @@ int main(int argc, char** argv) {
             CheckSceneInitialization(rhi, pipelines, app);
             const auto singleSampleScene = CheckSceneDraws(rhi, assets, 1);
             CheckSceneDraws(rhi, assets, 4, singleSampleScene);
+            CheckSkinVertexStreaming(rhi, assets);
             CheckPointShadows(rhi, assets, false);
             CheckPointShadows(rhi, assets, true);
             CheckEnvironment(rhi, assets);

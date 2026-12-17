@@ -203,6 +203,8 @@ class VulkanRHI {
     vk::Sampler createTextureSampler();
     void createVertexBuffer(const void* buffer, vk::DeviceSize bufferSize,
                             VulkanRHI::VertexBuffer& vertexBuffer);
+    void createDynamicVertexBuffer(vk::DeviceSize bufferSize,
+                                   VulkanRHI::VertexBuffer& vertexBuffer);
     void createIndexBuffer(const void* buffer, vk::DeviceSize bufferSize,
                            VulkanRHI::IndexBuffer& indexBuffer);
     void createUniformBuffers(

@@ -4,6 +4,7 @@ add_library(SceneGraph
         SceneObjectAnimation.cpp
         SceneObjectMesh.cpp
         SceneObjectTrack.cpp
+        SceneSkinning.cpp
 )
 
 target_link_libraries(SceneGraph ${XG_LIBRARY})

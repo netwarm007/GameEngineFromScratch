@@ -371,6 +371,76 @@ constexpr PrimitiveInfo kPrimitives[] = {
     {"triangle_strip", PrimitiveType::kPrimitiveTypeTriStrip, 1},
     {"quads", PrimitiveType::kPrimitiveTypeQuadList, 4}};
 
+bool ParseSkin(const OGEX::SkinStructure& source, size_t vertexCount,
+               SceneObjectSkin& skin) {
+    const auto* skeleton = Cast<OGEX::SkeletonStructure>(
+        source.GetFirstSubstructure(OGEX::kStructureSkeleton));
+    const auto* counts = Cast<OGEX::BoneCountArrayStructure>(
+        source.GetFirstSubstructure(OGEX::kStructureBoneCountArray));
+    const auto* indices = Cast<OGEX::BoneIndexArrayStructure>(
+        source.GetFirstSubstructure(OGEX::kStructureBoneIndexArray));
+    const auto* weights = Cast<OGEX::BoneWeightArrayStructure>(
+        source.GetFirstSubstructure(OGEX::kStructureBoneWeightArray));
+    if (!skeleton || !counts || !indices || !weights ||
+        counts->GetVertexCount() < 0 ||
+        static_cast<size_t>(counts->GetVertexCount()) != vertexCount ||
+        indices->GetBoneIndexCount() <= 0 ||
+        indices->GetBoneIndexCount() != weights->GetBoneWeightCount()) {
+        return false;
+    }
+
+    BuildIdentityMatrix(skin.meshBind);
+    if (const auto* transform = Cast<OGEX::TransformStructure>(
+            source.GetFirstSubstructure(OGEX::kStructureTransform))) {
+        if (transform->GetTransformCount() != 1 ||
+            !AllFinite(transform->GetTransform(), 16)) return false;
+        skin.meshBind = transform->GetTransform();
+    }
+    auto inverseMeshBind = skin.meshBind;
+    if (!InverseMatrix4X4f(inverseMeshBind)) return false;
+
+    const auto* refs = skeleton->GetBoneRefArrayStructure();
+    const auto* binds = skeleton->GetTransformStructure();
+    if (!refs || !binds || refs->GetBoneCount() <= 0 ||
+        refs->GetBoneCount() != binds->GetTransformCount()) return false;
+    for (int32_t i = 0; i < refs->GetBoneCount(); ++i) {
+        const auto* bone = refs->GetBoneNodeArray()[i];
+        const float* values = binds->GetTransform(i);
+        if (!bone || !values || !AllFinite(values, 16)) return false;
+        Matrix4X4f inverseBind;
+        inverseBind = values;
+        if (!InverseMatrix4X4f(inverseBind)) return false;
+        skin.boneNames.emplace_back(bone->GetStructureName());
+        skin.inverseBoneBinds.push_back(inverseBind);
+    }
+
+    const auto* sourceCounts = counts->GetBoneCountArray();
+    const auto* sourceIndices = indices->GetBoneIndexArray();
+    const auto* sourceWeights = weights->GetBoneWeightArray();
+    const size_t influenceCount = static_cast<size_t>(indices->GetBoneIndexCount());
+    if (!sourceCounts || !sourceIndices || !sourceWeights) return false;
+    skin.boneCounts.assign(sourceCounts, sourceCounts + vertexCount);
+    skin.boneIndices.assign(sourceIndices, sourceIndices + influenceCount);
+    skin.boneWeights.assign(sourceWeights, sourceWeights + influenceCount);
+    size_t offset = 0;
+    for (const auto count : skin.boneCounts) {
+        if (!count || count > influenceCount - offset) return false;
+        float total = 0.0f;
+        for (size_t i = offset; i < offset + count; ++i) {
+            if (skin.boneIndices[i] >= skin.boneNames.size() ||
+                !std::isfinite(skin.boneWeights[i]) || skin.boneWeights[i] < 0.0f)
+                return false;
+            total += skin.boneWeights[i];
+        }
+        if (!std::isfinite(total) || total <= 0.0f) return false;
+        for (size_t i = offset; i < offset + count; ++i) {
+            skin.boneWeights[i] /= total;
+        }
+        offset += count;
+    }
+    return offset == influenceCount;
+}
+
 // Returns false on invalid data. Meshes with an unsupported primitive type are
 // skipped (mesh left null) as before.
 bool ParseMesh(const OGEX::MeshStructure& meshStructure,
@@ -457,6 +527,11 @@ bool ParseMesh(const OGEX::MeshStructure& meshStructure,
         mesh->AddIndexArray(SceneObjectIndexArray(
             indexArray->GetMaterialIndex(), static_cast<size_t>(restart),
             source.type, buffer.release(), source.count));
+    }
+    if (const auto* source = meshStructure.GetSkinStructure()) {
+        SceneObjectSkin skin;
+        if (!hasVertexCount || !ParseSkin(*source, vertexCount, skin)) return false;
+        mesh->SetSkin(std::move(skin));
     }
     return true;
 }
@@ -614,6 +689,21 @@ std::unique_ptr<Scene> OgexParser::Parse(const std::string& buf) {
         if (m_bInvalid) return nullptr;
 
         structure = structure->Next();
+    }
+
+    for (const auto& [name, geometry] : pScene->Geometries) {
+        for (size_t lod = 0;; ++lod) {
+            const auto mesh = geometry->GetMeshLOD(lod).lock();
+            if (!mesh) break;
+            if (!mesh->GetSkin()) continue;
+            for (const auto& bone : mesh->GetSkin()->boneNames) {
+                const auto found = pScene->BoneNodes.find(bone);
+                if (found == pScene->BoneNodes.end() || found->second.expired()) {
+                    Fail("unresolved skin bone " + bone + " in geometry " + name);
+                    return nullptr;
+                }
+            }
+        }
     }
 
     return pScene;

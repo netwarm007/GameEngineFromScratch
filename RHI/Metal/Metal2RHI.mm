@@ -6,10 +6,13 @@
 
 #import "Metal2GraphicsManager.h"
 
+#include <array>
+#include <cstring>
 #include <stack>
 #include <stdexcept>
 #include "IApplication.hpp"
 #include "PointShadowMatrices.hpp"
+#include "SceneSkinning.hpp"
 
 #include "imgui_impl_metal.h"
 
@@ -141,6 +144,7 @@ static const NSUInteger GEFSMaxBuffersInFlight = GfxConfiguration::kMaxInFlightF
     ShadowMapConstants shadow_map_constants;
     NSUInteger _shadowInstanceCount;
     std::vector<id<MTLBuffer>> _vertexBuffers;
+    std::vector<std::array<id<MTLBuffer>, GEFSMaxBuffersInFlight>> _skinnedVertexBuffers;
     std::vector<id<MTLBuffer>> _indexBuffers;
     id<MTLSamplerState> _sampler0;
     id<MTLComputePipelineState> _materialTextureCopyPipeline;
@@ -300,6 +304,9 @@ static const NSUInteger GEFSMaxBuffersInFlight = GfxConfiguration::kMaxInFlightF
     [self waitForIdle];
     for (auto buffer : _vertexBuffers) [buffer release];
     _vertexBuffers.clear();
+    for (auto& buffers : _skinnedVertexBuffers)
+        for (auto buffer : buffers) [buffer release];
+    _skinnedVertexBuffers.clear();
     for (auto buffer : _indexBuffers) [buffer release];
     _indexBuffers.clear();
 }
@@ -336,6 +343,11 @@ static const NSUInteger GEFSMaxBuffersInFlight = GfxConfiguration::kMaxInFlightF
 }
 
 - (void)createVertexBuffer:(const SceneObjectVertexArray&)v_property_array {
+    [self createVertexBuffer:v_property_array skinned:NO];
+}
+
+- (void)createVertexBuffer:(const SceneObjectVertexArray&)v_property_array
+                  skinned:(BOOL)skinned {
     id<MTLBuffer> vertexBuffer;
     auto dataSize = v_property_array.GetDataSize();
     auto pData = v_property_array.GetData();
@@ -345,6 +357,17 @@ static const NSUInteger GEFSMaxBuffersInFlight = GfxConfiguration::kMaxInFlightF
     vertexBuffer.label = [NSString stringWithCString:v_property_array.GetAttributeName().c_str()
                                             encoding:[NSString defaultCStringEncoding]];
     _vertexBuffers.push_back(vertexBuffer);
+    std::array<id<MTLBuffer>, GEFSMaxBuffersInFlight> dynamicBuffers{};
+    if (skinned) {
+        for (auto& buffer : dynamicBuffers) {
+            buffer = [_device newBufferWithLength:dataSize options:MTLResourceStorageModeShared];
+            if (!buffer) {
+                for (auto allocated : dynamicBuffers) [allocated release];
+                throw std::runtime_error("Metal skin vertex buffer allocation failed");
+            }
+        }
+    }
+    _skinnedVertexBuffers.push_back(dynamicBuffers);
 }
 
 - (void)createIndexBuffer:(const SceneObjectIndexArray&)index_array {
@@ -630,6 +653,21 @@ static const NSUInteger GEFSMaxBuffersInFlight = GfxConfiguration::kMaxInFlightF
         // Wait to ensure only GEFSMaxBuffersInFlight are getting processed by any stage in the
         // Metal pipeline (App, Metal, Drivers, GPU, etc)
         dispatch_semaphore_wait(_inFlightSemaphores[frame.frameIndex], DISPATCH_TIME_FOREVER);
+
+        for (const auto& context : frame.batchContexts) {
+            if (!context->skinnedVertices) continue;
+            auto prior = _commandBuffers[frame.frameIndex];
+            if (prior.status == MTLCommandBufferStatusCommitted ||
+                prior.status == MTLCommandBufferStatusScheduled) [prior waitUntilCompleted];
+            const auto& batch = dynamic_cast<const MtlDrawBatchContext&>(*context);
+            const auto& attributes = context->skinnedVertices->attributes;
+            for (size_t i = 0; i < batch.property_count; ++i) {
+                auto buffer = _skinnedVertexBuffers[batch.property_offset + i][frame.frameIndex];
+                if (!buffer) continue;
+                std::memcpy(buffer.contents, attributes[i].data(),
+                            attributes[i].size() * sizeof(float));
+            }
+        }
 
         // now fill the per frame buffers
         [self setPerFrameConstants:frame.frameContext frameIndex:frame.frameIndex];
@@ -937,6 +975,10 @@ static const NSUInteger GEFSMaxBuffersInFlight = GfxConfiguration::kMaxInFlightF
         // Set mesh's vertex buffers
         for (uint32_t bufferIndex = 0; bufferIndex < dbc.property_count; bufferIndex++) {
             id<MTLBuffer> vertexBuffer = _vertexBuffers[dbc.property_offset + bufferIndex];
+            if (pDbc->skinnedVertices) {
+                auto dynamicBuffer = _skinnedVertexBuffers[dbc.property_offset + bufferIndex][frame.frameIndex];
+                if (dynamicBuffer) vertexBuffer = dynamicBuffer;
+            }
             [_renderEncoder setVertexBuffer:vertexBuffer offset:0 atIndex:bufferIndex];
         }
 
