@@ -476,6 +476,13 @@ Open limitations should be recorded in the owning roadmap's
 
 1. Should stable node IDs be parser-assigned or derived from
    node-name/parent-path?
+   **Resolved (K35.1, 2026-12-18):** derived from node-name plus
+   root-relative parent path, per the section 5.2 fallback — the parser
+   assigns no node IDs, and `LUT_Name_GeometryNode` already assumes one node
+   per name. `MakeSceneNodeKey` validates the derivation before a key is
+   accepted: unique sibling names, the name lookup resolving back to the
+   same node, and the built path re-resolving from the scene root. A
+   violation yields no key instead of an unresolvable one.
 2. Should CPU ray remain exact and block for the first release, or is a
    bounding-volume-only hit acceptable?
 3. Which object kinds are in scope: geometry only, or also lights/cameras/

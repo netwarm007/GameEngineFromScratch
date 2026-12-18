@@ -7,6 +7,7 @@ set(FRAMEWORK_TEST_CASES
     SceneGraphTest
     SceneLoadingTest 
     SceneObjectTest
+    SelectionServiceTest
 )
 
 foreach(TEST_CASE IN LISTS FRAMEWORK_TEST_CASES)
