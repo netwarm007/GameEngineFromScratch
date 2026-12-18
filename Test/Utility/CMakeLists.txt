@@ -1,0 +1,4 @@
+add_executable(CookManifestTest CookManifestTest.cpp)
+target_link_libraries(CookManifestTest PRIVATE CookManifest)
+add_test(NAME TEST_CookManifestTest COMMAND CookManifestTest)
+set_tests_properties(TEST_CookManifestTest PROPERTIES LABELS fast TIMEOUT 30)
