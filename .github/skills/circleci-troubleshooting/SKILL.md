@@ -100,10 +100,7 @@ description: Diagnose CircleCI pipelines and author revision-specific verificati
   single-config Ninja, pass `-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded`
   (yields `/Z7`) in the Debug configure; per-config values need generator
   expressions on the base variable, and CMP0141 must be NEW.
-- The engine's global MSVC `/MP` flag conflicts with Ninja: concurrent cl
-  invocations contend on the shared `/Fd` PDB (fatal C1041), and sccache cannot
-  cache `/MP` compilations. Keep `/MP` only when the generator matches
-  `Visual Studio`.
+- Keep `/MP` only when the generator matches `Visual Studio`.
 - After switching the engine to Ninja, run Windows ctest steps under vcvars64
   too: `TEST_DesktopApplications` configures its fixture with the engine's
   generator and compiler, and Ninja try-compile needs the MSVC environment
