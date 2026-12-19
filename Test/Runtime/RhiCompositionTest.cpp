@@ -282,12 +282,37 @@ void TestTitleLabels() {
 }
 }  // namespace
 
+void TestVulkanSurfaceMaintenanceGate() {
+    const auto ready = [](const RhiBackendAvailability& entry) {
+        return entry.backend == RhiBackend::Vulkan &&
+               entry.state == RhiAvailability::ReadyForInitialization &&
+               entry.reason.empty();
+    };
+    const auto unavailable = [](const RhiBackendAvailability& entry) {
+        return entry.backend == RhiBackend::Vulkan &&
+               entry.state == RhiAvailability::RuntimeUnavailable &&
+               !entry.reason.empty();
+    };
+    Expect(ready(EvaluateVulkanInstanceExtensions({"VK_KHR_surface_capabilities2",
+                                                   "VK_KHR_surface_maintenance1"})),
+           "KHR surface-maintenance1 keeps Vulkan ready");
+    Expect(ready(EvaluateVulkanInstanceExtensions(
+               {"VK_EXT_surface_maintenance1"})),
+           "EXT surface-maintenance1 keeps Vulkan ready");
+    Expect(unavailable(EvaluateVulkanInstanceExtensions(
+               {"VK_KHR_surface_capabilities2"})),
+           "missing surface-maintenance1 reports unavailable with a reason");
+    Expect(unavailable(EvaluateVulkanInstanceExtensions({})),
+           "an empty extension list reports unavailable with a reason");
+}
+
 int main() {
     TestCompiledCompositions();
     TestSessionModules();
     TestAbsentBackends();
     TestFailedConstructionCleanup();
     TestAvailability();
+    TestVulkanSurfaceMaintenanceGate();
     TestTitleLabels();
     if (failures) return 1;
     std::cout << "RHI composition tests passed without windows or GPU\n";

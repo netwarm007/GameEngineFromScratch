@@ -1,7 +1,11 @@
 #include "RhiComposition.hpp"
 
+#include <algorithm>
 #include <exception>
+#include <iterator>
+#include <string>
 #include <utility>
+#include <vector>
 
 #include "config.h"
 
@@ -75,8 +79,78 @@ std::unique_ptr<RhiStartupComposition> ComposeVulkanStartup(
 
 RhiBackendAvailability ProbeVulkanRuntimeAvailability() {
     try {
-        GetVulkanLoader();
-        return {RhiBackend::Vulkan, RhiAvailability::ReadyForInitialization, {}};
+        auto& loader = GetVulkanLoader();
+        const auto getInstanceProcAddr = loader.GetInstanceProcAddr();
+        if (!getInstanceProcAddr) {
+            return {RhiBackend::Vulkan, RhiAvailability::RuntimeUnavailable,
+                    "Vulkan loader does not expose vkGetInstanceProcAddr"};
+        }
+        const auto enumerate = reinterpret_cast<
+            PFN_vkEnumerateInstanceExtensionProperties>(
+            getInstanceProcAddr(
+                nullptr, "vkEnumerateInstanceExtensionProperties"));
+        if (!enumerate) {
+            return {RhiBackend::Vulkan, RhiAvailability::RuntimeUnavailable,
+                    "Vulkan loader does not export "
+                    "vkEnumerateInstanceExtensionProperties"};
+        }
+        uint32_t count = 0;
+        VkResult result = enumerate(nullptr, &count, nullptr);
+        if (result == VK_SUCCESS) {
+            std::vector<VkExtensionProperties> properties(count);
+            result = enumerate(nullptr, &count, properties.data());
+            if (result == VK_SUCCESS) {
+                std::vector<std::string> extensions;
+                extensions.reserve(properties.size());
+                for (const auto& property : properties) {
+                    extensions.emplace_back(property.extensionName);
+                }
+                const auto evaluated =
+                    EvaluateVulkanInstanceExtensions(extensions);
+                if (evaluated.state ==
+                    RhiAvailability::ReadyForInitialization) {
+                    return evaluated;
+                }
+                // The extension gate would refuse. A present driver that
+                // statically lacks surface-maintenance1 is refused here,
+                // before any teardown (K-37). With no usable ICD at all the
+                // enumeration cannot tell that case apart, and the
+                // documented post-retirement recovery (M4.4 switch-recovery
+                // evidence) owns the no-driver attempt: keep the historical
+                // Ready so the real switch runs and fails into recovery.
+                const auto createInstance =
+                    reinterpret_cast<PFN_vkCreateInstance>(
+                        getInstanceProcAddr(nullptr, "vkCreateInstance"));
+                if (!createInstance) {
+                    return evaluated;
+                }
+                VkApplicationInfo applicationInfo{};
+                applicationInfo.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
+                applicationInfo.pApplicationName =
+                    "GEFS availability probe";
+                applicationInfo.apiVersion = VK_API_VERSION_1_0;
+                VkInstanceCreateInfo createInfo{};
+                createInfo.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
+                createInfo.pApplicationInfo = &applicationInfo;
+                VkInstance probeInstance = VK_NULL_HANDLE;
+                createInstance(&createInfo, nullptr, &probeInstance);
+                if (probeInstance == VK_NULL_HANDLE) {
+                    return {RhiBackend::Vulkan,
+                            RhiAvailability::ReadyForInitialization, {}};
+                }
+                const auto destroyInstance =
+                    reinterpret_cast<PFN_vkDestroyInstance>(
+                        getInstanceProcAddr(probeInstance,
+                                            "vkDestroyInstance"));
+                if (destroyInstance) {
+                    destroyInstance(probeInstance, nullptr);
+                }
+                return evaluated;
+            }
+        }
+        return {RhiBackend::Vulkan, RhiAvailability::RuntimeUnavailable,
+                "vkEnumerateInstanceExtensionProperties failed (" +
+                    std::to_string(static_cast<int>(result)) + ")"};
     } catch (const std::exception& error) {
         return {RhiBackend::Vulkan, RhiAvailability::RuntimeUnavailable,
                 error.what()};

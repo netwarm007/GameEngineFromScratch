@@ -1,6 +1,8 @@
 #include "RhiComposition.hpp"
 
+#include <algorithm>
 #include <iostream>
+#include <iterator>
 #include <utility>
 
 #include "Framework/Manager/RuntimeRoot.hpp"
@@ -245,6 +247,40 @@ namespace My {
 
 bool RhiBackendRequiresWindowRecreation(RhiBackend backend) {
     return backend == RhiBackend::OpenGL;
+}
+
+}  // namespace My
+
+namespace My {
+namespace {
+
+constexpr const char* kRequiredSurfaceMaintenanceExtensions[] = {
+    "VK_KHR_surface_maintenance1", "VK_EXT_surface_maintenance1"};
+
+}  // namespace
+
+RhiBackendAvailability EvaluateVulkanInstanceExtensions(
+    const std::vector<std::string>& instanceExtensions) {
+    // Same gate as VulkanRHI::createInstance for a surface-ful instance: a
+    // driver exposing neither variant fails there with "Native Vulkan
+    // requires a supported surface-maintenance1 extension" — after the
+    // switch already retired the previous backend (K-37). The probe applies
+    // the decision before any teardown so Request() can refuse cleanly.
+    const bool supported = std::any_of(
+        std::begin(kRequiredSurfaceMaintenanceExtensions),
+        std::end(kRequiredSurfaceMaintenanceExtensions),
+        [&instanceExtensions](const char* extension) {
+            return std::find(instanceExtensions.begin(),
+                             instanceExtensions.end(),
+                             extension) != instanceExtensions.end();
+        });
+    if (supported) {
+        return {RhiBackend::Vulkan, RhiAvailability::ReadyForInitialization,
+                {}};
+    }
+    return {RhiBackend::Vulkan, RhiAvailability::RuntimeUnavailable,
+            "Native Vulkan requires VK_KHR_surface_maintenance1 or "
+            "VK_EXT_surface_maintenance1 instance extension"};
 }
 
 }  // namespace My

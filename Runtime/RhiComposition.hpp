@@ -107,6 +107,14 @@ RhiCompositionResult CreateRhiStartupComposition(
 // creating a device here.
 std::vector<RhiBackendAvailability> ProbeRhiStartupAvailability();
 
+// Pure availability gate shared by ProbeVulkanRuntimeAvailability and its
+// unit test: native (surface-ful) Vulkan instance creation requires at least
+// one of the surface-maintenance1 instance extensions, mirroring the
+// VulkanRHI instance-creation gate. Exposed so the decision is testable
+// without a Vulkan driver.
+RhiBackendAvailability EvaluateVulkanInstanceExtensions(
+    const std::vector<std::string>& instanceExtensions);
+
 // Platform and windowing host labels for the active composition, used by
 // applications to show the current platform/backend combination in the title.
 std::string_view RhiStartupPlatformName();
