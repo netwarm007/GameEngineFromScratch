@@ -247,8 +247,9 @@ int BilliardPhysicsRegression::OnFrame(AppFrameContext& context) {
             app.RequestQuit();
         }
 #endif
+    }
 #if defined(OS_WINDOWS)
-    } else if (context.activeBackend == RhiBackend::OpenGL) {
+    else if (context.activeBackend == RhiBackend::OpenGL) {
         app.RequestQuit();
     }
 #endif
