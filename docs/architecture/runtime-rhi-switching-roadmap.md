@@ -862,7 +862,7 @@ Start: `2026-12-18 09:00 +08:00`.
 | WSLg real-desktop forward runtime switch (OpenGL→Vulkan) hangs in the present/present-fence path after window rebuild (lavapipe maintenance1); headless Xvfb and reverse switch are green. WSLg XWayland WSI environment characteristic, not an engine defect; real-hardware verification pending. The recovery shadow-map crash once seen on WSLg was the shared no-current-GL-context engine bug (fixed by SDL frame-start context re-bind), not WSLg-specific. | Known limitation; WSLg WSI |
 | Android and WebAssembly are unmaintained (years), disabled, and not verified by CI. Their compile-time paths predate the runtime architecture; reviving them requires refactor/rewrite against the host/backend composition model, not re-enabling the old builds. | Known limitation; follow-on rewrite after M5 |
 | Other desktop targets, macOS OpenGL, plugins, seamless switching, and device-loss recovery are deferred, not supported by implication. | Follow-on scope after M5 |
-| Engine entry extraction is landed for the Viewer only; Billiard still carries its own copy of the orchestration until its `AppDescriptor` migration, and the runner is header-only (`Core/EngineMain.hpp`) until the compiled-Core/platform-host-seam and the `Runtime/` -> `Core/` move follow (step 1 of the engine-entry phasing). | K-26 R-6 step 1; steps 2+ |
+| Engine entry extraction is landed for both applications (`Core/EngineMain.hpp` + `AppDescriptor`), but the runner is header-only (`Core/EngineMain.hpp`) until the compiled-Core/platform-host-seam and the `Runtime/` -> `Core/` move follow (step 1 of the engine-entry phasing). | K-26 R-6 step 1; steps 2+ |
 | Legacy desktop application classes (host + `IRenderBackend` sibling inheritance) are retained through M4/M5 as the compile-time path and comparison baseline. Candidate post-acceptance simplification (maintainer decision recorded 2026-11-23): retire them once runtime switching is fully verified with no regression — trimmed builds are then served by the runtime factory with a reduced backend set, and validation-layer capture coverage migrates to runtime builds. This removes the sibling-override and delegation-recursion maintenance surface. Formal retirement is a roadmap amendment after acceptance, not part of M4/M5 scope. | Candidate after M5 acceptance |
 | K-32 Phase B (`gefscook` extraction, manifest and atomic writes) has a measured design-only feasibility conclusion but no source implementation authorization: the event gate is `k26:core-entry-landed` (`fc323dbb` first segment), with byte/manifest and atomic-crash tests required before any Viewer/runtime hookup. | K-32 Phase B; start only after the K-26 event gate and separate implementation authorization |
 | Deferred rendering is not implemented. The K-33 design card requires pass ownership, G-buffer formats, graphics-mode state, Viewer hot switching, fallback, and native acceptance to be resolved before source implementation. | K-33; deadline 2026-12-16 23:59 +08:00 |
@@ -945,13 +945,22 @@ Phased for stability (maintainer: 分步实现，稳妥为上):
    main forwarding to `EngineMain(argc, argv, descriptor)`. Executables and
    behavior unchanged; the existing matrices verify equivalence.
 
-   Status (K-26 R-6, step 1): landed for the Viewer. `Core/EngineMain.hpp`
+   Status (K-26 R-6, step 1): landed for both applications. `Core/EngineMain.hpp`
    owns the bootstrap, argument/backend selection, window title composition,
    platform host selection, module construction, registration, frame plan,
    main loop, self-capture contract and finalize order; `Core/AppDescriptor.hpp`
-   defines the descriptor and the `EngineServices` module-creation hook.
-   `Viewer/main.cpp` is an application description (app name, logic factory,
-   splash module anchored after the animation manager, backend menu enabled).
+   defines the descriptor, the `EngineServices` module-creation hook, the
+   optional `prepareCommandLine`/`onFrame` hooks and the optional
+   `defaultBackend` runtime default. `Viewer/main.cpp` is an application
+   description (app name, logic factory, splash module anchored after the
+   animation manager, backend menu enabled). `Game/Billiard/main.cpp` is an
+   application description as well (app name, logic factory, the default
+   backend, and the physics-regression driver described through the two
+   hooks in `Game/Billiard/BilliardPhysicsRegression.*`); its legacy Windows
+   OpenGL host is selected with the shared `MYGE_APP_WIN32_OPENGL_HOST`
+   define. Legacy local builds without the runtime-RHI composition gain the
+   same "(Win32/OpenGL)" title suffix the Viewer already carries; those
+   configurations are outside the CI matrices.
 
    Two deviations from the target shape are recorded deliberately:
 

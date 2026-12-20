@@ -15,7 +15,7 @@ int main(int argc, char** argv) {
     const AppDescriptor descriptor{
         .appName = "Viewer",
         .makeLogic =
-            [](ISceneManager& scenes) {
+            [](ISceneManager& scenes, IPhysicsManager&) {
                 return std::make_unique<ViewerLogic>(scenes);
             },
         .makeModules =

@@ -15,12 +15,12 @@ ELSEIF(APPLE)
         set(BILLIARD_SHADER_LIBRARY Main.metallib)
     endif()
     add_executable(BilliardGame MACOSX_BUNDLE
-        main.cpp BilliardGameLogic.cpp
+        main.cpp BilliardGameLogic.cpp BilliardPhysicsRegression.cpp
         ${BILLIARD_SHADER_LIBRARY}
         )
 ELSE()
     add_executable(BilliardGame
-        main.cpp BilliardGameLogic.cpp)
+        main.cpp BilliardGameLogic.cpp BilliardPhysicsRegression.cpp)
 ENDIF()
 
 if(VULKAN_APPLICATIONS AND BILLIARD_USE_D3D12)
@@ -34,6 +34,13 @@ endif()
 
 if(WIN32 AND BILLIARD_USE_D3D12 AND NOT BILLIARD_RUNTIME_RHI)
     target_compile_definitions(BilliardGame PRIVATE BILLIARD_USE_D3D12)
+endif()
+
+if(WIN32 AND NOT BILLIARD_RUNTIME_RHI AND NOT VULKAN_APPLICATIONS AND NOT BILLIARD_USE_D3D12)
+    # The engine runner selects the legacy Win32 OpenGL host by this define
+    # (the same host the Viewer uses). Billiard's historical Windows default
+    # is OpenGL unless built with BILLIARD_USE_D3D12.
+    target_compile_definitions(BilliardGame PRIVATE MYGE_APP_WIN32_OPENGL_HOST)
 endif()
 
 IF(VULKAN_APPLICATIONS)
@@ -134,6 +141,9 @@ if(BILLIARD_RUNTIME_RHI)
     target_compile_definitions(BilliardGame PRIVATE MYGE_RUNTIME_RHI)
     target_link_libraries(BilliardGame RuntimeComposition)
 endif()
+
+# The engine entry-point runner and its descriptor (Core/).
+target_link_libraries(BilliardGame EngineEntry)
 
 if(BUILD_ALL_DESKTOP_RHIS)
     myge_desktop_application(BilliardGame)
