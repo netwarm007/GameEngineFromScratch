@@ -2,13 +2,16 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 
 #include "IRuntimeModule.hpp"
+#include "RhiStartup.hpp"
 
 namespace My {
 
+class BaseApplication;
 class AnimationManager;
 class IGameLogic;
 class IPhysicsManager;
@@ -64,6 +67,24 @@ class EngineServices {
         m_Modules;
 };
 
+// Per-frame services handed to the application's optional frame hook. The
+// hook runs once before the first frame (frameIndex -1) and then once per
+// frame after the tick on desktop builds; WebAssembly keeps its tick-only
+// loop and only gets the pre-loop call.
+struct AppFrameContext {
+    BaseApplication& app;
+    ISceneManager& scenes;
+    // Active backend of the live composition on runtime-RHI builds; nullopt
+    // on legacy builds, where the backend is fixed at build time.
+    std::optional<RhiBackend> activeBackend;
+    // Session (runtime) or concrete (legacy) graphics manager, exposed for
+    // backend-specific screenshot state. Type-erased because the concrete
+    // type depends on the build; consumers static_cast under their own
+    // platform guards.
+    void* graphicsManager;
+    int frameIndex;
+};
+
 // Application description consumed by EngineMain. Everything else about the
 // application shell (window title composition, platform host selection,
 // bootstrap, main loop, runtime-RHI switching, self-capture, finalize order)
@@ -71,13 +92,30 @@ class EngineServices {
 struct AppDescriptor {
     // Window-title prefix and capture diagnostics ("Viewer", "Billiard").
     const char* appName = "";
-    // Builds the application's logic once the scene manager exists.
-    std::function<std::unique_ptr<IGameLogic>(ISceneManager&)> makeLogic;
+    // Builds the application's logic once the scene and physics managers
+    // exist (the physics manager precedes the logic, as the applications
+    // constructed them historically).
+    std::function<std::unique_ptr<IGameLogic>(ISceneManager&, IPhysicsManager&)>
+        makeLogic;
     // Optional: creates application-provided frame modules.
     std::function<void(EngineServices&)> makeModules;
     // Installs the runtime-RHI backend selection menu and switch-failure
     // dialog. Applications that keep ImGui hidden leave this off.
     bool rhiSelectionUi = false;
+    // Backend used when no --rhi argument selects one, on runtime-RHI
+    // builds. nullopt keeps the engine's platform default. Legacy builds
+    // stay define-driven and ignore this field.
+    std::optional<RhiBackend> defaultBackend = std::nullopt;
+    // Optional application-specific command-line preparation (for example
+    // regression output directories and their marker cleanup). Runs after
+    // startup-argument resolution on runtime builds and before the
+    // configuration on legacy builds; a nonzero result is the process exit
+    // code.
+    std::function<int(int, char**)> prepareCommandLine;
+    // Optional frame hook, invoked before the first frame (frameIndex -1)
+    // and then once per frame after the tick on desktop builds. A nonzero
+    // result is the process exit code and quits the application.
+    std::function<int(AppFrameContext&)> onFrame;
 };
 
 }  // namespace My

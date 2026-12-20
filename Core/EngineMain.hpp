@@ -231,12 +231,14 @@ inline int EngineMain(int argc, char** argv, const AppDescriptor& descriptor) {
         return 0;
     }
 #if defined(OS_WINDOWS)
-    constexpr RhiBackend defaultBackend = RhiBackend::D3d12;
+    constexpr RhiBackend platformDefaultBackend = RhiBackend::D3d12;
 #elif defined(OS_MACOS)
-    constexpr RhiBackend defaultBackend = RhiBackend::Metal;
+    constexpr RhiBackend platformDefaultBackend = RhiBackend::Metal;
 #else
-    constexpr RhiBackend defaultBackend = RhiBackend::OpenGL;
+    constexpr RhiBackend platformDefaultBackend = RhiBackend::OpenGL;
 #endif
+    const RhiBackend defaultBackend =
+        descriptor.defaultBackend.value_or(platformDefaultBackend);
     const auto selection = ResolveRhiStartupBackend(
         rhiOptions.requestedBackend, defaultBackend, availability);
     if (!selection.backend) {
@@ -267,12 +269,20 @@ inline int EngineMain(int argc, char** argv, const AppDescriptor& descriptor) {
         if (parsed > 0 && parsed <= 600) openglGateSeconds = parsed;
     }
 #endif
+    if (descriptor.prepareCommandLine) {
+        const int prepared = descriptor.prepareCommandLine(argc, argv);
+        if (prepared != 0) return prepared;
+    }
     const std::string windowTitle = std::string(descriptor.appName) +
         std::string(" - ") + std::string(RhiStartupPlatformName()) + "/" +
         std::string(RhiBackendName(*selection.backend)) + " (" +
         std::string(RhiStartupHostName(*selection.backend)) + ")";
     GfxConfiguration config(8, 8, 8, 8, 24, 8, 4, 1024, 768, windowTitle.c_str());
 #else
+    if (descriptor.prepareCommandLine) {
+        const int prepared = descriptor.prepareCommandLine(argc, argv);
+        if (prepared != 0) return prepared;
+    }
 #if defined(MYGE_APP_WIN32_OPENGL_HOST)
     const std::string windowTitle =
         std::string(descriptor.appName) + " (Win32/OpenGL)";
@@ -302,14 +312,16 @@ inline int EngineMain(int argc, char** argv, const AppDescriptor& descriptor) {
     OgexParser sceneParser;
     SceneResourceLoader sceneResources(assetLoader);
     SceneManager sceneManager(assetLoader, sceneParser, sceneResources);
+    BulletPhysicsManager physicsManager(sceneManager);
     std::unique_ptr<IGameLogic> gameLogic =
-        descriptor.makeLogic ? descriptor.makeLogic(sceneManager) : nullptr;
+        descriptor.makeLogic
+            ? descriptor.makeLogic(sceneManager, physicsManager)
+            : nullptr;
     if (!gameLogic) {
         std::cerr << descriptor.appName
                   << ": the app descriptor provided no game logic\n";
         return 1;
     }
-    BulletPhysicsManager physicsManager(sceneManager);
     InputManager inputManager(*gameLogic);
     AnimationManager animationManager(sceneManager);
     // Application-provided modules are created here: after every engine module
@@ -677,12 +689,42 @@ inline int EngineMain(int argc, char** argv, const AppDescriptor& descriptor) {
     }
 #endif
 
+    // Application frame hook: frameIndex -1 before the first frame, then the
+    // tick number after each tick. The runtime path reports the live
+    // composition backend; legacy builds have no runtime backend.
+    auto invokeFrameHook = [&](int frameIndex) -> int {
+        if (!descriptor.onFrame) return 0;
+        AppFrameContext context{
+            app,
+            sceneManager,
+#if defined(MYGE_RUNTIME_RHI)
+            std::optional<RhiBackend>(composed.composition->backend),
+            static_cast<void*>(graphicsManager),
+#else
+            std::optional<RhiBackend>(),
+            static_cast<void*>(&graphicsManager),
+#endif
+            frameIndex};
+        return descriptor.onFrame(context);
+    };
+    const int preFrameHook = invokeFrameHook(-1);
+    if (preFrameHook != 0) {
+#if defined(MYGE_RUNTIME_RHI)
+        root.Finalize();
+#else
+        app.Finalize();
+#endif
+        ImGui::DestroyContext();
+        return preFrameHook;
+    }
+
     // Drive the modules ahead
 #if defined(OS_WEBASSEMBLY)
     auto main_loop = [] { app.Tick(); };
 
     emscripten_set_main_loop(main_loop, 0, true);
 #else
+    int frameIndex = 0;
     while (!app.IsQuit()) {
 #if defined(MYGE_RUNTIME_RHI)
         if (frameDriver.Tick() != 0) ret = 1;
@@ -710,6 +752,12 @@ inline int EngineMain(int argc, char** argv, const AppDescriptor& descriptor) {
             }
         }
 #endif
+        ++frameIndex;
+        const int frameHook = invokeFrameHook(frameIndex);
+        if (frameHook != 0) {
+            ret = frameHook;
+            app.RequestQuit();
+        }
     }
 #endif
 
