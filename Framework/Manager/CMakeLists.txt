@@ -6,7 +6,8 @@ endif()
 add_library(SceneResources SceneResourceLoader.cpp)
 target_link_libraries(SceneResources PUBLIC SceneGraph PRIVATE ImageDecoders)
 
-add_library(SceneServices AnimationManager.cpp SceneManager.cpp)
+add_library(SceneServices AnimationManager.cpp SceneManager.cpp
+        SelectionService.cpp)
 target_link_libraries(SceneServices PUBLIC SceneGraph)
 
 add_library(SceneCamera SceneCamera.cpp)
