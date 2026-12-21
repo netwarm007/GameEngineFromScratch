@@ -9,3 +9,8 @@
 add_library(EngineEntry INTERFACE)
 target_include_directories(EngineEntry INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(EngineEntry INTERFACE Framework)
+# The engine owns main() itself (phase 2 of the engine-entry phasing); each
+# application compiles the entry with its own platform defines and exports
+# My::GetAppDescriptor().
+target_sources(EngineEntry INTERFACE
+    "${CMAKE_CURRENT_SOURCE_DIR}/EngineMainEntry.cpp")

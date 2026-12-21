@@ -15,12 +15,12 @@ ELSEIF(APPLE)
         set(BILLIARD_SHADER_LIBRARY Main.metallib)
     endif()
     add_executable(BilliardGame MACOSX_BUNDLE
-        main.cpp BilliardGameLogic.cpp BilliardPhysicsRegression.cpp
+        BilliardApp.cpp BilliardGameLogic.cpp BilliardPhysicsRegression.cpp
         ${BILLIARD_SHADER_LIBRARY}
         )
 ELSE()
     add_executable(BilliardGame
-        main.cpp BilliardGameLogic.cpp BilliardPhysicsRegression.cpp)
+        BilliardApp.cpp BilliardGameLogic.cpp BilliardPhysicsRegression.cpp)
 ENDIF()
 
 if(VULKAN_APPLICATIONS AND BILLIARD_USE_D3D12)

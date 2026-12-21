@@ -1,7 +1,9 @@
 // The Billiard is an application description only. The engine owns the
 // entry point, bootstrap, main loop, platform host selection and the
-// runtime-RHI switch orchestration (Core/EngineMain.hpp); the physics
-// regression driver runs through the descriptor hooks.
+// runtime-RHI switch orchestration (Core/EngineMain.hpp +
+// Core/EngineMainEntry.cpp); the physics regression driver runs through the
+// descriptor hooks. The application exports its descriptor through
+// GetAppDescriptor().
 
 #include "BilliardGameLogic.hpp"
 #include "BilliardPhysicsRegression.hpp"
@@ -10,9 +12,11 @@
 
 using namespace My;
 
-int main(int argc, char** argv) {
-    BilliardPhysicsRegression regression;
-    const AppDescriptor descriptor{
+namespace My {
+
+const AppDescriptor& GetAppDescriptor() {
+    static BilliardPhysicsRegression regression;
+    static const AppDescriptor descriptor{
         .appName = "Billiard",
         .makeLogic =
             [](ISceneManager& scenes, IPhysicsManager& physics) {
@@ -27,13 +31,15 @@ int main(int argc, char** argv) {
             RhiBackend::OpenGL,
 #endif
         .prepareCommandLine =
-            [&](int argCount, char** argValues) {
+            [](int argCount, char** argValues) {
                 return regression.PrepareCommandLine(argCount, argValues);
             },
         .onFrame =
-            [&](AppFrameContext& context) {
+            [](AppFrameContext& context) {
                 return regression.OnFrame(context);
             },
     };
-    return EngineMain(argc, argv, descriptor);
+    return descriptor;
 }
+
+}  // namespace My

@@ -984,6 +984,19 @@ Phased for stability (maintainer: 分步实现，稳妥为上):
    (app exports a logic factory symbol); Core absorbs platform entry quirks
    (WinMain/SDL_main/emscripten).
 
+   Status (K-26 R-6, phase 2): landed. `Core/EngineMainEntry.cpp` owns
+   `main()` and is attached to the `EngineEntry` interface, so each
+   application compiles the entry with its own platform defines while only
+   exporting `My::GetAppDescriptor()`; `Viewer/ViewerApp.cpp` and
+   `Game/Billiard/BilliardApp.cpp` are the two descriptions (no `main`
+   remains in the applications). SDL_main is neutralized in the entry file
+   (`SDL_MAIN_HANDLED` before the runner includes the legacy SDL host
+   headers); no WinMain/wmain or emscripten entry is needed by the current
+   console-subsystem applications and is claimed by this file should they
+   arrive. The entry source still compiles per application, so the
+   header-only runner deviation above remains — the compiled-Core split
+   with the platform-host seam is unchanged as the next follow-up.
+
 The frame-plan ownership question dissolves under the two-tier contract: Core
 assembles the canonical plan from the frame modules the app provides; the app
 does not specify the plan. Implementation must verify that the Viewer and

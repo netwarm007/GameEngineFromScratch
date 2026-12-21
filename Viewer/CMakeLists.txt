@@ -83,12 +83,12 @@ ELSEIF(APPLE)
         set(VIEWER_SHADER_LIBRARY Main.metallib)
     endif()
     add_executable(Viewer MACOSX_BUNDLE
-        main.cpp ViewerLogic.cpp
+        ViewerApp.cpp ViewerLogic.cpp
         ${VIEWER_SHADER_LIBRARY} ${SCENE_FILES} ${FONT_FILES} ${SDR_TEXTURES} ${ICON_TEXTURES} ${HDR_TEXTURES}
         )
 ELSE()
     add_executable(Viewer 
-        main.cpp ViewerLogic.cpp ${SCENE_FILES} ${SDR_TEXTURES} ${ICON_TEXTURES} ${HDR_TEXTURES}
+        ViewerApp.cpp ViewerLogic.cpp ${SCENE_FILES} ${SDR_TEXTURES} ${ICON_TEXTURES} ${HDR_TEXTURES}
         )
 ENDIF()
 
