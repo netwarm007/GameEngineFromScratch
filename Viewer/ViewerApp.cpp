@@ -1,9 +1,8 @@
 // The Viewer is an application description only. The engine owns the entry
 // point, bootstrap, main loop, platform host selection and the runtime-RHI
-// switch orchestration (Core/EngineMain.hpp).
+// switch orchestration (Core/EngineMain.hpp + Core/EngineMainEntry.cpp);
+// the application exports its descriptor through GetAppDescriptor().
 
-// Application headers first, then the engine runner: the runner pulls in the
-// platform/RHI configuration aliases, matching the original include order.
 #include "ViewerLogic.hpp"
 #include "SplashSequence.hpp"
 
@@ -11,8 +10,10 @@
 
 using namespace My;
 
-int main(int argc, char** argv) {
-    const AppDescriptor descriptor{
+namespace My {
+
+const AppDescriptor& GetAppDescriptor() {
+    static const AppDescriptor descriptor{
         .appName = "Viewer",
         .makeLogic =
             [](ISceneManager& scenes, IPhysicsManager&) {
@@ -29,5 +30,7 @@ int main(int argc, char** argv) {
             },
         .rhiSelectionUi = true,
     };
-    return EngineMain(argc, argv, descriptor);
+    return descriptor;
 }
+
+}  // namespace My
