@@ -265,110 +265,113 @@ void VulkanGraphicsManager::initializeGeometries(const Scene& scene) {
         if (!node) continue;
         const auto geometry = scene.GetGeometry(node->GetSceneObjectRef());
         if (!geometry) throw std::runtime_error("Vulkan geometry reference is unresolved: " + name);
-        const auto mesh = geometry->GetMesh().lock();
-        if (!mesh) continue;
-        if (mesh->GetPrimitiveType() != PrimitiveType::kPrimitiveTypeTriList ||
-            mesh->GetVertexCount() == 0) {
-            throw std::invalid_argument("Vulkan scene meshes require nonempty triangle lists");
-        }
-        std::array<vk::Buffer, 4> vertices{};
-        std::shared_ptr<DynamicSkinBuffers> skinBuffers;
-        if (mesh->GetSkin()) {
-            skinBuffers = std::make_shared<DynamicSkinBuffers>();
-            skinBuffers->propertySlots.resize(mesh->GetVertexPropertiesCount(), -1);
-        }
-        const std::array names{"position", "normal", "texcoord", "tangent"};
-        const std::array types{VertexDataType::kVertexDataTypeFloat3, VertexDataType::kVertexDataTypeFloat3,
-                              VertexDataType::kVertexDataTypeFloat2, VertexDataType::kVertexDataTypeFloat3};
-        for (uint32_t index = 0; index < mesh->GetVertexPropertiesCount(); ++index) {
-            const auto& array = mesh->GetVertexPropertyArray(index);
-            const auto found = std::find(names.begin(), names.end(), array.GetAttributeName());
-            if (found == names.end()) throw std::invalid_argument("Unsupported Vulkan scene vertex attribute");
-            const auto slot = static_cast<size_t>(found - names.begin());
-            if (vertices[slot] || array.GetDataType() != types[slot] ||
-                array.GetVertexCount() != mesh->GetVertexCount()) {
-                throw std::invalid_argument("Invalid Vulkan shared vertex stream layout");
+        for (size_t meshLod = 0;; ++meshLod) {
+            const auto mesh = geometry->GetMeshLOD(meshLod).lock();
+            if (!mesh) break;
+            if (mesh->GetPrimitiveType() != PrimitiveType::kPrimitiveTypeTriList ||
+                mesh->GetVertexCount() == 0) {
+                throw std::invalid_argument("Vulkan scene meshes require nonempty triangle lists");
             }
-            const bool dynamic = skinBuffers && (slot == 0 || slot == 1 || slot == 3);
-            if (dynamic) {
-                VulkanRHI::VertexBuffer buffer;
-                const auto size = array.GetDataSize();
-                m_rhi.createDynamicVertexBuffer(
-                    size * GfxConfiguration::kMaxInFlightFrameCount, buffer);
-                BufferResource owned{vk::UniqueDeviceMemory(buffer.heap, m_rhi.GetDevice()),
-                                     vk::UniqueBuffer(buffer.buffer, m_rhi.GetDevice())};
-                m_buffers.push_back(std::move(owned));
-                vertices[slot] = buffer.buffer;
-                skinBuffers->memories[slot] = buffer.heap;
-                skinBuffers->sizes[slot] = size;
-                skinBuffers->propertySlots[index] = static_cast<int>(slot);
-            } else {
-                vertices[slot] = UploadVertex(array.GetData(), array.GetDataSize());
+            std::array<vk::Buffer, 4> vertices{};
+            std::shared_ptr<DynamicSkinBuffers> skinBuffers;
+            if (mesh->GetSkin()) {
+                skinBuffers = std::make_shared<DynamicSkinBuffers>();
+                skinBuffers->propertySlots.resize(mesh->GetVertexPropertiesCount(), -1);
             }
-        }
-        if (!vertices[0]) throw std::invalid_argument("Vulkan mesh has no position stream");
-        for (size_t slot = 1; slot < vertices.size(); ++slot) {
-            if (!vertices[slot]) {
-                const auto components = slot == 2 ? 2u : 3u;
-                std::vector<float> values(mesh->GetVertexCount() * components, 0.0f);
-                for (size_t vertex = 0; vertex < mesh->GetVertexCount(); ++vertex) {
-                    if (slot == 1) values[vertex * components + 2] = 1.0f;
-                    if (slot == 3) values[vertex * components] = 1.0f;
+            const std::array names{"position", "normal", "texcoord", "tangent"};
+            const std::array types{VertexDataType::kVertexDataTypeFloat3, VertexDataType::kVertexDataTypeFloat3,
+                                  VertexDataType::kVertexDataTypeFloat2, VertexDataType::kVertexDataTypeFloat3};
+            for (uint32_t index = 0; index < mesh->GetVertexPropertiesCount(); ++index) {
+                const auto& array = mesh->GetVertexPropertyArray(index);
+                const auto found = std::find(names.begin(), names.end(), array.GetAttributeName());
+                if (found == names.end()) throw std::invalid_argument("Unsupported Vulkan scene vertex attribute");
+                const auto slot = static_cast<size_t>(found - names.begin());
+                if (vertices[slot] || array.GetDataType() != types[slot] ||
+                    array.GetVertexCount() != mesh->GetVertexCount()) {
+                    throw std::invalid_argument("Invalid Vulkan shared vertex stream layout");
                 }
-                vertices[slot] = UploadVertex(values.data(), values.size() * sizeof(float));
-            }
-        }
-        for (size_t group = 0; group < mesh->GetIndexGroupCount(); ++group) {
-            const auto& array = mesh->GetIndexArray(group);
-            if (!array.GetData() || !array.GetIndexCount() || array.GetIndexCount() % 3 ||
-                array.GetIndexCount() > (std::numeric_limits<uint32_t>::max)() ||
-                batchIndex >= GfxConfiguration::kMaxSceneObjectCount) {
-                throw std::invalid_argument("Invalid Vulkan triangle index group or batch capacity");
-            }
-            std::vector<uint32_t> indices(array.GetIndexCount());
-            for (size_t index = 0; index < indices.size(); ++index) {
-                uint64_t value = 0;
-                switch (array.GetIndexType()) {
-                    case IndexDataType::kIndexDataTypeInt8: value = static_cast<const uint8_t*>(array.GetData())[index]; break;
-                    case IndexDataType::kIndexDataTypeInt16: value = static_cast<const uint16_t*>(array.GetData())[index]; break;
-                    case IndexDataType::kIndexDataTypeInt32: value = static_cast<const uint32_t*>(array.GetData())[index]; break;
-                    case IndexDataType::kIndexDataTypeInt64: value = static_cast<const uint64_t*>(array.GetData())[index]; break;
-                    default: throw std::invalid_argument("Unsupported Vulkan index type");
+                const bool dynamic = skinBuffers && (slot == 0 || slot == 1 || slot == 3);
+                if (dynamic) {
+                    VulkanRHI::VertexBuffer buffer;
+                    const auto size = array.GetDataSize();
+                    m_rhi.createDynamicVertexBuffer(
+                        size * GfxConfiguration::kMaxInFlightFrameCount, buffer);
+                    BufferResource owned{vk::UniqueDeviceMemory(buffer.heap, m_rhi.GetDevice()),
+                                         vk::UniqueBuffer(buffer.buffer, m_rhi.GetDevice())};
+                    m_buffers.push_back(std::move(owned));
+                    vertices[slot] = buffer.buffer;
+                    skinBuffers->memories[slot] = buffer.heap;
+                    skinBuffers->sizes[slot] = size;
+                    skinBuffers->propertySlots[index] = static_cast<int>(slot);
+                } else {
+                    vertices[slot] = UploadVertex(array.GetData(), array.GetDataSize());
                 }
-                if (value >= mesh->GetVertexCount()) throw std::invalid_argument("Vulkan index exceeds vertex count");
-                indices[index] = static_cast<uint32_t>(value);
             }
-            auto batch = std::make_shared<VulkanDrawBatchContext>();
-            batch->vertices = vertices;
-            batch->skinBuffers = skinBuffers;
-            batch->indices = UploadIndex(indices.data(), indices.size() * sizeof(uint32_t));
-            batch->indexCount = static_cast<uint32_t>(indices.size());
-            batch->batchIndex = batchIndex++;
-            batch->node = node;
-            batch->modelMatrix = node->GetRenderTransform();
-            const auto materialKey = node->GetMaterialRef(array.GetMaterialIndex());
-            if (const auto cached = material_map.find(materialKey); cached != material_map.end()) {
-                batch->material = cached->second;
+            if (!vertices[0]) throw std::invalid_argument("Vulkan mesh has no position stream");
+            for (size_t slot = 1; slot < vertices.size(); ++slot) {
+                if (!vertices[slot]) {
+                    const auto components = slot == 2 ? 2u : 3u;
+                    std::vector<float> values(mesh->GetVertexCount() * components, 0.0f);
+                    for (size_t vertex = 0; vertex < mesh->GetVertexCount(); ++vertex) {
+                        if (slot == 1) values[vertex * components + 2] = 1.0f;
+                        if (slot == 3) values[vertex * components] = 1.0f;
+                    }
+                    vertices[slot] = UploadVertex(values.data(), values.size() * sizeof(float));
+                }
+            }
+            for (size_t group = 0; group < mesh->GetIndexGroupCount(); ++group) {
+                const auto& array = mesh->GetIndexArray(group);
+                if (!array.GetData() || !array.GetIndexCount() || array.GetIndexCount() % 3 ||
+                    array.GetIndexCount() > (std::numeric_limits<uint32_t>::max)() ||
+                    batchIndex >= GfxConfiguration::kMaxDrawBatchCount) {
+                    throw std::invalid_argument("Invalid Vulkan triangle index group or batch capacity");
+                }
+                std::vector<uint32_t> indices(array.GetIndexCount());
+                for (size_t index = 0; index < indices.size(); ++index) {
+                    uint64_t value = 0;
+                    switch (array.GetIndexType()) {
+                        case IndexDataType::kIndexDataTypeInt8: value = static_cast<const uint8_t*>(array.GetData())[index]; break;
+                        case IndexDataType::kIndexDataTypeInt16: value = static_cast<const uint16_t*>(array.GetData())[index]; break;
+                        case IndexDataType::kIndexDataTypeInt32: value = static_cast<const uint32_t*>(array.GetData())[index]; break;
+                        case IndexDataType::kIndexDataTypeInt64: value = static_cast<const uint64_t*>(array.GetData())[index]; break;
+                        default: throw std::invalid_argument("Unsupported Vulkan index type");
+                    }
+                    if (value >= mesh->GetVertexCount()) throw std::invalid_argument("Vulkan index exceeds vertex count");
+                    indices[index] = static_cast<uint32_t>(value);
+                }
+                auto batch = std::make_shared<VulkanDrawBatchContext>();
+                batch->vertices = vertices;
+                batch->skinBuffers = skinBuffers;
+                batch->indices = UploadIndex(indices.data(), indices.size() * sizeof(uint32_t));
+                batch->indexCount = static_cast<uint32_t>(indices.size());
+                batch->batchIndex = batchIndex++;
+                batch->meshLOD = static_cast<uint32_t>(meshLod);
+                batch->node = node;
+                batch->modelMatrix = node->GetRenderTransform();
+                const auto materialKey = node->GetMaterialRef(array.GetMaterialIndex());
+                if (const auto cached = material_map.find(materialKey); cached != material_map.end()) {
+                    batch->material = cached->second;
+                    m_Frames.front().batchContexts.push_back(std::move(batch));
+                    continue;
+                }
+                const auto material = scene.GetMaterial(materialKey);
+                if (!material) throw std::runtime_error("Vulkan material reference is unresolved");
+                const auto& color = material->GetBaseColor();
+                batch->material.diffuseMap = MaterialTexture(color.ValueMap,
+                    {Channel(color.Value[0]), Channel(color.Value[1]), Channel(color.Value[2]), Channel(color.Value[3])});
+                batch->material.normalMap = MaterialTexture(material->GetNormal().ValueMap, {128, 128, 255, 255});
+                batch->material.metallicMap = MaterialTexture(material->GetMetallic().ValueMap,
+                    {Channel(material->GetMetallic().Value), Channel(material->GetRoughness().Value),
+                     Channel(material->GetAO().Value), 255});
+                batch->material.roughnessMap = MaterialTexture(material->GetRoughness().ValueMap,
+                    {Channel(material->GetRoughness().Value), 0, 0, 255});
+                batch->material.aoMap = MaterialTexture(material->GetAO().ValueMap,
+                    {Channel(material->GetAO().Value), 0, 0, 255});
+                batch->material.heightMap = MaterialTexture(material->GetHeight().ValueMap,
+                    {Channel(material->GetHeight().Value), 0, 0, 255});
+                material_map.emplace(materialKey, batch->material);
                 m_Frames.front().batchContexts.push_back(std::move(batch));
-                continue;
             }
-            const auto material = scene.GetMaterial(materialKey);
-            if (!material) throw std::runtime_error("Vulkan material reference is unresolved");
-            const auto& color = material->GetBaseColor();
-            batch->material.diffuseMap = MaterialTexture(color.ValueMap,
-                {Channel(color.Value[0]), Channel(color.Value[1]), Channel(color.Value[2]), Channel(color.Value[3])});
-            batch->material.normalMap = MaterialTexture(material->GetNormal().ValueMap, {128, 128, 255, 255});
-            batch->material.metallicMap = MaterialTexture(material->GetMetallic().ValueMap,
-                {Channel(material->GetMetallic().Value), Channel(material->GetRoughness().Value),
-                 Channel(material->GetAO().Value), 255});
-            batch->material.roughnessMap = MaterialTexture(material->GetRoughness().ValueMap,
-                {Channel(material->GetRoughness().Value), 0, 0, 255});
-            batch->material.aoMap = MaterialTexture(material->GetAO().ValueMap,
-                {Channel(material->GetAO().Value), 0, 0, 255});
-            batch->material.heightMap = MaterialTexture(material->GetHeight().ValueMap,
-                {Channel(material->GetHeight().Value), 0, 0, 255});
-            material_map.emplace(materialKey, batch->material);
-            m_Frames.front().batchContexts.push_back(std::move(batch));
         }
     }
 }
@@ -392,7 +395,8 @@ uint32_t VulkanGraphicsManager::UploadConstants(const void* data, size_t size) {
 
 void VulkanGraphicsManager::BeginFrame(Frame& frame) {
     if (!IsInitialized() || m_frameRecording || m_computeActive ||
-        frame.frameIndex != m_nFrameIndex || frame.batchContexts.size() > GfxConfiguration::kMaxSceneObjectCount ||
+        frame.frameIndex != m_nFrameIndex ||
+        frame.batchContexts.size() > GfxConfiguration::kMaxDrawBatchCount ||
         frame.frameContext.numLights < 0 || frame.frameContext.numLights > MAX_LIGHTS) {
         throw std::logic_error("Invalid Vulkan graphics frame state");
     }
@@ -406,6 +410,42 @@ void VulkanGraphicsManager::BeginFrame(Frame& frame) {
     } else {
         m_commands = m_rhi.BeginCommands();
     }
+    if (frame.instanceTransformData.empty() ||
+        frame.instanceTransformRanges.size() != frame.batchContexts.size() ||
+        frame.instanceTransformData.size() >
+            (std::numeric_limits<vk::DeviceSize>::max)() /
+                sizeof(frame.instanceTransformData.front())) {
+        throw std::logic_error("Invalid Vulkan instance transform frame data");
+    }
+    const auto instanceBufferIndex =
+        m_rhi.HasSurface() ? m_rhi.GetCurrentFrameIndex()
+                           : static_cast<uint32_t>(frame.frameIndex);
+    if (instanceBufferIndex >= m_instanceTransformBuffers.size()) {
+        throw std::logic_error("Invalid Vulkan instance transform frame index");
+    }
+    const auto instanceBufferSize =
+        static_cast<vk::DeviceSize>(frame.instanceTransformData.size()) *
+        sizeof(frame.instanceTransformData.front());
+    if (m_instanceTransformBufferSizes[instanceBufferIndex] <
+        instanceBufferSize) {
+        m_rhi.WaitGPU();
+        VulkanRHI::VertexBuffer buffer;
+        m_rhi.createDynamicVertexBuffer(instanceBufferSize, buffer);
+        m_instanceTransformBuffers[instanceBufferIndex] = BufferResource{
+            vk::UniqueDeviceMemory(buffer.heap, m_rhi.GetDevice()),
+            vk::UniqueBuffer(buffer.buffer, m_rhi.GetDevice())};
+        m_instanceTransformBufferSizes[instanceBufferIndex] =
+            instanceBufferSize;
+    }
+    auto* instanceData = static_cast<uint8_t*>(
+        m_rhi.GetDevice().mapMemory(
+            m_instanceTransformBuffers[instanceBufferIndex].memory.get(), 0,
+            instanceBufferSize));
+    std::memcpy(instanceData, frame.instanceTransformData.data(),
+                static_cast<size_t>(instanceBufferSize));
+    m_rhi.GetDevice().unmapMemory(
+        m_instanceTransformBuffers[instanceBufferIndex].memory.get());
+
     for (const auto& context : frame.batchContexts) {
         if (!context->skinnedVertices) continue;
         const auto& batch = dynamic_cast<const VulkanDrawBatchContext&>(*context);
@@ -628,10 +668,22 @@ void VulkanGraphicsManager::BindDraw(const Frame& frame, const material_textures
 }
 
 void VulkanGraphicsManager::DrawBatches(const Frame& frame) {
-    for (const auto& context : frame.batchContexts) {
+    if (frame.instanceTransformRanges.size() != frame.batchContexts.size()) {
+        throw std::logic_error("Vulkan instance transform ranges are missing");
+    }
+    const auto instanceBufferIndex =
+        m_rhi.HasSurface() ? m_rhi.GetCurrentFrameIndex()
+                           : static_cast<uint32_t>(frame.frameIndex);
+    for (size_t batchIndex = 0; batchIndex < frame.batchContexts.size();
+         ++batchIndex) {
+        const auto& context = frame.batchContexts[batchIndex];
         const auto* batch = dynamic_cast<const VulkanDrawBatchContext*>(context.get());
         if (!batch || !batch->node) throw std::invalid_argument("Foreign Vulkan draw batch");
         if (!batch->node->Visible() || (!m_renderColor && !batch->node->CastShadow())) continue;
+        if (batch->meshLOD != SelectDrawBatchMeshLOD(frame, *batch)) continue;
+        const auto& instanceRange =
+            frame.instanceTransformRanges[batchIndex];
+        if (!instanceRange.count) continue;
         BindDraw(frame, batch->material, m_batchOffsets.at(batch->batchIndex));
         const auto count = m_graphicsPipeline->a2vType == A2V_TYPES_POS_ONLY ? 1u : 4u;
         std::array<vk::DeviceSize, 4> offsets{};
@@ -642,8 +694,20 @@ void VulkanGraphicsManager::DrawBatches(const Frame& frame) {
                 offsets[i] = batch->skinBuffers->sizes[i] * slotIndex;
         }
         Command().bindVertexBuffers(0, {count, batch->vertices.data()}, {count, offsets.data()});
+        if (instanceRange.offset > frame.instanceTransformData.size() ||
+            instanceRange.count >
+                frame.instanceTransformData.size() - instanceRange.offset) {
+            throw std::logic_error("Invalid Vulkan draw batch instance range");
+        }
+        const auto instanceVertexBuffer =
+            m_instanceTransformBuffers[instanceBufferIndex].buffer.get();
+        const vk::DeviceSize instanceOffset =
+            static_cast<vk::DeviceSize>(instanceRange.offset) *
+            sizeof(frame.instanceTransformData.front());
+        Command().bindVertexBuffers(4, {1, &instanceVertexBuffer},
+                                    {1, &instanceOffset});
         Command().bindIndexBuffer(batch->indices, 0, batch->indexType);
-        Command().drawIndexed(batch->indexCount, 1, 0, 0, 0);
+        Command().drawIndexed(batch->indexCount, instanceRange.count, 0, 0, 0);
     }
 }
 

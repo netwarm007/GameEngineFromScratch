@@ -1,13 +1,16 @@
 #include "GraphicsManager.hpp"
 
 #include <cstring>
+#include <cmath>
 #include <iostream>
+#include <string>
 
 #include "BRDFIntegrator.hpp"
 #include "ISceneManager.hpp"
 #include "SceneCamera.hpp"
 #include "SceneLighting.hpp"
 #include "SceneSkinning.hpp"
+#include "VegetationCatalog.hpp"
 
 #include "ForwardGeometryPass.hpp"
 #include "ShadowMapPass.hpp"
@@ -211,19 +214,39 @@ void GraphicsManager::ResizeCanvas(int32_t width, int32_t height) {
 bool GraphicsManager::UpdateConstants() {
     // update scene object position
     auto& frame = m_Frames[m_nFrameIndex];
-
-    std::unordered_map<const SceneGeometryNode*, std::shared_ptr<SkinnedVertexStreams>>
+    std::unordered_map<
+        const SceneGeometryNode*,
+        std::unordered_map<uint32_t, std::shared_ptr<SkinnedVertexStreams>>>
         skinnedNodes;
     for (auto& pDbc : frame.batchContexts) {
         pDbc->modelMatrix = pDbc->node->GetRenderTransform();
+        pDbc->vegetationWindMode = 0;
+        const auto& speciesId = pDbc->node->GetVegetationSpeciesId();
+        if (!speciesId.empty()) {
+            if (!frame.scene) {
+                std::cerr << "[GraphicsManager] Missing vegetation species "
+                          << speciesId << " for draw batch\n";
+                return false;
+            }
+            const auto species =
+                frame.scene->vegetationSpecies.find(speciesId);
+            if (species == frame.scene->vegetationSpecies.end()) {
+                std::cerr << "[GraphicsManager] Missing vegetation species "
+                          << speciesId << " for draw batch\n";
+                return false;
+            }
+            pDbc->vegetationWindMode =
+                static_cast<uint32_t>(species->second.wind);
+        }
         if (!frame.scene) continue;
         const auto geometry = frame.scene->GetGeometry(pDbc->node->GetSceneObjectRef());
-        const auto mesh = geometry ? geometry->GetMesh().lock() : nullptr;
+        const auto mesh =
+            geometry ? geometry->GetMeshLOD(pDbc->meshLOD).lock() : nullptr;
         if (!mesh || !mesh->GetSkin()) continue;
         if (!pDbc->node->HasSimulationTransform()) {
             pDbc->modelMatrix = GetSceneNodeWorldTransform(*pDbc->node);
         }
-        auto& streams = skinnedNodes[pDbc->node.get()];
+        auto& streams = skinnedNodes[pDbc->node.get()][pDbc->meshLOD];
         if (!streams) {
             streams = std::make_shared<SkinnedVertexStreams>();
             std::string error;
@@ -237,6 +260,32 @@ bool GraphicsManager::UpdateConstants() {
 
     // Generate the view matrix based on the camera's position.
     if (!CalculateCameraMatrix()) return false;
+    const std::chrono::duration<float> windElapsed =
+        std::chrono::steady_clock::now() - m_WindStartPoint;
+    frame.frameContext.vegetationWindPhase =
+        std::fmod(windElapsed.count(), 6.28318530718f);
+    frame.frameContext.vegetationWindStrength = 1.0f;
+    frame.frameContext.vegetationWindDirection = {1.0f, 0.0f, 0.0f};
+    std::string instanceTransformError;
+    if (frame.scene &&
+        !PrepareVegetationFrameInstanceTransforms(
+            frame, frame.scene->vegetationSpecies,
+            frame.scene->GetVegetationPlacements(),
+            frame.frameContext.camPos[0],
+            frame.frameContext.camPos[1], frame.frameContext.camPos[2],
+            instanceTransformError)) {
+        std::cerr << "[GraphicsManager] Vegetation instance preparation failed: "
+                  << instanceTransformError << '\n';
+        return false;
+    }
+    if (!frame.scene) {
+        frame.batchInstanceTransforms.clear();
+    }
+    if (!PrepareFrameInstanceTransformData(frame, instanceTransformError)) {
+        std::cerr << "[GraphicsManager] Instance transform preparation failed: "
+                  << instanceTransformError << '\n';
+        return false;
+    }
     return CalculateLights();
 }
 
@@ -349,6 +398,7 @@ void GraphicsManager::EndScene() {
         frame.frameContext.cubeShadowMap = {};
         frame.scene.reset();
         frame.sceneResourceRevision = 0;
+        frame.batchInstanceTransforms.clear();
     }
     material_map.clear();
     for (auto& texture : m_Textures) {

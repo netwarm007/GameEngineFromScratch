@@ -44,8 +44,12 @@ void PrintAbi() {
     FIELD(PerFrameConstants, camPos);
     FIELD(PerFrameConstants, numLights);
     FIELD(PerFrameConstants, clip_space_type);
+    FIELD(PerFrameConstants, vegetationWindPhase);
+    FIELD(PerFrameConstants, vegetationWindStrength);
+    FIELD(PerFrameConstants, vegetationWindDirection);
     SIZE(PerBatchConstants);
     FIELD(PerBatchConstants, modelMatrix);
+    FIELD(PerBatchConstants, vegetationWindMode);
     SIZE(LightInfo);
     FIELD(LightInfo, lights);
     SIZE(Light);

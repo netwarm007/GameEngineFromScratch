@@ -41,6 +41,9 @@ struct GfxConfiguration {
     uint32_t screenHeight{1080};
     static const uint32_t kMaxInFlightFrameCount{2};
     static const uint32_t kMaxSceneObjectCount{2048};
+    static const uint32_t kMaxMeshLODCount{3};
+    static const uint32_t kMaxDrawBatchCount{
+        kMaxSceneObjectCount * kMaxMeshLODCount};
     static const uint32_t kMaxTexturePerMaterialCount{16};
     static const uint32_t kMaxShadowMapCount{8};
     static const uint32_t kMaxGlobalShadowMapCount{1};

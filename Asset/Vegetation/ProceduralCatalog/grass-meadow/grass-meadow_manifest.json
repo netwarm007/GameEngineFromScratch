@@ -1,0 +1,33 @@
+{
+  "schema": "gefs.vegetation.v1",
+  "species": "grass-meadow",
+  "seed": 2026,
+  "height": 3.0,
+  "radius": 1.8,
+  "wind": "leaf",
+  "engine_scene": "grass-meadow_scene.ogex",
+  "lods": [
+    {
+      "lod": 0,
+      "file": "grass-meadow_lod0.glb",
+      "vertices": 560,
+      "triangles": 280,
+      "distance": 0.0
+    },
+    {
+      "lod": 1,
+      "file": "grass-meadow_lod1.glb",
+      "vertices": 237,
+      "triangles": 93,
+      "distance": 25.0
+    },
+    {
+      "lod": 2,
+      "file": "grass-meadow_lod2.glb",
+      "vertices": 75,
+      "triangles": 19,
+      "distance": 60.0
+    }
+  ],
+  "generator": "scripts/generate_vegetation.py"
+}

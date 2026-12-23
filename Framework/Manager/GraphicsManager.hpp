@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <chrono>
 #include <map>
 #include <memory>
 #include <unordered_map>
@@ -147,5 +148,7 @@ class GraphicsManager : _implements_ IGraphicsManager {
     ISceneManager* m_pSceneManager = nullptr;
     IPipelineStateManager* m_pPipelineStateManager = nullptr;
     bool m_bInitialize = false;
+    std::chrono::steady_clock::time_point m_WindStartPoint{
+        std::chrono::steady_clock::now()};
 };
 }  // namespace My

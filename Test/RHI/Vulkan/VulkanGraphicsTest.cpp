@@ -246,6 +246,11 @@ void SetFrame(Frame& frame) {
     std::stable_partition(frame.batchContexts.begin(), frame.batchContexts.end(), [](const auto& batch) {
         return batch->node->GetName() != "rear depth control";
     });
+    // Tests drive BeginFrame directly, so they must publish the instance
+    // transform stream exactly like GraphicsManager::UpdateConstants does.
+    std::string instanceTransformError;
+    Require(PrepareFrameInstanceTransformData(frame, instanceTransformError),
+            ("Vulkan test instance transform preparation failed: " + instanceTransformError).c_str());
 }
 
 void Capture(const std::vector<uint8_t>& bytes, uint32_t width, uint32_t height,

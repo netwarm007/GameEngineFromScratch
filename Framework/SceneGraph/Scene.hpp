@@ -1,15 +1,23 @@
 #pragma once
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
+#include <utility>
+#include <vector>
 
 #include "SceneNode.hpp"
 #include "SceneObject.hpp"
+#include "VegetationData.hpp"
 
 namespace My {
 class Scene {
    private:
     std::shared_ptr<SceneObjectMaterial> m_pDefaultMaterial;
+    std::vector<VegetationPlacement> m_VegetationPlacements;
 
    public:
     std::shared_ptr<BaseSceneNode> SceneGraph;
@@ -38,7 +46,48 @@ class Scene {
 
     std::shared_ptr<SceneObjectTerrain> Terrain;
 
-   public:
+    std::unordered_map<std::string, VegetationSpecies> vegetationSpecies;
+
+    [[nodiscard]] const std::vector<VegetationPlacement>&
+    GetVegetationPlacements() const {
+        return m_VegetationPlacements;
+    }
+
+    bool ReplaceVegetationPlacements(
+        std::vector<VegetationPlacement> placements,
+        std::string& error) {
+        std::unordered_map<std::string,
+                           std::unordered_set<std::uint64_t>>
+            instanceIds;
+        for (std::size_t index = 0; index < placements.size(); ++index) {
+            const auto& placement = placements[index];
+            if (vegetationSpecies.find(placement.speciesId) ==
+                vegetationSpecies.end()) {
+                error = "unknown vegetation species at placement " +
+                        std::to_string(index);
+                return false;
+            }
+            if (!std::isfinite(placement.x) || !std::isfinite(placement.y) ||
+                !std::isfinite(placement.z) ||
+                !std::isfinite(placement.scale) || placement.scale <= 0.0f ||
+                !std::isfinite(placement.yawRadians)) {
+                error = "invalid vegetation transform at placement " +
+                        std::to_string(index);
+                return false;
+            }
+            if (!instanceIds[placement.speciesId]
+                     .insert(placement.instanceId)
+                     .second) {
+                error = "duplicate vegetation instance ID at placement " +
+                        std::to_string(index);
+                return false;
+            }
+        }
+        m_VegetationPlacements.swap(placements);
+        error.clear();
+        return true;
+    }
+
     Scene() {
         m_pDefaultMaterial = std::make_shared<SceneObjectMaterial>("default");
         SkyBox = std::make_shared<SceneObjectSkyBox>();

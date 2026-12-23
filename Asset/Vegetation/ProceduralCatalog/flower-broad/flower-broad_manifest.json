@@ -1,0 +1,33 @@
+{
+  "schema": "gefs.vegetation.v1",
+  "species": "flower-broad",
+  "seed": 2026,
+  "height": 3.0,
+  "radius": 1.8,
+  "wind": "leaf",
+  "engine_scene": "flower-broad_scene.ogex",
+  "lods": [
+    {
+      "lod": 0,
+      "file": "flower-broad_lod0.glb",
+      "vertices": 2340,
+      "triangles": 3888,
+      "distance": 0.0
+    },
+    {
+      "lod": 1,
+      "file": "flower-broad_lod1.glb",
+      "vertices": 581,
+      "triangles": 882,
+      "distance": 25.0
+    },
+    {
+      "lod": 2,
+      "file": "flower-broad_lod2.glb",
+      "vertices": 107,
+      "triangles": 134,
+      "distance": 60.0
+    }
+  ],
+  "generator": "scripts/generate_vegetation.py"
+}

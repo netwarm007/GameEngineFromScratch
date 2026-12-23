@@ -1,0 +1,33 @@
+{
+  "schema": "gefs.vegetation.v1",
+  "species": "groundcover-fern",
+  "seed": 2026,
+  "height": 3.0,
+  "radius": 1.8,
+  "wind": "leaf",
+  "engine_scene": "groundcover-fern_scene.ogex",
+  "lods": [
+    {
+      "lod": 0,
+      "file": "groundcover-fern_lod0.glb",
+      "vertices": 2460,
+      "triangles": 4080,
+      "distance": 0.0
+    },
+    {
+      "lod": 1,
+      "file": "groundcover-fern_lod1.glb",
+      "vertices": 659,
+      "triangles": 998,
+      "distance": 25.0
+    },
+    {
+      "lod": 2,
+      "file": "groundcover-fern_lod2.glb",
+      "vertices": 94,
+      "triangles": 116,
+      "distance": 60.0
+    }
+  ],
+  "generator": "scripts/generate_vegetation.py"
+}

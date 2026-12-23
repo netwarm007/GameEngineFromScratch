@@ -8,6 +8,7 @@ add_subdirectory(System)
 add_subdirectory(Manager)
 add_subdirectory(Parser)
 add_subdirectory(SceneGraph)
+add_subdirectory(Vegetation)
 
 add_library(Framework INTERFACE)
 
@@ -23,6 +24,7 @@ target_link_libraries(Framework INTERFACE
         SceneGraph
         GeomMath
         Common
+        Vegetation
 )
 else()
 target_link_libraries(Framework INTERFACE
@@ -35,5 +37,6 @@ target_link_libraries(Framework INTERFACE
         Parser
         SceneGraph
         Common
+        Vegetation
 )
 endif()

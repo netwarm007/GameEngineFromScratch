@@ -149,13 +149,14 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
         add_subdirectory("${root}/Framework/DrawPass" "${CMAKE_CURRENT_BINARY_DIR}/DrawPass")
         add_subdirectory("${root}/Framework/DrawSubPass" "${CMAKE_CURRENT_BINARY_DIR}/DrawSubPass")
         add_subdirectory("${root}/Framework/DispatchPass" "${CMAKE_CURRENT_BINARY_DIR}/DispatchPass")
+        add_subdirectory("${root}/Framework/Vegetation" "${CMAKE_CURRENT_BINARY_DIR}/Vegetation")
         add_library(VulkanRegressionGraphics STATIC
             "${root}/RHI/Vulkan/VulkanGraphicsManager.cpp"
             "${root}/Framework/Manager/GraphicsManager.cpp"
             "${root}/Framework/Manager/SceneCamera.cpp"
             "${root}/Framework/Manager/SceneLighting.cpp")
         target_link_libraries(VulkanRegressionGraphics PUBLIC VulkanRegressionRHI
-            PRIVATE SceneGraph DrawPass DrawSubPass DispatchPass)
+            PRIVATE SceneGraph DrawPass DrawSubPass DispatchPass Vegetation)
     endfunction()
     add_vulkan_regression_graphics()
 else()

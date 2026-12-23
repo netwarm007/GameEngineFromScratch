@@ -1,4 +1,5 @@
 #include "cbuffer.h"
+#include "vegetation-wind.hlsl"
 #include "vsoutput.h.hlsl"
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -14,7 +15,12 @@ struct point_shadow_single_output
 point_shadow_single_output shadowmap_omni_single_vert_main(a2v_pos_only a)
 {
     point_shadow_single_output o;
-    float4 world = mul(float4(a.inputPosition, 1.0f), modelMatrix);
+    float3 windPosition = ApplyVegetationWind(
+        a.inputPosition, float3(0.0f, 0.0f, 0.0f),
+        vegetationWindDirection, vegetationWindStrength,
+        vegetationWindPhase, vegetationWindMode);
+    float4 world = mul(mul(float4(windPosition, 1.0f),
+                           GetInstanceTransform(a)), modelMatrix);
     o.pos = mul(world, shadowMatrices[0]);
     o.worldPos = world.xyz;
     return o;
@@ -23,9 +29,13 @@ point_shadow_single_output shadowmap_omni_single_vert_main(a2v_pos_only a)
 pos_only_vert_output shadowmap_omni_vert_main(a2v_pos_only a)
 {
     pos_only_vert_output o;
+    float3 windPosition = ApplyVegetationWind(
+        a.inputPosition, float3(0.0f, 0.0f, 0.0f),
+        vegetationWindDirection, vegetationWindStrength,
+        vegetationWindPhase, vegetationWindMode);
 	// Calculate the position of the vertex against the world, view, and projection matrices.
-	float4 v = float4(a.inputPosition, 1.0f);
-	o.pos = mul(v, modelMatrix);
+	float4 v = float4(windPosition, 1.0f);
+	o.pos = mul(mul(v, GetInstanceTransform(a)), modelMatrix);
 
     return o;
 }

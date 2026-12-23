@@ -36,6 +36,16 @@ enum LightType { Omni = 0, Spot = 1, Infinity = 2, Area = 3 };
 #define AttenCurveType int
 #endif
 
+#ifdef __cplusplus
+#define MYGE_INSTANCE_LOCATION(index)
+#else
+#if defined(MYGE_GLSLANG)
+#define MYGE_INSTANCE_LOCATION(index) [[vk::location(index)]]
+#else
+#define MYGE_INSTANCE_LOCATION(index)
+#endif
+#endif
+
 struct Light {
     Matrix4X4f lightViewMatrix;               // 64 bytes
     Matrix4X4f lightProjectionMatrix;         // 64 bytes
@@ -60,10 +70,18 @@ unistruct PerFrameConstants REGISTER(b10) {
     Vector4f camPos;              // 16 bytes
     int32_t numLights;            // 4 bytes
     int32_t clip_space_type;      // 0 : OpenGL, 1 : others
-};                                // totle 152 bytes
+    float vegetationWindPhase;    // 4 bytes
+    float vegetationWindStrength; // 4 bytes
+    Vector3f vegetationWindDirection;
+};                                // total 172 bytes
 
 unistruct PerBatchConstants REGISTER(b11) {
-    Matrix4X4f modelMatrix;  // 64 bytes
+    Matrix4X4f modelMatrix;          // 64 bytes
+#ifdef __cplusplus
+    uint32_t vegetationWindMode = 0; // 4 bytes
+#else
+    uint vegetationWindMode;         // 4 bytes
+#endif
 };
 
 unistruct LightInfo REGISTER(b12) {
@@ -117,6 +135,10 @@ struct a2v {
     Vector3f inputNormal SEMANTIC(NORMAL);
     Vector2f inputUV SEMANTIC(TEXCOORD);
     Vector3f inputTangent SEMANTIC(TANGENT);
+    MYGE_INSTANCE_LOCATION(4) Vector4f instanceTransformRow0 SEMANTIC(TEXCOORD4);
+    MYGE_INSTANCE_LOCATION(5) Vector4f instanceTransformRow1 SEMANTIC(TEXCOORD5);
+    MYGE_INSTANCE_LOCATION(6) Vector4f instanceTransformRow2 SEMANTIC(TEXCOORD6);
+    MYGE_INSTANCE_LOCATION(7) Vector4f instanceTransformRow3 SEMANTIC(TEXCOORD7);
 };
 
 struct a2v_simple {
@@ -126,12 +148,42 @@ struct a2v_simple {
 
 struct a2v_pos_only {
     Vector3f inputPosition SEMANTIC(POSITION);
+    MYGE_INSTANCE_LOCATION(4) Vector4f instanceTransformRow0 SEMANTIC(TEXCOORD4);
+    MYGE_INSTANCE_LOCATION(5) Vector4f instanceTransformRow1 SEMANTIC(TEXCOORD5);
+    MYGE_INSTANCE_LOCATION(6) Vector4f instanceTransformRow2 SEMANTIC(TEXCOORD6);
+    MYGE_INSTANCE_LOCATION(7) Vector4f instanceTransformRow3 SEMANTIC(TEXCOORD7);
 };
 
 struct a2v_cube {
     Vector3f inputPosition SEMANTIC(POSITION);
     Vector3f inputUVW SEMANTIC(TEXCOORD);
 };
+
+// Skybox draws read only the position and never bind an instance stream, so
+// their input signature must not declare the shared instance rows.
+struct a2v_skybox {
+    Vector3f inputPosition SEMANTIC(POSITION);
+};
+
+#ifndef __cplusplus
+Matrix4X4f GetInstanceTransform(a2v a) {
+    Matrix4X4f transform;
+    transform[0] = a.instanceTransformRow0;
+    transform[1] = a.instanceTransformRow1;
+    transform[2] = a.instanceTransformRow2;
+    transform[3] = a.instanceTransformRow3;
+    return transform;
+}
+
+Matrix4X4f GetInstanceTransform(a2v_pos_only a) {
+    Matrix4X4f transform;
+    transform[0] = a.instanceTransformRow0;
+    transform[1] = a.instanceTransformRow1;
+    transform[2] = a.instanceTransformRow2;
+    transform[3] = a.instanceTransformRow3;
+    return transform;
+}
+#endif
 
 #ifdef __cplusplus
 #include <Image.hpp>
@@ -217,7 +269,7 @@ SamplerState shadowSampler REGISTER(s1);
 #define MyRS1                                           \
     "RootFlags( ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT ), " \
     "CBV(b10, space = 0, flags = DATA_STATIC), "        \
-    "RootConstants(num32BitConstants=16, b11), "        \
+    "RootConstants(num32BitConstants=17, b11), "        \
     "DescriptorTable( CBV(b12, numDescriptors = 2, "    \
     "        flags = DESCRIPTORS_VOLATILE), "           \
     "SRV(t0, numDescriptors = 12, "                     \

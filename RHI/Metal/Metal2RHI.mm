@@ -8,6 +8,7 @@
 
 #include <array>
 #include <cstring>
+#include <limits>
 #include <stack>
 #include <stdexcept>
 #include "IApplication.hpp"
@@ -141,6 +142,8 @@ static const NSUInteger GEFSMaxBuffersInFlight = GfxConfiguration::kMaxInFlightF
     // Metal objects
     id<MTLBuffer> _uniformBuffers[GEFSMaxBuffersInFlight];
     id<MTLBuffer> _lightInfo[GEFSMaxBuffersInFlight];
+    id<MTLBuffer> _instanceTransformBuffers[GEFSMaxBuffersInFlight];
+    NSUInteger _instanceTransformBufferSizes[GEFSMaxBuffersInFlight];
     ShadowMapConstants shadow_map_constants;
     NSUInteger _shadowInstanceCount;
     std::vector<id<MTLBuffer>> _vertexBuffers;
@@ -324,6 +327,9 @@ static const NSUInteger GEFSMaxBuffersInFlight = GfxConfiguration::kMaxInFlightF
         _uniformBuffers[i] = nil;
         [_lightInfo[i] release];
         _lightInfo[i] = nil;
+        [_instanceTransformBuffers[i] release];
+        _instanceTransformBuffers[i] = nil;
+        _instanceTransformBufferSizes[i] = 0;
     }
     [_sampler0 release];
     _sampler0 = nil;
@@ -649,10 +655,43 @@ static const NSUInteger GEFSMaxBuffersInFlight = GfxConfiguration::kMaxInFlightF
 }
 
 - (void)beginFrame:(My::Frame&)frame {
+    if (frame.frameIndex < 0 ||
+        frame.frameIndex >= GEFSMaxBuffersInFlight ||
+        frame.instanceTransformData.empty() ||
+        frame.instanceTransformRanges.size() != frame.batchContexts.size()) {
+        throw std::logic_error("Invalid Metal instance transform frame data");
+    }
+    if (frame.instanceTransformData.size() >
+        (std::numeric_limits<size_t>::max)() /
+            sizeof(frame.instanceTransformData.front())) {
+        throw std::overflow_error(
+            "Metal instance transform stream is too large");
+    }
+    const auto transformByteCount =
+        frame.instanceTransformData.size() *
+        sizeof(frame.instanceTransformData.front());
     @autoreleasepool {
         // Wait to ensure only GEFSMaxBuffersInFlight are getting processed by any stage in the
         // Metal pipeline (App, Metal, Drivers, GPU, etc)
         dispatch_semaphore_wait(_inFlightSemaphores[frame.frameIndex], DISPATCH_TIME_FOREVER);
+
+        auto& instanceBuffer =
+            _instanceTransformBuffers[frame.frameIndex];
+        if (!instanceBuffer ||
+            _instanceTransformBufferSizes[frame.frameIndex] <
+                transformByteCount) {
+            [instanceBuffer release];
+            instanceBuffer = [_device newBufferWithLength:transformByteCount
+                                                   options:MTLResourceStorageModeShared];
+            if (!instanceBuffer) {
+                throw std::runtime_error(
+                    "Metal instance transform buffer allocation failed");
+            }
+            _instanceTransformBufferSizes[frame.frameIndex] =
+                transformByteCount;
+        }
+        std::memcpy(instanceBuffer.contents,
+                    frame.instanceTransformData.data(), transformByteCount);
 
         for (const auto& context : frame.batchContexts) {
             if (!context->skinnedVertices) continue;
@@ -966,11 +1005,29 @@ static const NSUInteger GEFSMaxBuffersInFlight = GfxConfiguration::kMaxInFlightF
 - (void)drawBatch:(const Frame&)frame {
     // Push a debug group allowing us to identify render commands in the GPU Frame Capture tool
     [_renderEncoder pushDebugGroup:@"DrawMesh"];
-    for (const auto& pDbc : frame.batchContexts) {
+    for (size_t batchIndex = 0; batchIndex < frame.batchContexts.size();
+         ++batchIndex) {
+        const auto& pDbc = frame.batchContexts[batchIndex];
         if (!pDbc->node->Visible()) continue;
-        [_renderEncoder setVertexBytes:pDbc->modelMatrix length:64 atIndex:11];
+        if (pDbc->meshLOD != SelectDrawBatchMeshLOD(frame, *pDbc)) continue;
+        const auto& instanceRange =
+            frame.instanceTransformRanges.at(batchIndex);
+        if (!instanceRange.count) continue;
+        const auto& batchConstants =
+            static_cast<const PerBatchConstants&>(*pDbc);
+        [_renderEncoder setVertexBytes:&batchConstants
+                                length:sizeof(PerBatchConstants)
+                               atIndex:11];
 
         const auto& dbc = dynamic_cast<const MtlDrawBatchContext&>(*pDbc);
+        if (instanceRange.offset > frame.instanceTransformData.size() ||
+            instanceRange.count >
+                frame.instanceTransformData.size() - instanceRange.offset) {
+            throw std::logic_error("Invalid Metal draw batch instance range");
+        }
+        const NSUInteger instanceBufferOffset =
+            static_cast<NSUInteger>(instanceRange.offset) *
+            sizeof(frame.instanceTransformData.front());
 
         // Set mesh's vertex buffers
         for (uint32_t bufferIndex = 0; bufferIndex < dbc.property_count; bufferIndex++) {
@@ -981,6 +1038,10 @@ static const NSUInteger GEFSMaxBuffersInFlight = GfxConfiguration::kMaxInFlightF
             }
             [_renderEncoder setVertexBuffer:vertexBuffer offset:0 atIndex:bufferIndex];
         }
+        [_renderEncoder setVertexBuffer:
+            _instanceTransformBuffers[frame.frameIndex]
+                                  offset:instanceBufferOffset
+                                 atIndex:4];
 
         // Set any textures read/sampled from our render pipeline
         if (dbc.material.diffuseMap.handler) {
@@ -1011,12 +1072,19 @@ static const NSUInteger GEFSMaxBuffersInFlight = GfxConfiguration::kMaxInFlightF
         [_renderEncoder setFragmentSamplerState:_sampler0 atIndex:0];
 
         // Draw our mesh
+        if (!_shadowInstanceCount ||
+            instanceRange.count >
+                (std::numeric_limits<NSUInteger>::max)() /
+                    _shadowInstanceCount) {
+            throw std::overflow_error("Metal draw instance count is too large");
+        }
         [_renderEncoder drawIndexedPrimitives:dbc.index_mode
                                    indexCount:dbc.index_count
                                     indexType:dbc.index_type
                                   indexBuffer:_indexBuffers[dbc.index_offset]
                             indexBufferOffset:0
-                                instanceCount:_shadowInstanceCount];
+                                instanceCount:instanceRange.count *
+                                              _shadowInstanceCount];
     }
 
     [_renderEncoder popDebugGroup];

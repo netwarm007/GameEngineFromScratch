@@ -70,6 +70,21 @@ static void initMtlVertexDescriptor(MTLVertexDescriptor* mtlVertexDescriptor,
     vertexBufferLayoutUVWDesc.stepRate = 1;
     vertexBufferLayoutUVWDesc.stepFunction = MTLVertexStepFunctionPerVertex;
 
+    MTLVertexAttributeDescriptor* instanceRowDescs[4];
+    for (NSUInteger row = 0; row < 4; ++row) {
+        instanceRowDescs[row] = [MTLVertexAttributeDescriptor new];
+        instanceRowDescs[row].format = MTLVertexFormatFloat4;
+        instanceRowDescs[row].offset = row * 16;
+        instanceRowDescs[row].bufferIndex = 4;
+    }
+
+    MTLVertexBufferLayoutDescriptor* instanceBufferLayoutDesc =
+        [MTLVertexBufferLayoutDescriptor new];
+    instanceBufferLayoutDesc.stride = 64;
+    instanceBufferLayoutDesc.stepRate =
+        pState->vertexShaderName == "shadowmap_omni_metal.vert" ? 6 : 1;
+    instanceBufferLayoutDesc.stepFunction = MTLVertexStepFunctionPerInstance;
+
     switch (pState->a2vType) {
         case A2V_TYPES::A2V_TYPES_FULL:
             mtlVertexDescriptor.attributes[VertexAttributePosition] = vertexAttributePositionDesc;
@@ -81,6 +96,10 @@ static void initMtlVertexDescriptor(MTLVertexDescriptor* mtlVertexDescriptor,
             mtlVertexDescriptor.layouts[VertexAttributeNormal] = vertexBufferLayoutNormalDesc;
             mtlVertexDescriptor.layouts[VertexAttributeTexcoord] = vertexBufferLayoutUVDesc;
             mtlVertexDescriptor.layouts[VertexAttributeTangent] = vertexBufferLayoutTangentDesc;
+            for (NSUInteger row = 0; row < 4; ++row) {
+                mtlVertexDescriptor.attributes[4 + row] = instanceRowDescs[row];
+            }
+            mtlVertexDescriptor.layouts[4] = instanceBufferLayoutDesc;
 
             break;
         case A2V_TYPES::A2V_TYPES_SIMPLE:
@@ -105,6 +124,10 @@ static void initMtlVertexDescriptor(MTLVertexDescriptor* mtlVertexDescriptor,
             mtlVertexDescriptor.attributes[VertexAttributePosition] = vertexAttributePositionDesc;
 
             mtlVertexDescriptor.layouts[VertexAttributePosition] = vertexBufferLayoutPositionDesc;
+            for (NSUInteger row = 0; row < 4; ++row) {
+                mtlVertexDescriptor.attributes[4 + row] = instanceRowDescs[row];
+            }
+            mtlVertexDescriptor.layouts[4] = instanceBufferLayoutDesc;
 
             break;
         default:
@@ -122,6 +145,8 @@ static void initMtlVertexDescriptor(MTLVertexDescriptor* mtlVertexDescriptor,
     [vertexBufferLayoutTangentDesc release];
     [vertexBufferLayoutUVDesc release];
     [vertexBufferLayoutUVWDesc release];
+    for (auto* instanceRowDesc : instanceRowDescs) [instanceRowDesc release];
+    [instanceBufferLayoutDesc release];
 }
 
 NSString* shaderFileName2MainFuncName(std::string shaderFileName) {

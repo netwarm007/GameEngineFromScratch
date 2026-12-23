@@ -80,6 +80,11 @@ void VulkanGraphicsManager::Finalize() {
     m_fallbackSky = {};
     m_sampler.reset();
     m_shadowSampler.reset();
+    // The instance stream buffers are device-lifetime resources created in
+    // BeginFrame; release them here so session teardown never destroys the
+    // device while they are still alive.
+    for (auto& buffer : m_instanceTransformBuffers) buffer = {};
+    m_instanceTransformBufferSizes = {};
     m_nSceneRevision = 0;
     m_nFrameIndex = 0;
 }

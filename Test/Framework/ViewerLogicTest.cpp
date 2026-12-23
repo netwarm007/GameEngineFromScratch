@@ -5,6 +5,7 @@
 #include <fstream>
 #include <iostream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "ISceneManager.hpp"
@@ -56,7 +57,9 @@ class TestApplication : public IApplication {
 class TestScenes : public ISceneManager {
    public:
     std::vector<std::string> loads;
+    std::vector<std::pair<std::string, std::string>> vegetationLoads;
     int result = 0;
+    int vegetationResult = 0;
     std::shared_ptr<Scene> scene;
     int Initialize() override { return 0; }
     void Finalize() override {}
@@ -64,6 +67,11 @@ class TestScenes : public ISceneManager {
     int LoadScene(const char* path) override {
         loads.emplace_back(path);
         return result;
+    }
+    int LoadVegetationSpecies(const char* catalog,
+                              const char* species) override {
+        vegetationLoads.emplace_back(catalog, species);
+        return vegetationResult;
     }
     uint64_t GetSceneRevision() const override { return 0; }
     const std::shared_ptr<Scene> GetSceneForRendering() const override { return scene; }
@@ -89,8 +97,24 @@ void TestLoadingAndCycle() {
     Expect(logic.Initialize() == -7 && scenes.loads.back() == "Scene/custom.ogex",
            "custom scene skips screenshot options and propagates load failure");
     scenes.result = 0;
+    app.args = {"Viewer", "-vegetation", "Vegetation/catalog.json",
+                "grass-meadow", "Scene/custom.ogex"};
+    scenes.vegetationLoads.clear();
+    Expect(logic.Initialize() == 0 &&
+               scenes.loads.back() == "Scene/custom.ogex" &&
+               scenes.vegetationLoads ==
+                   std::vector<std::pair<std::string, std::string>>{
+                       {"Vegetation/catalog.json", "grass-meadow"}},
+           "load optional vegetation from a catalog after the base scene");
+    scenes.vegetationResult = -9;
+    Expect(logic.Initialize() == -9,
+           "propagate vegetation scene loading failures");
+    scenes.vegetationResult = 0;
+
     for (const auto& args : {std::vector<std::string>{"Viewer", "-sceneCycle"},
-                            std::vector<std::string>{"Viewer", "-sceneCycle", "3"}}) {
+                            std::vector<std::string>{"Viewer", "-sceneCycle", "3"},
+                            std::vector<std::string>{"Viewer", "-vegetation",
+                                                     "catalog.json"}}) {
         app.args = args;
         const auto count = scenes.loads.size();
         Expect(logic.Initialize() != 0 && scenes.loads.size() == count,

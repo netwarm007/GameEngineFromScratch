@@ -54,6 +54,10 @@ add_executable(ViewerLogicTest ViewerLogicTest.cpp
 target_link_libraries(ViewerLogicTest PRIVATE SceneGraph)
 add_test(NAME TEST_ViewerLogicTest COMMAND ViewerLogicTest)
 
+add_executable(VegetationSystemTest VegetationSystemTest.cpp)
+target_link_libraries(VegetationSystemTest PRIVATE Vegetation SceneServices)
+add_test(NAME TEST_VegetationSystemTest COMMAND VegetationSystemTest)
+
 add_executable(GuiIconLoaderTest GuiIconLoaderTest.cpp)
 target_link_libraries(GuiIconLoaderTest PRIVATE Framework PlatformAssetIO)
 add_test(NAME TEST_GuiIconLoaderTest COMMAND GuiIconLoaderTest)

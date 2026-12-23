@@ -1,0 +1,33 @@
+{
+  "schema": "gefs.vegetation.v1",
+  "species": "flower-daisy",
+  "seed": 2026,
+  "height": 3.0,
+  "radius": 1.8,
+  "wind": "leaf",
+  "engine_scene": "flower-daisy_scene.ogex",
+  "lods": [
+    {
+      "lod": 0,
+      "file": "flower-daisy_lod0.glb",
+      "vertices": 1908,
+      "triangles": 3168,
+      "distance": 0.0
+    },
+    {
+      "lod": 1,
+      "file": "flower-daisy_lod1.glb",
+      "vertices": 497,
+      "triangles": 754,
+      "distance": 25.0
+    },
+    {
+      "lod": 2,
+      "file": "flower-daisy_lod2.glb",
+      "vertices": 107,
+      "triangles": 134,
+      "distance": 60.0
+    }
+  ],
+  "generator": "scripts/generate_vegetation.py"
+}

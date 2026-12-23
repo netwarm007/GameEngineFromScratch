@@ -1,10 +1,16 @@
 #include "OpenGLGraphicsManagerCommonBase.hpp"
+#include "MaterialSolidTextures.hpp"
 #include "SceneSkinning.hpp"
 
 #include <algorithm>
+#include <cstddef>
+#include <cstring>
 #include <functional>
 #include <iostream>
+#include <limits>
+#include <memory>
 #include <sstream>
+#include <stdexcept>
 
 #include "OpenGLPipelineStateManagerCommonBase.hpp"
 #include "PointShadowMatrices.hpp"
@@ -151,293 +157,321 @@ void OpenGLGraphicsManagerCommonBase::initializeGeometries(const Scene& scene) {
             const auto& pGeometry =
                 scene.GetGeometry(pGeometryNode->GetSceneObjectRef());
             assert(pGeometry);
-            const auto& pMesh = pGeometry->GetMesh().lock();
-            if (!pMesh) continue;
+            for (size_t meshLod = 0;; ++meshLod) {
+                const auto pMesh = pGeometry->GetMeshLOD(meshLod).lock();
+                if (!pMesh) break;
 
-            // Set the number of vertex properties.
-            const auto vertexPropertiesCount =
-                pMesh->GetVertexPropertiesCount();
+                // Set the number of vertex properties.
+                const auto vertexPropertiesCount =
+                    pMesh->GetVertexPropertiesCount();
 
-            // Allocate an OpenGL vertex array object.
-            uint32_t vao;
-            glGenVertexArrays(1, &vao);
+                // Allocate an OpenGL vertex array object.
+                uint32_t vao;
+                glGenVertexArrays(1, &vao);
 
-            // Bind the vertex array object to store all the buffers and vertex
-            // attributes we create here.
-            glBindVertexArray(vao);
+                // Bind the vertex array object to store all the buffers and vertex
+                // attributes we create here.
+                glBindVertexArray(vao);
 
-            uint32_t buffer_id;
-            std::vector<uint32_t> skinnedBuffers;
-            if (pMesh->GetSkin()) skinnedBuffers.resize(vertexPropertiesCount);
+                uint32_t buffer_id;
+                std::vector<uint32_t> skinnedBuffers;
+                if (pMesh->GetSkin()) skinnedBuffers.resize(vertexPropertiesCount);
 
-            for (uint32_t i = 0; i < vertexPropertiesCount; i++) {
-                const SceneObjectVertexArray& v_property_array =
-                    pMesh->GetVertexPropertyArray(i);
-                const auto v_property_array_data_size =
-                    v_property_array.GetDataSize();
-                const auto v_property_array_data = v_property_array.GetData();
+                for (uint32_t i = 0; i < vertexPropertiesCount; i++) {
+                    const SceneObjectVertexArray& v_property_array =
+                        pMesh->GetVertexPropertyArray(i);
+                    const auto v_property_array_data_size =
+                        v_property_array.GetDataSize();
+                    const auto v_property_array_data = v_property_array.GetData();
 
-                // Generate an ID for the vertex buffer.
-                glGenBuffers(1, &buffer_id);
+                    // Generate an ID for the vertex buffer.
+                    glGenBuffers(1, &buffer_id);
 
-                // Bind the vertex buffer and load the vertex (position and
-                // color) data into the vertex buffer.
-                glBindBuffer(GL_ARRAY_BUFFER, buffer_id);
-                const auto& attribute = v_property_array.GetAttributeName();
-                const bool dynamic = pMesh->GetSkin() &&
-                    (attribute == "position" || attribute == "normal" ||
-                     attribute == "tangent");
-                glBufferData(GL_ARRAY_BUFFER, v_property_array_data_size,
-                             v_property_array_data, dynamic ? GL_DYNAMIC_DRAW : GL_STATIC_DRAW);
-                if (dynamic) skinnedBuffers[i] = buffer_id;
+                    // Bind the vertex buffer and load the vertex (position and
+                    // color) data into the vertex buffer.
+                    glBindBuffer(GL_ARRAY_BUFFER, buffer_id);
+                    const auto& attribute = v_property_array.GetAttributeName();
+                    const bool dynamic = pMesh->GetSkin() &&
+                        (attribute == "position" || attribute == "normal" ||
+                         attribute == "tangent");
+                    glBufferData(GL_ARRAY_BUFFER, v_property_array_data_size,
+                                 v_property_array_data, dynamic ? GL_DYNAMIC_DRAW : GL_STATIC_DRAW);
+                    if (dynamic) skinnedBuffers[i] = buffer_id;
 
-                glEnableVertexAttribArray(i);
+                    glEnableVertexAttribArray(i);
 
-                switch (v_property_array.GetDataType()) {
-                    case VertexDataType::kVertexDataTypeFloat1:
-                        glVertexAttribPointer(i, 1, GL_FLOAT, false, 0,
-                                              nullptr);
-                        break;
-                    case VertexDataType::kVertexDataTypeFloat2:
-                        glVertexAttribPointer(i, 2, GL_FLOAT, false, 0,
-                                              nullptr);
-                        break;
-                    case VertexDataType::kVertexDataTypeFloat3:
-                        glVertexAttribPointer(i, 3, GL_FLOAT, false, 0,
-                                              nullptr);
-                        break;
-                    case VertexDataType::kVertexDataTypeFloat4:
-                        glVertexAttribPointer(i, 4, GL_FLOAT, false, 0,
-                                              nullptr);
-                        break;
-#if !defined(OS_ANDROID) && !defined(OS_WEBASSEMBLY)
-                    case VertexDataType::kVertexDataTypeDouble1:
-                        glVertexAttribPointer(i, 1, GL_DOUBLE, false, 0,
-                                              nullptr);
-                        break;
-                    case VertexDataType::kVertexDataTypeDouble2:
-                        glVertexAttribPointer(i, 2, GL_DOUBLE, false, 0,
-                                              nullptr);
-                        break;
-                    case VertexDataType::kVertexDataTypeDouble3:
-                        glVertexAttribPointer(i, 3, GL_DOUBLE, false, 0,
-                                              nullptr);
-                        break;
-                    case VertexDataType::kVertexDataTypeDouble4:
-                        glVertexAttribPointer(i, 4, GL_DOUBLE, false, 0,
-                                              nullptr);
-                        break;
-#endif
-                    default:
-                        assert(0);
+                    switch (v_property_array.GetDataType()) {
+                        case VertexDataType::kVertexDataTypeFloat1:
+                            glVertexAttribPointer(i, 1, GL_FLOAT, false, 0,
+                                                  nullptr);
+                            break;
+                        case VertexDataType::kVertexDataTypeFloat2:
+                            glVertexAttribPointer(i, 2, GL_FLOAT, false, 0,
+                                                  nullptr);
+                            break;
+                        case VertexDataType::kVertexDataTypeFloat3:
+                            glVertexAttribPointer(i, 3, GL_FLOAT, false, 0,
+                                                  nullptr);
+                            break;
+                        case VertexDataType::kVertexDataTypeFloat4:
+                            glVertexAttribPointer(i, 4, GL_FLOAT, false, 0,
+                                                  nullptr);
+                            break;
+    #if !defined(OS_ANDROID) && !defined(OS_WEBASSEMBLY)
+                        case VertexDataType::kVertexDataTypeDouble1:
+                            glVertexAttribPointer(i, 1, GL_DOUBLE, false, 0,
+                                                  nullptr);
+                            break;
+                        case VertexDataType::kVertexDataTypeDouble2:
+                            glVertexAttribPointer(i, 2, GL_DOUBLE, false, 0,
+                                                  nullptr);
+                            break;
+                        case VertexDataType::kVertexDataTypeDouble3:
+                            glVertexAttribPointer(i, 3, GL_DOUBLE, false, 0,
+                                                  nullptr);
+                            break;
+                        case VertexDataType::kVertexDataTypeDouble4:
+                            glVertexAttribPointer(i, 4, GL_DOUBLE, false, 0,
+                                                  nullptr);
+                            break;
+    #endif
+                        default:
+                            assert(0);
+                    }
+
+                    m_Buffers.push_back(buffer_id);
                 }
 
-                m_Buffers.push_back(buffer_id);
-            }
+                const auto indexGroupCount = pMesh->GetIndexGroupCount();
 
-            const auto indexGroupCount = pMesh->GetIndexGroupCount();
-
-            uint32_t mode;
-            switch (pMesh->GetPrimitiveType()) {
-                case PrimitiveType::kPrimitiveTypePointList:
-                    mode = GL_POINTS;
-                    break;
-                case PrimitiveType::kPrimitiveTypeLineList:
-                    mode = GL_LINES;
-                    break;
-                case PrimitiveType::kPrimitiveTypeLineStrip:
-                    mode = GL_LINE_STRIP;
-                    break;
-                case PrimitiveType::kPrimitiveTypeTriList:
-                    mode = GL_TRIANGLES;
-                    break;
-                case PrimitiveType::kPrimitiveTypeTriStrip:
-                    mode = GL_TRIANGLE_STRIP;
-                    break;
-                case PrimitiveType::kPrimitiveTypeTriFan:
-                    mode = GL_TRIANGLE_FAN;
-                    break;
-                default:
-                    // ignore
-                    continue;
-            }
-
-            for (uint32_t i = 0; i < indexGroupCount; i++) {
-                // Generate an ID for the index buffer.
-                glGenBuffers(1, &buffer_id);
-
-                const SceneObjectIndexArray& index_array =
-                    pMesh->GetIndexArray(i);
-                const auto index_array_size = index_array.GetDataSize();
-                const auto index_array_data = index_array.GetData();
-
-                // Bind the index buffer and load the index data into it.
-                glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, buffer_id);
-                glBufferData(GL_ELEMENT_ARRAY_BUFFER, index_array_size,
-                             index_array_data, GL_STATIC_DRAW);
-
-                // Set the number of indices in the index array.
-                auto indexCount =
-                    static_cast<int32_t>(index_array.GetIndexCount());
-                uint32_t type;
-                switch (index_array.GetIndexType()) {
-                    case IndexDataType::kIndexDataTypeInt8:
-                        type = GL_UNSIGNED_BYTE;
+                uint32_t mode;
+                switch (pMesh->GetPrimitiveType()) {
+                    case PrimitiveType::kPrimitiveTypePointList:
+                        mode = GL_POINTS;
                         break;
-                    case IndexDataType::kIndexDataTypeInt16:
-                        type = GL_UNSIGNED_SHORT;
+                    case PrimitiveType::kPrimitiveTypeLineList:
+                        mode = GL_LINES;
                         break;
-                    case IndexDataType::kIndexDataTypeInt32:
-                        type = GL_UNSIGNED_INT;
+                    case PrimitiveType::kPrimitiveTypeLineStrip:
+                        mode = GL_LINE_STRIP;
+                        break;
+                    case PrimitiveType::kPrimitiveTypeTriList:
+                        mode = GL_TRIANGLES;
+                        break;
+                    case PrimitiveType::kPrimitiveTypeTriStrip:
+                        mode = GL_TRIANGLE_STRIP;
+                        break;
+                    case PrimitiveType::kPrimitiveTypeTriFan:
+                        mode = GL_TRIANGLE_FAN;
                         break;
                     default:
-                        // not supported by OpenGL
-                        cerr << "Error: Unsupported Index Type " << index_array
-                             << endl;
-                        cerr << "Mesh: " << *pMesh << endl;
-                        cerr << "Geometry: " << *pGeometry << endl;
+                        // ignore
                         continue;
                 }
 
-                m_Buffers.push_back(buffer_id);
+                for (uint32_t i = 0; i < indexGroupCount; i++) {
+                    // Generate an ID for the index buffer.
+                    glGenBuffers(1, &buffer_id);
 
-                auto dbc = MakeEngineShared<OpenGLDrawBatchContext>();
-                dbc->skinnedBuffers = skinnedBuffers;
+                    const SceneObjectIndexArray& index_array =
+                        pMesh->GetIndexArray(i);
+                    const auto index_array_size = index_array.GetDataSize();
+                    const auto index_array_data = index_array.GetData();
 
-                const auto material_index = index_array.GetMaterialIndex();
-                const auto& material_key =
-                    pGeometryNode->GetMaterialRef(material_index);
-                const auto material = scene.GetMaterial(material_key);
-                if (material) {
-                    function<Texture2D(const string, const shared_ptr<Image>&)>
-                        upload_texture = [this](
-                                             const string& texture_key,
-                                             const shared_ptr<Image>& texture) {
-                            GLuint texture_id;
-                            Texture2D texture_out;
+                    // Bind the index buffer and load the index data into it.
+                    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, buffer_id);
+                    glBufferData(GL_ELEMENT_ARRAY_BUFFER, index_array_size,
+                                 index_array_data, GL_STATIC_DRAW);
 
-                            glGenTextures(1, &texture_id);
-                            glBindTexture(GL_TEXTURE_2D, texture_id);
-                            uint32_t format, internal_format, type;
-                            getOpenGLTextureFormat(*texture, format,
-                                                   internal_format, type);
-                            if (texture->compressed) {
-                                glCompressedTexImage2D(
-                                    GL_TEXTURE_2D, 0, internal_format,
-                                    texture->Width, texture->Height, 0,
-                                    static_cast<int32_t>(texture->data_size),
-                                    texture->data);
-                            } else {
-                                glTexImage2D(GL_TEXTURE_2D, 0, internal_format,
-                                             texture->Width, texture->Height, 0,
-                                             format, type, texture->data);
-                            }
+                    // Set the number of indices in the index array.
+                    auto indexCount =
+                        static_cast<int32_t>(index_array.GetIndexCount());
+                    uint32_t type;
+                    switch (index_array.GetIndexType()) {
+                        case IndexDataType::kIndexDataTypeInt8:
+                            type = GL_UNSIGNED_BYTE;
+                            break;
+                        case IndexDataType::kIndexDataTypeInt16:
+                            type = GL_UNSIGNED_SHORT;
+                            break;
+                        case IndexDataType::kIndexDataTypeInt32:
+                            type = GL_UNSIGNED_INT;
+                            break;
+                        default:
+                            // not supported by OpenGL
+                            cerr << "Error: Unsupported Index Type " << index_array
+                                 << endl;
+                            cerr << "Mesh: " << *pMesh << endl;
+                            cerr << "Geometry: " << *pGeometry << endl;
+                            continue;
+                    }
 
-                            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S,
-                                            GL_REPEAT);
-                            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T,
-                                            GL_REPEAT);
-                            glTexParameteri(GL_TEXTURE_2D,
-                                            GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-                            glTexParameteri(GL_TEXTURE_2D,
-                                            GL_TEXTURE_MIN_FILTER,
-                                            GL_LINEAR_MIPMAP_LINEAR);
-                            glGenerateMipmap(GL_TEXTURE_2D);
+                    m_Buffers.push_back(buffer_id);
 
-                            glBindTexture(GL_TEXTURE_2D, 0);
+                    auto dbc = MakeEngineShared<OpenGLDrawBatchContext>();
+                    dbc->skinnedBuffers = skinnedBuffers;
 
-                            texture_out.handler = static_cast<TextureHandler>(texture_id);
-                            texture_out.format = internal_format;
-                            texture_out.pixel_format = texture->pixel_format;
-                            texture_out.width = texture->Width;
-                            texture_out.height = texture->Height;
+                    const auto material_index = index_array.GetMaterialIndex();
+                    const auto& material_key =
+                        pGeometryNode->GetMaterialRef(material_index);
+                    const auto material = scene.GetMaterial(material_key);
+                    if (material) {
+                        function<Texture2D(const string, const shared_ptr<Image>&)>
+                            upload_texture = [this](
+                                                 const string& texture_key,
+                                                 const shared_ptr<Image>& texture) {
+                                GLuint texture_id;
+                                Texture2D texture_out;
 
-                            m_Textures.push_back(texture_out);
-                            return texture_out;
+                                glGenTextures(1, &texture_id);
+                                glBindTexture(GL_TEXTURE_2D, texture_id);
+                                uint32_t format, internal_format, type;
+                                getOpenGLTextureFormat(*texture, format,
+                                                       internal_format, type);
+                                if (texture->compressed) {
+                                    glCompressedTexImage2D(
+                                        GL_TEXTURE_2D, 0, internal_format,
+                                        texture->Width, texture->Height, 0,
+                                        static_cast<int32_t>(texture->data_size),
+                                        texture->data);
+                                } else {
+                                    glTexImage2D(GL_TEXTURE_2D, 0, internal_format,
+                                                 texture->Width, texture->Height, 0,
+                                                 format, type, texture->data);
+                                }
+
+                                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S,
+                                                GL_REPEAT);
+                                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T,
+                                                GL_REPEAT);
+                                glTexParameteri(GL_TEXTURE_2D,
+                                                GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+                                glTexParameteri(GL_TEXTURE_2D,
+                                                GL_TEXTURE_MIN_FILTER,
+                                                GL_LINEAR_MIPMAP_LINEAR);
+                                glGenerateMipmap(GL_TEXTURE_2D);
+
+                                glBindTexture(GL_TEXTURE_2D, 0);
+
+                                texture_out.handler = static_cast<TextureHandler>(texture_id);
+                                texture_out.format = internal_format;
+                                texture_out.pixel_format = texture->pixel_format;
+                                texture_out.width = texture->Width;
+                                texture_out.height = texture->Height;
+
+                                m_Textures.push_back(texture_out);
+                                return texture_out;
+                            };
+
+                        const auto pixels = GetMaterialSolidPixels(*material);
+                        auto solid_texture = [&](const std::array<uint8_t, 4>& pixel,
+                                                 const char* slot) {
+                            return upload_texture(
+                                material->GetName() + "#solid#" + slot,
+                                std::make_shared<Image>(MakeSolidImage(pixel)));
                         };
 
-                    // base color / albedo
-                    const auto& color = material->GetBaseColor();
-                    if (color.ValueMap) {
-                        const auto& texture_key = color.ValueMap->GetName();
-                        const auto& image = color.ValueMap->GetTextureImage();
-                        if (image) {
+                        // base color / albedo
+                        const auto& color = material->GetBaseColor();
+                        if (color.ValueMap) {
+                            const auto& texture_key = color.ValueMap->GetName();
+                            const auto& image = color.ValueMap->GetTextureImage();
+                            if (image) {
+                                dbc->material.diffuseMap =
+                                    upload_texture(texture_key, image);
+                            }
+                        } else {
                             dbc->material.diffuseMap =
-                                upload_texture(texture_key, image);
+                                solid_texture(pixels.diffuse, "diffuse");
                         }
-                    }
 
-                    // normal
-                    const auto& normal = material->GetNormal();
-                    if (normal.ValueMap) {
-                        const auto& texture_key = normal.ValueMap->GetName();
-                        const auto& image = normal.ValueMap->GetTextureImage();
-                        if (image) {
+                        // normal
+                        const auto& normal = material->GetNormal();
+                        if (normal.ValueMap) {
+                            const auto& texture_key = normal.ValueMap->GetName();
+                            const auto& image = normal.ValueMap->GetTextureImage();
+                            if (image) {
+                                dbc->material.normalMap =
+                                    upload_texture(texture_key, image);
+                            }
+                        } else {
                             dbc->material.normalMap =
-                                upload_texture(texture_key, image);
+                                solid_texture(pixels.normal, "normal");
                         }
-                    }
 
-                    // metallic
-                    const auto& metallic = material->GetMetallic();
-                    if (metallic.ValueMap) {
-                        const auto& texture_key = metallic.ValueMap->GetName();
-                        const auto& image =
-                            metallic.ValueMap->GetTextureImage();
-                        if (image) {
+                        // metallic
+                        const auto& metallic = material->GetMetallic();
+                        if (metallic.ValueMap) {
+                            const auto& texture_key = metallic.ValueMap->GetName();
+                            const auto& image =
+                                metallic.ValueMap->GetTextureImage();
+                            if (image) {
+                                dbc->material.metallicMap =
+                                    upload_texture(texture_key, image);
+                            }
+                        } else {
                             dbc->material.metallicMap =
-                                upload_texture(texture_key, image);
+                                solid_texture(pixels.metallic, "metallic");
                         }
-                    }
 
-                    // roughness
-                    const auto& roughness = material->GetRoughness();
-                    if (roughness.ValueMap) {
-                        const auto& texture_key = roughness.ValueMap->GetName();
-                        const auto& image =
-                            roughness.ValueMap->GetTextureImage();
-                        if (image) {
+                        // roughness
+                        const auto& roughness = material->GetRoughness();
+                        if (roughness.ValueMap) {
+                            const auto& texture_key = roughness.ValueMap->GetName();
+                            const auto& image =
+                                roughness.ValueMap->GetTextureImage();
+                            if (image) {
+                                dbc->material.roughnessMap =
+                                    upload_texture(texture_key, image);
+                            }
+                        } else {
                             dbc->material.roughnessMap =
-                                upload_texture(texture_key, image);
+                                solid_texture(pixels.roughness, "roughness");
                         }
-                    }
 
-                    // ao
-                    const auto& ao = material->GetAO();
-                    if (ao.ValueMap) {
-                        const auto& texture_key = ao.ValueMap->GetName();
-                        const auto& image = ao.ValueMap->GetTextureImage();
-                        if (image) {
-                            dbc->material.aoMap =
-                                upload_texture(texture_key, image);
+                        // ao
+                        const auto& ao = material->GetAO();
+                        if (ao.ValueMap) {
+                            const auto& texture_key = ao.ValueMap->GetName();
+                            const auto& image = ao.ValueMap->GetTextureImage();
+                            if (image) {
+                                dbc->material.aoMap =
+                                    upload_texture(texture_key, image);
+                            }
+                        } else {
+                            dbc->material.aoMap = solid_texture(pixels.ao, "ao");
                         }
-                    }
 
-                    // height map
-                    const auto& heightmap = material->GetHeight();
-                    if (heightmap.ValueMap) {
-                        const auto& texture_key = heightmap.ValueMap->GetName();
-                        const auto& image =
-                            heightmap.ValueMap->GetTextureImage();
-                        if (image) {
+                        // height map
+                        const auto& heightmap = material->GetHeight();
+                        if (heightmap.ValueMap) {
+                            const auto& texture_key = heightmap.ValueMap->GetName();
+                            const auto& image =
+                                heightmap.ValueMap->GetTextureImage();
+                            if (image) {
+                                dbc->material.heightMap =
+                                    upload_texture(texture_key, image);
+                            }
+                        } else {
                             dbc->material.heightMap =
-                                upload_texture(texture_key, image);
+                                solid_texture(pixels.height, "height");
                         }
                     }
-                }
 
-                glBindVertexArray(0);
+                    glBindVertexArray(0);
 
-                dbc->batchIndex = batch_index++;
-                dbc->vao = vao;
-                dbc->mode = mode;
-                dbc->type = type;
-                dbc->count = indexCount;
-                dbc->node = pGeometryNode;
+                    dbc->batchIndex = batch_index++;
+                    dbc->meshLOD = static_cast<uint32_t>(meshLod);
+                    dbc->vao = vao;
+                    dbc->mode = mode;
+                    dbc->type = type;
+                    dbc->count = indexCount;
+                    dbc->node = pGeometryNode;
 
-                for (int32_t n = 0;
-                     n < GfxConfiguration::kMaxInFlightFrameCount; n++) {
-                    m_Frames[n].batchContexts.push_back(dbc);
+                    for (int32_t n = 0;
+                         n < GfxConfiguration::kMaxInFlightFrameCount; n++) {
+                        m_Frames[n].batchContexts.push_back(dbc);
+                    }
                 }
             }
         }
@@ -633,6 +667,10 @@ void OpenGLGraphicsManagerCommonBase::EndScene() {
             glDeleteBuffers(1, &m_uboShadowMatricesConstant[i]);
             m_uboShadowMatricesConstant[i] = 0;
         }
+        if (m_instanceTransformBuffers[i]) {
+            glDeleteBuffers(1, &m_instanceTransformBuffers[i]);
+            m_instanceTransformBuffers[i] = 0;
+        }
     }
 
     if (m_SkyBoxDrawBatchContext.vao) {
@@ -651,6 +689,29 @@ void OpenGLGraphicsManagerCommonBase::EndScene() {
 
 void OpenGLGraphicsManagerCommonBase::BeginFrame(Frame& frame) {
     GraphicsManager::BeginFrame(frame);
+
+    if (frame.instanceTransformData.empty() ||
+        frame.instanceTransformRanges.size() != frame.batchContexts.size() ||
+        frame.frameIndex < 0 ||
+        frame.frameIndex >= GfxConfiguration::kMaxInFlightFrameCount) {
+        throw std::logic_error("Invalid OpenGL instance transform frame data");
+    }
+    if (frame.instanceTransformData.size() >
+        static_cast<size_t>((std::numeric_limits<GLsizeiptr>::max)()) /
+            sizeof(frame.instanceTransformData.front())) {
+        throw std::overflow_error("OpenGL instance transform stream is too large");
+    }
+    auto& instanceBuffer = m_instanceTransformBuffers[frame.frameIndex];
+    if (!instanceBuffer) glGenBuffers(1, &instanceBuffer);
+    if (!instanceBuffer) {
+        throw std::runtime_error("OpenGL instance transform buffer allocation failed");
+    }
+    glBindBuffer(GL_ARRAY_BUFFER, instanceBuffer);
+    glBufferData(GL_ARRAY_BUFFER,
+                 static_cast<GLsizeiptr>(frame.instanceTransformData.size() *
+                                         sizeof(frame.instanceTransformData.front())),
+                 frame.instanceTransformData.data(), GL_DYNAMIC_DRAW);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
 
     for (const auto& context : frame.batchContexts) {
         if (!context->skinnedVertices) continue;
@@ -841,9 +902,12 @@ void OpenGLGraphicsManagerCommonBase::SetPerFrameConstants(
 
     glBindBuffer(GL_UNIFORM_BUFFER, m_uboDrawFrameConstant[m_nFrameIndex]);
 
-    auto constants = static_cast<PerFrameConstants>(context);
+    std::array<std::byte, kSizePerFrameConstantBuffer> constants{};
+    std::memcpy(constants.data(),
+                static_cast<const PerFrameConstants*>(&context),
+                sizeof(PerFrameConstants));
 
-    glBufferData(GL_UNIFORM_BUFFER, kSizePerFrameConstantBuffer, &constants,
+    glBufferData(GL_UNIFORM_BUFFER, constants.size(), constants.data(),
                  GL_DYNAMIC_DRAW);
 
     glBindBuffer(GL_UNIFORM_BUFFER, 0);
@@ -871,19 +935,33 @@ void OpenGLGraphicsManagerCommonBase::SetPerBatchConstants(
     glBindBuffer(GL_UNIFORM_BUFFER, m_uboDrawBatchConstant[m_nFrameIndex]);
 
     const auto& constant = static_cast<const PerBatchConstants&>(context);
+    std::array<std::byte, kSizePerBatchConstantBuffer> constants{};
+    std::memcpy(constants.data(), &constant, sizeof(PerBatchConstants));
 
-    glBufferData(GL_UNIFORM_BUFFER, kSizePerBatchConstantBuffer, &constant,
+    glBufferData(GL_UNIFORM_BUFFER, constants.size(), constants.data(),
                  GL_DYNAMIC_DRAW);
 
     glBindBuffer(GL_UNIFORM_BUFFER, 0);
 }
 
 void OpenGLGraphicsManagerCommonBase::DrawBatch(const Frame& frame) {
-    for (auto& pDbc : frame.batchContexts) {
+    for (size_t batchIndex = 0; batchIndex < frame.batchContexts.size();
+         ++batchIndex) {
+        const auto& pDbc = frame.batchContexts[batchIndex];
         if (!pDbc->node->Visible()) continue;
+        if (pDbc->meshLOD != SelectDrawBatchMeshLOD(frame, *pDbc)) continue;
+        const auto& instanceRange = frame.instanceTransformRanges.at(batchIndex);
+        if (!instanceRange.count) continue;
         SetPerBatchConstants(*pDbc);
 
         const auto& dbc = dynamic_cast<const OpenGLDrawBatchContext&>(*pDbc);
+        if (instanceRange.offset > frame.instanceTransformData.size() ||
+            instanceRange.count >
+                frame.instanceTransformData.size() - instanceRange.offset ||
+            instanceRange.count >
+                static_cast<uint32_t>((std::numeric_limits<GLsizei>::max)())) {
+            throw std::logic_error("Invalid OpenGL draw batch instance range");
+        }
 
         // Bind textures
         setShaderParameter("SPIRV_Cross_CombineddiffuseMapsamp0", 0);
@@ -911,8 +989,24 @@ void OpenGLGraphicsManagerCommonBase::DrawBatch(const Frame& frame) {
         glBindTexture(GL_TEXTURE_2D, dbc.material.heightMap.handler);
 
         glBindVertexArray(dbc.vao);
+        glBindBuffer(GL_ARRAY_BUFFER,
+                     m_instanceTransformBuffers[frame.frameIndex]);
+        const auto baseOffset =
+            static_cast<size_t>(instanceRange.offset) *
+            sizeof(frame.instanceTransformData.front());
+        for (GLuint row = 0; row < 4; ++row) {
+            const auto attribute = 4 + row;
+            const auto byteOffset = baseOffset + row * 4 * sizeof(float);
+            glEnableVertexAttribArray(attribute);
+            glVertexAttribPointer(
+                attribute, 4, GL_FLOAT, GL_FALSE,
+                static_cast<GLsizei>(sizeof(frame.instanceTransformData.front())),
+                reinterpret_cast<const void*>(byteOffset));
+            glVertexAttribDivisor(attribute, 1);
+        }
 
-        glDrawElements(dbc.mode, dbc.count, dbc.type, nullptr);
+        glDrawElementsInstanced(dbc.mode, dbc.count, dbc.type, nullptr,
+                                static_cast<GLsizei>(instanceRange.count));
     }
 
     glBindVertexArray(0);

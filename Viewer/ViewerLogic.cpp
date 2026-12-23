@@ -30,8 +30,20 @@ int ViewerLogic::Initialize() {
 
     // options such as "-screenshot <path>" are consumed elsewhere; skip them
     std::string scene_filename;
+    std::string vegetation_catalog;
+    std::string vegetation_species;
     for (int i = 1; i < m_pApp->GetCommandLineArgumentsCount(); i++) {
         std::string arg = m_pApp->GetCommandLineArgument(i);
+        if (arg == "-vegetation") {
+            if (i + 2 >= m_pApp->GetCommandLineArgumentsCount()) {
+                cerr << "[ViewerLogic] -vegetation requires a catalog and "
+                        "species ID\n";
+                return -1;
+            }
+            vegetation_catalog = m_pApp->GetCommandLineArgument(++i);
+            vegetation_species = m_pApp->GetCommandLineArgument(++i);
+            continue;
+        }
         if (arg == "-sceneCycle") {
             if (++i >= m_pApp->GetCommandLineArgumentsCount()) {
                 cerr << "[ViewerLogic] -sceneCycle requires 0, 1 or 2\n";
@@ -92,7 +104,12 @@ int ViewerLogic::Initialize() {
         result = m_Scenes.LoadScene("Scene/splash.ogex");
     }
 
-    return result;
+    if (result != 0) return result;
+    if (!vegetation_catalog.empty()) {
+        return m_Scenes.LoadVegetationSpecies(vegetation_catalog.c_str(),
+                                              vegetation_species.c_str());
+    }
+    return 0;
 }
 
 void ViewerLogic::Finalize() { cout << "[ViewerLogic] Finalize" << endl; }
