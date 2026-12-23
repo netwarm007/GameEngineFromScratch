@@ -1,4 +1,5 @@
 #include "OpenGLGraphicsManagerCommonBase.hpp"
+#include "MaterialSolidTextures.hpp"
 #include "SceneSkinning.hpp"
 
 #include <algorithm>
@@ -7,6 +8,7 @@
 #include <functional>
 #include <iostream>
 #include <limits>
+#include <memory>
 #include <sstream>
 #include <stdexcept>
 
@@ -361,6 +363,14 @@ void OpenGLGraphicsManagerCommonBase::initializeGeometries(const Scene& scene) {
                                 return texture_out;
                             };
 
+                        const auto pixels = GetMaterialSolidPixels(*material);
+                        auto solid_texture = [&](const std::array<uint8_t, 4>& pixel,
+                                                 const char* slot) {
+                            return upload_texture(
+                                material->GetName() + "#solid#" + slot,
+                                std::make_shared<Image>(MakeSolidImage(pixel)));
+                        };
+
                         // base color / albedo
                         const auto& color = material->GetBaseColor();
                         if (color.ValueMap) {
@@ -370,6 +380,9 @@ void OpenGLGraphicsManagerCommonBase::initializeGeometries(const Scene& scene) {
                                 dbc->material.diffuseMap =
                                     upload_texture(texture_key, image);
                             }
+                        } else {
+                            dbc->material.diffuseMap =
+                                solid_texture(pixels.diffuse, "diffuse");
                         }
 
                         // normal
@@ -381,6 +394,9 @@ void OpenGLGraphicsManagerCommonBase::initializeGeometries(const Scene& scene) {
                                 dbc->material.normalMap =
                                     upload_texture(texture_key, image);
                             }
+                        } else {
+                            dbc->material.normalMap =
+                                solid_texture(pixels.normal, "normal");
                         }
 
                         // metallic
@@ -393,6 +409,9 @@ void OpenGLGraphicsManagerCommonBase::initializeGeometries(const Scene& scene) {
                                 dbc->material.metallicMap =
                                     upload_texture(texture_key, image);
                             }
+                        } else {
+                            dbc->material.metallicMap =
+                                solid_texture(pixels.metallic, "metallic");
                         }
 
                         // roughness
@@ -405,6 +424,9 @@ void OpenGLGraphicsManagerCommonBase::initializeGeometries(const Scene& scene) {
                                 dbc->material.roughnessMap =
                                     upload_texture(texture_key, image);
                             }
+                        } else {
+                            dbc->material.roughnessMap =
+                                solid_texture(pixels.roughness, "roughness");
                         }
 
                         // ao
@@ -416,6 +438,8 @@ void OpenGLGraphicsManagerCommonBase::initializeGeometries(const Scene& scene) {
                                 dbc->material.aoMap =
                                     upload_texture(texture_key, image);
                             }
+                        } else {
+                            dbc->material.aoMap = solid_texture(pixels.ao, "ao");
                         }
 
                         // height map
@@ -428,6 +452,9 @@ void OpenGLGraphicsManagerCommonBase::initializeGeometries(const Scene& scene) {
                                 dbc->material.heightMap =
                                     upload_texture(texture_key, image);
                             }
+                        } else {
+                            dbc->material.heightMap =
+                                solid_texture(pixels.height, "height");
                         }
                     }
 

@@ -3,6 +3,7 @@
 #include "Metal2RHI.h"
 #include "MetalView.h"
 #include "Metal2GraphicsManager.h"
+#include "MaterialSolidTextures.hpp"
 #include "imgui_impl_metal.h"
 
 using namespace My;
@@ -167,6 +168,17 @@ void Metal2GraphicsManager::initializeGeometries(const Scene& scene) {
                 if (it == material_map.end()) {
                     // load material textures
                     if (material) {
+                        const auto pixels = GetMaterialSolidPixels(*material);
+                        auto solid_texture = [&](const std::array<uint8_t, 4>& pixel,
+                                                 const char* slot) {
+                            (void)slot;
+                            auto image = MakeSolidImage(pixel);
+                            adjust_image(image);
+                            auto texture = [m_pRHI createMaterialTexture:image];
+                            m_Textures.push_back(texture);
+                            return texture;
+                        };
+
                         if (auto& texture = material->GetBaseColor().ValueMap) {
                             auto image = texture->GetTextureImage();
                             if (image) {
@@ -174,6 +186,8 @@ void Metal2GraphicsManager::initializeGeometries(const Scene& scene) {
                                 dbc->material.diffuseMap = [m_pRHI createMaterialTexture:*image];
                                 m_Textures.push_back(dbc->material.diffuseMap);
                             }
+                        } else {
+                            dbc->material.diffuseMap = solid_texture(pixels.diffuse, "diffuse");
                         }
 
                         if (auto& texture = material->GetNormal().ValueMap) {
@@ -183,6 +197,8 @@ void Metal2GraphicsManager::initializeGeometries(const Scene& scene) {
                                 dbc->material.normalMap = [m_pRHI createMaterialTexture:*image];
                                 m_Textures.push_back(dbc->material.normalMap);
                             }
+                        } else {
+                            dbc->material.normalMap = solid_texture(pixels.normal, "normal");
                         }
 
                         if (auto& texture = material->GetMetallic().ValueMap) {
@@ -192,6 +208,8 @@ void Metal2GraphicsManager::initializeGeometries(const Scene& scene) {
                                 dbc->material.metallicMap = [m_pRHI createMaterialTexture:*image];
                                 m_Textures.push_back(dbc->material.metallicMap);
                             }
+                        } else {
+                            dbc->material.metallicMap = solid_texture(pixels.metallic, "metallic");
                         }
 
                         if (auto& texture = material->GetRoughness().ValueMap) {
@@ -201,6 +219,8 @@ void Metal2GraphicsManager::initializeGeometries(const Scene& scene) {
                                 dbc->material.roughnessMap = [m_pRHI createMaterialTexture:*image];
                                 m_Textures.push_back(dbc->material.roughnessMap);
                             }
+                        } else {
+                            dbc->material.roughnessMap = solid_texture(pixels.roughness, "roughness");
                         }
 
                         if (auto& texture = material->GetAO().ValueMap) {
@@ -210,6 +230,8 @@ void Metal2GraphicsManager::initializeGeometries(const Scene& scene) {
                                 dbc->material.aoMap = [m_pRHI createMaterialTexture:*image];
                                 m_Textures.push_back(dbc->material.aoMap);
                             }
+                        } else {
+                            dbc->material.aoMap = solid_texture(pixels.ao, "ao");
                         }
 
                         material_map.emplace(material_key, dbc->material);

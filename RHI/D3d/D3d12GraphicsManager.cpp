@@ -1,4 +1,5 @@
 #include "D3d12GraphicsManager.hpp"
+#include "MaterialSolidTextures.hpp"
 #include "SceneSkinning.hpp"
 
 #include <objbase.h>
@@ -562,12 +563,38 @@ void D3d12GraphicsManager::initializeGeometries(const Scene& scene) {
                             auto it = m_materialTextures.find(texture->GetName());
                             if (it != m_materialTextures.end()) target = it->second;
                         };
-                        loadTexture(material->GetBaseColor().ValueMap, dbc->material.diffuseMap);
-                        loadTexture(material->GetNormal().ValueMap, dbc->material.normalMap);
-                        loadTexture(material->GetMetallic().ValueMap, dbc->material.metallicMap);
-                        loadTexture(material->GetRoughness().ValueMap, dbc->material.roughnessMap);
-                        loadTexture(material->GetAO().ValueMap, dbc->material.aoMap);
-                        loadTexture(material->GetHeight().ValueMap, dbc->material.heightMap);
+                        const auto pixels = GetMaterialSolidPixels(*material);
+                        auto resolveTexture = [&](const auto& texture,
+                                                  const std::array<uint8_t, 4>& solid,
+                                                  const char* slot, Texture2D& target) {
+                            if (texture) {
+                                loadTexture(texture, target);
+                                return;
+                            }
+                            const auto cacheKey = material_key + "#solid#" + slot;
+                            const auto cached = m_materialTextures.find(cacheKey);
+                            if (cached != m_materialTextures.end()) {
+                                target = cached->second;
+                                return;
+                            }
+                            auto image = MakeSolidImage(solid);
+                            auto uploaded = UploadTexture(image);
+                            m_Textures.push_back(uploaded);
+                            m_materialTextures.emplace(cacheKey, uploaded);
+                            target = uploaded;
+                        };
+                        resolveTexture(material->GetBaseColor().ValueMap, pixels.diffuse,
+                                       "diffuse", dbc->material.diffuseMap);
+                        resolveTexture(material->GetNormal().ValueMap, pixels.normal,
+                                       "normal", dbc->material.normalMap);
+                        resolveTexture(material->GetMetallic().ValueMap, pixels.metallic,
+                                       "metallic", dbc->material.metallicMap);
+                        resolveTexture(material->GetRoughness().ValueMap, pixels.roughness,
+                                       "roughness", dbc->material.roughnessMap);
+                        resolveTexture(material->GetAO().ValueMap, pixels.ao,
+                                       "ao", dbc->material.aoMap);
+                        resolveTexture(material->GetHeight().ValueMap, pixels.height,
+                                       "height", dbc->material.heightMap);
                     }
 
                     dbc->node = pGeometryNode;
