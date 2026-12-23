@@ -1,7 +1,7 @@
 #include "cbuffer.h"
 #include "vsoutput.h.hlsl"
 
-cube_vert_output skybox_vert_main(a2v_pos_only a)
+cube_vert_output skybox_vert_main(a2v_skybox a)
 {
     cube_vert_output o;
     o.uvw = a.inputPosition.xyz;

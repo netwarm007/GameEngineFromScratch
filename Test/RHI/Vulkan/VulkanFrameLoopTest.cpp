@@ -319,6 +319,9 @@ void RunNativeGui() {
             window.Size(width, height);
             io.DisplaySize = {static_cast<float>(width), static_cast<float>(height)};
             auto& current = graphics.CurrentFrame();
+            std::string instanceTransformError;
+            Require(PrepareFrameInstanceTransformData(current, instanceTransformError),
+                    ("Vulkan frame loop instance transform preparation failed: " + instanceTransformError).c_str());
             graphics.BeginFrame(current);
             ImGui::NewFrame();
             ImGui::GetBackgroundDrawList()->AddImage(

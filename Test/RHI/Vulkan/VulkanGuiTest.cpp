@@ -165,6 +165,9 @@ void RunManager(VulkanRHI& rhi, VulkanRHI::Texture& target, vk::RenderPass pass,
         auto& current = graphics.CurrentFrame();
         current.frameIndex = frame;
         current.frameContext.numLights = 0;
+        std::string instanceTransformError;
+        Require(PrepareFrameInstanceTransformData(current, instanceTransformError),
+                ("Vulkan GUI test instance transform preparation failed: " + instanceTransformError).c_str());
         graphics.BeginFrame(current);
         if (!frame) {
             auto icon = graphics.CreateTexture(image);

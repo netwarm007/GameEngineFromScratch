@@ -159,6 +159,12 @@ struct a2v_cube {
     Vector3f inputUVW SEMANTIC(TEXCOORD);
 };
 
+// Skybox draws read only the position and never bind an instance stream, so
+// their input signature must not declare the shared instance rows.
+struct a2v_skybox {
+    Vector3f inputPosition SEMANTIC(POSITION);
+};
+
 #ifndef __cplusplus
 Matrix4X4f GetInstanceTransform(a2v a) {
     Matrix4X4f transform;
