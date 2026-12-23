@@ -322,13 +322,22 @@ P0 remains a tooling/asset milestone, not proof of engine runtime support.
   and the normal frame transform upload.
 - **P7 - Shared wind semantics:** a shared HLSL wind helper and CPU wind mode
   contract exist; cross-RHI integration and visual acceptance remain open.
-- **P8 - Three-platform verification:** pending exact-revision multi-platform
-  CI and visual artifacts. Local standalone vegetation tests pass; the full
-  engine build remains unverified because this worktree lacks configured
-  external dependencies. All 16 generated OGEX scenes parse with the native
-  OpenGEX dependency, and their repeat-generation hashes match. The engine
-  parser regression source compiles but still needs execution in the full
-  project test build. No PR or deliverable acceptance is claimed.
+- **P8 - Three-platform verification:** exact-revision CI is green. Pipeline
+  <https://app.circleci.com/pipelines/gh/netwarm007/GameEngineFromScratch/1283>
+  (workflow `build-and-test`, all 18 jobs, revision
+  `005b7866a0905e9a2949bf602b2a7d3b9f19597c`) passes on Windows, Linux and
+  macOS; the revision-specific record is
+  `docs/verification/005b7866a0905e9a2949bf602b2a7d3b9f19597c.md`. Local
+  verification on this Windows worktree (initialized `External` submodules
+  and configured dependencies): 95/96 `ctest` — the sole local failure is
+  `TEST_VulkanFrameLoop`, which needs `VK_EXT_surface_maintenance1`, absent
+  from this machine's AMD driver and present in all three CI platforms —
+  plus the standalone Vulkan ABI suite at 7/7. Real Viewer screenshots for
+  the revision are retained as `screenshots/vegetation-*.png` and were
+  reviewed with qianwen-vision: placement, lit bark/leaf color and the
+  ground shadow render on D3D12 and OpenGL with matching pixels. A pull
+  request from this branch completes the acceptance step; deliverable
+  acceptance remains with the reviewer.
 
 ### P5 renderer integration contract
 
@@ -371,11 +380,17 @@ not imply runtime or cross-platform acceptance:
 
 - **P3 materials:** the three atlases and masked material prototypes exist, but
   their final renderer/material hookup and alpha-edge, shadow, seasonal, and
-  tint visuals have not been accepted.
+  tint visuals have not been accepted. Color-only materials now resolve to
+  solid-color parameter fallbacks on every backend
+  (`Framework/SceneGraph/MaterialSolidTextures.hpp`), so authored diffuse,
+  roughness and neutral AO render instead of sampling unbound slots, but the
+  leaf/bark atlas textures and UVs are still missing.
 - **P4–P5 runtime/rendering:** the catalog/scene parser and batching paths are
   implemented, but catalog-driven GPU resource publication, full backend
   compilation, and end-to-end instance rendering remain unverified. The
-  10,000-placement test is not a GPU performance benchmark.
+  10,000-placement test is not a GPU performance benchmark. The color-only
+  material and zero-tangent fixes are verified by local D3D12/OpenGL Viewer
+  captures, not by a CI vegetation scene.
 - **P6 streaming:** chunk state transitions, cancellation, generation guards,
   and transactional placement publication are tested; the completion path is
   not connected to engine asset I/O and chunk-specific resource allocation is
@@ -383,18 +398,56 @@ not imply runtime or cross-platform acceptance:
 - **P7 wind/material behavior:** shared wind semantics and backend source paths
   are present, but shader/runtime behavior and visuals have not been verified
   across the enabled RHIs.
-- **P8 exact-revision CI:** the full configured build and test scope must pass
-  on Windows, Linux, and macOS for the exact revision.
-- **P8 visual evidence:** inspect and retain real Viewer screenshots for the
-  exact revision, covering visible placement, LODs, materials, shadows, and
-  wind on the applicable backends; source tests do not substitute for this.
-- **P8 PR and acceptance:** no PR or deliverable acceptance is claimed. Open a
-  PR only after the required CI and visual evidence are available, then finish
-  the project acceptance process.
-- **Local build limitation:** this Windows worktree has uninitialized
-  `External` submodules, including OpenAL and ImGui. The full CMake/Viewer build
-  therefore remains unavailable locally; the missing dependency checkout is
-  not evidence that the affected backends compile.
+- **P8 exact-revision CI — resolved at `005b7866`:** pipeline 1283 passes
+  the full configured scope on Windows, Linux and macOS; see
+  `docs/verification/005b7866a0905e9a2949bf602b2a7d3b9f19597c.md`.
+- **P8 visual evidence — resolved locally with limitations:** real Viewer
+  screenshots for the revision are retained under `screenshots/` and were
+  reviewed with qianwen-vision (placement, lit bark/leaf materials and the
+  ground shadow on D3D12 and OpenGL). Wind motion, LOD transitions and
+  Metal/Vulkan vegetation captures remain unverified: no CI job drives a
+  vegetation scene, and this machine's AMD Vulkan driver cannot run the
+  Viewer natively.
+- **P8 PR and acceptance:** the pull request is opened from this branch after
+  this documentation-only commit; deliverable acceptance (the reviewed
+  three-platform result plus review) remains with the reviewer.
+- **Local build limitation — resolved:** this worktree now has initialized
+  `External` submodules and configured Windows dependencies, so the full
+  CMake/Viewer build and the complete test suite run locally (see the P8
+  status bullet for results).
+
+## Visual quality roadmap (SpeedTree-style)
+
+The package proves deterministic assets and runtime integration, but the
+rendered look is still behind production vegetation middleware such as
+SpeedTree. The following phased follow-up work is grounded in NVIDIA GPU Gems
+3 chapter 4, "Next-Generation SpeedTree Rendering" (Kharlamov, Cantlay,
+Stepanenko); each phase keeps the standing acceptance rule of exact-revision
+three-platform CI plus retained, reviewed Viewer screenshots.
+
+1. **Textured leaf cards (P3 completion).** Emit UVs in the generator, bind
+   the existing prototype atlases with alpha cutout, and raise leaf-card
+   density and cluster placement — the current radiating-stick silhouette is
+   geometry, not shading. Every step below assumes this one.
+2. **Alpha-to-coverage with MSAA** (section 4.6): order-independent coverage
+   for cutout leaves removes edge scintillation during wind without depth
+   sorting; the engine already exposes `msaaSamples`.
+3. **Two-sided leaf lighting** (section 4.4.1): blend toward a transmitted
+   yellow hue when the view looks into the light and reduce specular on back
+   faces — a small `pbr.frag` change with a large realism payoff.
+4. **Leaf self-shadowing** (section 4.3.1): face leaf cards toward the light
+   in the shadow pass with a half-card translation, and shift the shadow
+   lookup along the view vector using a per-leaf coefficient texture so
+   planar cards do not produce streaks.
+5. **Specular stability** (section 4.4.2): fade specular with distance and
+   bias the normal-map mip level to stop distant shimmer.
+6. **Cascaded shadow maps** (section 4.3.2) with per-cascade update
+   frequency, once streaming (P6) produces larger scenes.
+7. **Silhouette detail** (section 4.2): geometry-shader fin extrusion with
+   height-trace clipping and distance falloff for trunk silhouettes, plus
+   relief mapping for bark parallax — the most expensive item, last.
+8. **HDR rendering** (section 4.5) belongs to the wider renderer roadmap
+   rather than this vegetation card.
 
 These are the implementation boundary and verification limits of this
 prototype. Do not describe the unverified backend, asset-visual, streaming-I/O,
