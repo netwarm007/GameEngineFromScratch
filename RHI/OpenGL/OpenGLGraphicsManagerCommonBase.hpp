@@ -105,6 +105,9 @@ class OpenGLGraphicsManagerCommonBase : public GraphicsManager {
     uint32_t m_uboDrawBatchConstant[GfxConfiguration::kMaxInFlightFrameCount] =
         {0};
     uint32_t
+        m_instanceTransformBuffers[GfxConfiguration::kMaxInFlightFrameCount] =
+            {0};
+    uint32_t
         m_uboShadowMatricesConstant[GfxConfiguration::kMaxInFlightFrameCount] =
             {0};
 

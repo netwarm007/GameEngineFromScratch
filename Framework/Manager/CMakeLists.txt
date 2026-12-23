@@ -8,7 +8,7 @@ target_link_libraries(SceneResources PUBLIC SceneGraph PRIVATE ImageDecoders)
 
 add_library(SceneServices AnimationManager.cpp SceneManager.cpp
         SelectionService.cpp)
-target_link_libraries(SceneServices PUBLIC SceneGraph)
+target_link_libraries(SceneServices PUBLIC SceneGraph Vegetation)
 
 add_library(SceneCamera SceneCamera.cpp)
 target_link_libraries(SceneCamera PUBLIC SceneGraph)
@@ -18,7 +18,7 @@ target_link_libraries(SceneLighting PUBLIC SceneGraph)
 
 add_library(RenderServices GraphicsManager.cpp)
 target_link_libraries(RenderServices PUBLIC SceneCamera SceneLighting
-    PRIVATE DrawPass DrawSubPass DispatchPass)
+    PRIVATE DrawPass DrawSubPass DispatchPass Vegetation)
 
 # The memory service sources live under Framework/System/Memory and are built by the
 # Memory target; Manager keeps the application/manager sources and links it publicly so

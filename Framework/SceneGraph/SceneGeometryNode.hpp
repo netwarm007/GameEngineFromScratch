@@ -1,5 +1,7 @@
 #pragma once
 #include <optional>
+#include <string>
+#include <utility>
 
 #include "BaseSceneNode.hpp"
 
@@ -11,6 +13,7 @@ class SceneGeometryNode : public SceneNode<SceneObjectGeometry> {
     bool m_bShadow;
     bool m_bMotionBlur;
     std::vector<std::string> m_Materials;
+    std::string m_VegetationSpeciesId;
     std::optional<Matrix4X4f> m_SimulationTransform;
     bool m_PhysicsEnabled{true};
 
@@ -59,6 +62,14 @@ class SceneGeometryNode : public SceneNode<SceneObjectGeometry> {
     }
 
     void ClearSimulationTransform() { m_SimulationTransform.reset(); }
+
+    void SetVegetationSpeciesId(std::string speciesId) {
+        m_VegetationSpeciesId = std::move(speciesId);
+    }
+
+    [[nodiscard]] const std::string& GetVegetationSpeciesId() const {
+        return m_VegetationSpeciesId;
+    }
 
     [[nodiscard]] Matrix4X4f GetRenderTransform() const {
         if (m_SimulationTransform) {

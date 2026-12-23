@@ -162,5 +162,10 @@ class D3d12GraphicsManager : public GraphicsManager {
     std::vector<D3d12RHI::VertexBuffer> m_VertexBuffers;
     std::array<D3d12RHI::ConstantBuffer, GfxConfiguration::kMaxInFlightFrameCount> m_PerFrameConstantBuffers{};
     std::array<D3d12RHI::ConstantBuffer, GfxConfiguration::kMaxInFlightFrameCount> m_PerBatchConstantBuffers{};
+    std::array<Microsoft::WRL::ComPtr<ID3D12Resource>,
+               GfxConfiguration::kMaxInFlightFrameCount>
+        m_InstanceTransformBuffers{};
+    std::array<uint64_t, GfxConfiguration::kMaxInFlightFrameCount>
+        m_InstanceTransformBufferSizes{};
 };
 }  // namespace My

@@ -3,8 +3,11 @@
 
 #include <objbase.h>
 
+#include <cstring>
 #include <iostream>
+#include <limits>
 #include <memory_resource>
+#include <stdexcept>
 #include <vector>
 
 #include "AssetLoader.hpp"
@@ -34,7 +37,7 @@ using namespace std;
 namespace {
 constexpr uint32_t kDescriptorsPerDraw = 14;
 constexpr uint32_t kMaxDrawDescriptors =
-    GfxConfiguration::kMaxSceneObjectCount *
+    GfxConfiguration::kMaxDrawBatchCount *
     (2 * GfxConfiguration::kMaxShadowMapCount +
      GfxConfiguration::kMaxCubeShadowMapCount + 1) * kDescriptorsPerDraw;
 }
@@ -141,7 +144,8 @@ int D3d12GraphicsManager::Initialize() {
     for (uint32_t i = 0; i < GfxConfiguration::kMaxInFlightFrameCount; i++) {
         m_PerFrameConstantBuffers[i].size = sizeof(PerFrameConstants);
         m_PerFrameConstantBuffers[i].buffer = rhi.CreateUniformBuffers(m_PerFrameConstantBuffers[i].size, L"Per Frame Constant Buffer");
-        m_PerBatchConstantBuffers[i].size = sizeof(PerBatchConstants) * GfxConfiguration::kMaxSceneObjectCount;
+        m_PerBatchConstantBuffers[i].size =
+            sizeof(PerBatchConstants) * GfxConfiguration::kMaxDrawBatchCount;
         m_PerBatchConstantBuffers[i].buffer = rhi.CreateUniformBuffers(m_PerBatchConstantBuffers[i].size, L"Per Batch Constant Buffer");
         m_LightBuffers[i].size = sizeof(LightInfo);
         m_LightBuffers[i].buffer = rhi.CreateUniformBuffers(sizeof(LightInfo), L"Light Buffer");
@@ -365,7 +369,15 @@ HRESULT D3d12GraphicsManager::CreatePSO(D3d12PipelineState& pipelineState) {
             {"TEXCOORD", 0, ::DXGI_FORMAT_R32G32_FLOAT, 2, 0,
              D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
             {"TANGENT", 0, ::DXGI_FORMAT_R32G32B32_FLOAT, 3, 0,
-             D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0}};
+             D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+            {"TEXCOORD", 4, ::DXGI_FORMAT_R32G32B32A32_FLOAT, 4, 0,
+             D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
+            {"TEXCOORD", 5, ::DXGI_FORMAT_R32G32B32A32_FLOAT, 4, 16,
+             D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
+            {"TEXCOORD", 6, ::DXGI_FORMAT_R32G32B32A32_FLOAT, 4, 32,
+             D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
+            {"TEXCOORD", 7, ::DXGI_FORMAT_R32G32B32A32_FLOAT, 4, 48,
+             D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1}};
 
         static const D3D12_INPUT_ELEMENT_DESC ied_simple[]{
             {"POSITION", 0, ::DXGI_FORMAT_R32G32B32_FLOAT, 0, 0,
@@ -381,7 +393,15 @@ HRESULT D3d12GraphicsManager::CreatePSO(D3d12PipelineState& pipelineState) {
 
         static const D3D12_INPUT_ELEMENT_DESC ied_pos_only[]{
             {"POSITION", 0, ::DXGI_FORMAT_R32G32B32_FLOAT, 0, 0,
-             D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0}};
+             D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+            {"TEXCOORD", 4, ::DXGI_FORMAT_R32G32B32A32_FLOAT, 4, 0,
+             D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
+            {"TEXCOORD", 5, ::DXGI_FORMAT_R32G32B32A32_FLOAT, 4, 16,
+             D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
+            {"TEXCOORD", 6, ::DXGI_FORMAT_R32G32B32A32_FLOAT, 4, 32,
+             D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
+            {"TEXCOORD", 7, ::DXGI_FORMAT_R32G32B32A32_FLOAT, 4, 48,
+             D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1}};
 
         // describe and create the graphics pipeline state object (PSO)
         D3D12_GRAPHICS_PIPELINE_STATE_DESC psod{};
@@ -469,85 +489,92 @@ void D3d12GraphicsManager::initializeGeometries(const Scene& scene) {
             const auto& pGeometry =
                 scene.GetGeometry(pGeometryNode->GetSceneObjectRef());
             my_assert(pGeometry);
-            const auto& pMesh = pGeometry->GetMesh().lock();
-            if (!pMesh) continue;
+            for (size_t meshLod = 0;; ++meshLod) {
+                const auto pMesh = pGeometry->GetMeshLOD(meshLod).lock();
+                if (!pMesh) break;
 
-            // Set the number of vertex properties.
-            const auto vertexPropertiesCount =
-                pMesh->GetVertexPropertiesCount();
+                // Set the number of vertex properties.
+                const auto vertexPropertiesCount =
+                    pMesh->GetVertexPropertiesCount();
 
-            const auto propertyOffset = m_VertexBuffers.size();
-            std::shared_ptr<DynamicSkinBuffers> skinBuffers;
-            if (pMesh->GetSkin()) {
-                skinBuffers = std::make_shared<DynamicSkinBuffers>();
-                skinBuffers->buffers.resize(vertexPropertiesCount);
-                skinBuffers->sizes.resize(vertexPropertiesCount);
-                for (uint32_t i = 0; i < vertexPropertiesCount; ++i) {
-                    const auto& array = pMesh->GetVertexPropertyArray(i);
-                    const auto& name = array.GetAttributeName();
-                    if (name != "position" && name != "normal" && name != "tangent") continue;
-                    const auto size = array.GetDataSize();
-                    D3D12_HEAP_PROPERTIES heap{};
-                    heap.Type = D3D12_HEAP_TYPE_UPLOAD;
-                    heap.CreationNodeMask = heap.VisibleNodeMask = 1;
-                    D3D12_RESOURCE_DESC desc{};
-                    desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-                    desc.Width = size * GfxConfiguration::kMaxInFlightFrameCount;
-                    desc.Height = 1;
-                    desc.DepthOrArraySize = 1;
-                    desc.MipLevels = 1;
-                    desc.SampleDesc.Count = 1;
-                    desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-                    if (FAILED(m_rhi.GetDevice()->CreateCommittedResource(
-                            &heap, D3D12_HEAP_FLAG_NONE, &desc,
-                            D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
-                            IID_PPV_ARGS(skinBuffers->buffers[i].GetAddressOf())))) {
-                        throw std::runtime_error("D3D12 skin vertex buffer allocation failed");
+                const auto propertyOffset = m_VertexBuffers.size();
+                std::shared_ptr<DynamicSkinBuffers> skinBuffers;
+                if (pMesh->GetSkin()) {
+                    skinBuffers = std::make_shared<DynamicSkinBuffers>();
+                    skinBuffers->buffers.resize(vertexPropertiesCount);
+                    skinBuffers->sizes.resize(vertexPropertiesCount);
+                    for (uint32_t i = 0; i < vertexPropertiesCount; ++i) {
+                        const auto& array = pMesh->GetVertexPropertyArray(i);
+                        const auto& name = array.GetAttributeName();
+                        if (name != "position" && name != "normal" && name != "tangent") continue;
+                        const auto size = array.GetDataSize();
+                        D3D12_HEAP_PROPERTIES heap{};
+                        heap.Type = D3D12_HEAP_TYPE_UPLOAD;
+                        heap.CreationNodeMask = heap.VisibleNodeMask = 1;
+                        D3D12_RESOURCE_DESC desc{};
+                        desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+                        desc.Width = size * GfxConfiguration::kMaxInFlightFrameCount;
+                        desc.Height = 1;
+                        desc.DepthOrArraySize = 1;
+                        desc.MipLevels = 1;
+                        desc.SampleDesc.Count = 1;
+                        desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+                        if (FAILED(m_rhi.GetDevice()->CreateCommittedResource(
+                                &heap, D3D12_HEAP_FLAG_NONE, &desc,
+                                D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
+                                IID_PPV_ARGS(skinBuffers->buffers[i].GetAddressOf())))) {
+                            throw std::runtime_error("D3D12 skin vertex buffer allocation failed");
+                        }
+                        skinBuffers->sizes[i] = size;
                     }
-                    skinBuffers->sizes[i] = size;
                 }
-            }
-            for (uint32_t i = 0; i < vertexPropertiesCount; i++) {
-                const SceneObjectVertexArray& v_property_array =
-                    pMesh->GetVertexPropertyArray(i);
-                CreateVertexBuffer(v_property_array);
-            }
-
-            for (size_t group = 0; group < pMesh->GetIndexGroupCount(); ++group) {
-                auto dbc = MakeEngineShared<D3dDrawBatchContext>();
-                dbc->skinBuffers = skinBuffers;
-                dbc->property_offset = propertyOffset;
-                const SceneObjectIndexArray& index_array = pMesh->GetIndexArray(group);
-                dbc->index_offset = CreateIndexBuffer(index_array);
-
-                const auto material_index = index_array.GetMaterialIndex();
-                const auto material_key =
-                    pGeometryNode->GetMaterialRef(material_index);
-                const auto& material = scene.GetMaterial(material_key);
-
-                dbc->batchIndex = batch_index++;
-                dbc->index_count = (UINT)index_array.GetIndexCount();
-                dbc->property_count = vertexPropertiesCount;
-
-                if (material) {
-                    auto loadTexture = [this](const auto& texture, Texture2D& target) {
-                        if (!texture) return;
-                        CreateTexture(*texture);
-                        auto it = m_materialTextures.find(texture->GetName());
-                        if (it != m_materialTextures.end()) target = it->second;
-                    };
-                    loadTexture(material->GetBaseColor().ValueMap, dbc->material.diffuseMap);
-                    loadTexture(material->GetNormal().ValueMap, dbc->material.normalMap);
-                    loadTexture(material->GetMetallic().ValueMap, dbc->material.metallicMap);
-                    loadTexture(material->GetRoughness().ValueMap, dbc->material.roughnessMap);
-                    loadTexture(material->GetAO().ValueMap, dbc->material.aoMap);
-                    loadTexture(material->GetHeight().ValueMap, dbc->material.heightMap);
+                for (uint32_t i = 0; i < vertexPropertiesCount; i++) {
+                    const SceneObjectVertexArray& v_property_array =
+                        pMesh->GetVertexPropertyArray(i);
+                    CreateVertexBuffer(v_property_array);
                 }
 
-                dbc->node = pGeometryNode;
+                for (size_t group = 0; group < pMesh->GetIndexGroupCount(); ++group) {
+                    if (batch_index >= GfxConfiguration::kMaxDrawBatchCount) {
+                        throw std::runtime_error(
+                            "D3D12 draw batch capacity exceeded");
+                    }
+                    auto dbc = MakeEngineShared<D3dDrawBatchContext>();
+                    dbc->skinBuffers = skinBuffers;
+                    dbc->property_offset = propertyOffset;
+                    const SceneObjectIndexArray& index_array = pMesh->GetIndexArray(group);
+                    dbc->index_offset = CreateIndexBuffer(index_array);
 
-                for (auto& frame : m_Frames) {
-                    frame.batchContexts.push_back(dbc);
+                    const auto material_index = index_array.GetMaterialIndex();
+                    const auto material_key =
+                        pGeometryNode->GetMaterialRef(material_index);
+                    const auto& material = scene.GetMaterial(material_key);
+
+                    dbc->batchIndex = batch_index++;
+                    dbc->meshLOD = static_cast<uint32_t>(meshLod);
+                    dbc->index_count = (UINT)index_array.GetIndexCount();
+                    dbc->property_count = vertexPropertiesCount;
+
+                    if (material) {
+                        auto loadTexture = [this](const auto& texture, Texture2D& target) {
+                            if (!texture) return;
+                            CreateTexture(*texture);
+                            auto it = m_materialTextures.find(texture->GetName());
+                            if (it != m_materialTextures.end()) target = it->second;
+                        };
+                        loadTexture(material->GetBaseColor().ValueMap, dbc->material.diffuseMap);
+                        loadTexture(material->GetNormal().ValueMap, dbc->material.normalMap);
+                        loadTexture(material->GetMetallic().ValueMap, dbc->material.metallicMap);
+                        loadTexture(material->GetRoughness().ValueMap, dbc->material.roughnessMap);
+                        loadTexture(material->GetAO().ValueMap, dbc->material.aoMap);
+                        loadTexture(material->GetHeight().ValueMap, dbc->material.heightMap);
+                    }
+
+                    dbc->node = pGeometryNode;
+
+                    for (auto& frame : m_Frames) {
+                        frame.batchContexts.push_back(dbc);
+                    }
                 }
             }
         }
@@ -648,6 +675,55 @@ void D3d12GraphicsManager::BeginFrame(Frame& frame) {
         m_pendingWidth = m_pendingHeight = 0;
     }
     rhi.BeginFrame();
+    if (frame.instanceTransformData.empty() ||
+        frame.instanceTransformRanges.size() != frame.batchContexts.size() ||
+        frame.frameIndex < 0 ||
+        frame.frameIndex >= GfxConfiguration::kMaxInFlightFrameCount) {
+        throw std::logic_error("Invalid D3D12 instance transform frame data");
+    }
+    const auto frameIndex = rhi.GetCurrentFrameIndex();
+    if (frameIndex != static_cast<uint32_t>(frame.frameIndex) ||
+        frameIndex >= m_InstanceTransformBuffers.size() ||
+        frame.instanceTransformData.size() >
+            (std::numeric_limits<uint64_t>::max)() /
+                sizeof(frame.instanceTransformData.front())) {
+        throw std::overflow_error("D3D12 instance transform stream is too large");
+    }
+    const auto transformByteCount =
+        static_cast<uint64_t>(frame.instanceTransformData.size()) *
+        sizeof(frame.instanceTransformData.front());
+    auto& instanceBuffer = m_InstanceTransformBuffers[frameIndex];
+    if (!instanceBuffer ||
+        m_InstanceTransformBufferSizes[frameIndex] < transformByteCount) {
+        D3D12_HEAP_PROPERTIES heap{};
+        heap.Type = D3D12_HEAP_TYPE_UPLOAD;
+        heap.CreationNodeMask = heap.VisibleNodeMask = 1;
+        D3D12_RESOURCE_DESC desc{};
+        desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+        desc.Width = transformByteCount;
+        desc.Height = 1;
+        desc.DepthOrArraySize = 1;
+        desc.MipLevels = 1;
+        desc.SampleDesc.Count = 1;
+        desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+        if (FAILED(rhi.GetDevice()->CreateCommittedResource(
+                &heap, D3D12_HEAP_FLAG_NONE, &desc,
+                D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
+                IID_PPV_ARGS(instanceBuffer.ReleaseAndGetAddressOf())))) {
+            throw std::runtime_error(
+                "D3D12 instance transform buffer allocation failed");
+        }
+        m_InstanceTransformBufferSizes[frameIndex] = transformByteCount;
+    }
+    void* instanceData = nullptr;
+    const D3D12_RANGE readRange{0, 0};
+    if (FAILED(instanceBuffer->Map(0, &readRange, &instanceData))) {
+        throw std::runtime_error("D3D12 instance transform buffer map failed");
+    }
+    std::memcpy(instanceData, frame.instanceTransformData.data(),
+                transformByteCount);
+    instanceBuffer->Unmap(0, nullptr);
+
     for (const auto& context : frame.batchContexts) {
         if (!context->skinnedVertices) continue;
         const auto& batch = dynamic_cast<const D3dDrawBatchContext&>(*context);
@@ -721,26 +797,60 @@ void D3d12GraphicsManager::DrawBatch(const Frame& frame) {
 #endif
     std::pmr::vector<D3D12_VERTEX_BUFFER_VIEW> views(scratch);
 
-    for (const auto& pDbc : frame.batchContexts) {
+    if (frame.instanceTransformRanges.size() != frame.batchContexts.size()) {
+        throw std::logic_error("D3D12 instance transform ranges are missing");
+    }
+    for (size_t batchIndex = 0; batchIndex < frame.batchContexts.size();
+         ++batchIndex) {
+        const auto& pDbc = frame.batchContexts[batchIndex];
         if (!pDbc->node->Visible()) continue;
+        if (pDbc->meshLOD != SelectDrawBatchMeshLOD(frame, *pDbc)) continue;
+        const auto& instanceRange =
+            frame.instanceTransformRanges[batchIndex];
+        if (!instanceRange.count) continue;
         const D3dDrawBatchContext& dbc =
             dynamic_cast<const D3dDrawBatchContext&>(*pDbc);
         auto* cmd = rhi.GetGraphicsCommandList();
         views.clear();
-        views.reserve(dbc.property_count);
+        if (dbc.property_count > 4) {
+            throw std::logic_error("D3D12 mesh has too many vertex streams");
+        }
+        views.resize(5);
         for (size_t i = 0; i < dbc.property_count; ++i) {
             auto view = m_VertexBuffers[dbc.property_offset + i].descriptor;
             if (dbc.skinBuffers && dbc.skinBuffers->buffers[i]) {
                 view.BufferLocation = dbc.skinBuffers->buffers[i]->GetGPUVirtualAddress() +
                                       dbc.skinBuffers->sizes[i] * m_rhi.GetCurrentFrameIndex();
             }
-            views.push_back(view);
+            views[i] = view;
         }
+        if (instanceRange.offset > frame.instanceTransformData.size() ||
+            instanceRange.count >
+                frame.instanceTransformData.size() - instanceRange.offset ||
+            static_cast<uint64_t>(instanceRange.count) *
+                    sizeof(frame.instanceTransformData.front()) >
+                (std::numeric_limits<UINT>::max)()) {
+            throw std::logic_error("Invalid D3D12 draw batch instance range");
+        }
+        const auto& instanceBuffer =
+            m_InstanceTransformBuffers[frame.frameIndex];
+        if (!instanceBuffer) {
+            throw std::logic_error("D3D12 instance transform buffer is unavailable");
+        }
+        views[4].BufferLocation =
+            instanceBuffer->GetGPUVirtualAddress() +
+            static_cast<uint64_t>(instanceRange.offset) *
+                sizeof(frame.instanceTransformData.front());
+        views[4].SizeInBytes =
+            static_cast<UINT>(instanceRange.count *
+                              sizeof(frame.instanceTransformData.front()));
+        views[4].StrideInBytes =
+            static_cast<UINT>(sizeof(frame.instanceTransformData.front()));
         cmd->IASetVertexBuffers(0, static_cast<UINT>(views.size()), views.data());
         cmd->IASetIndexBuffer(&m_IndexBuffers[dbc.index_offset].descriptor);
         cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         BindDrawResources(frame, dbc);
-        cmd->DrawIndexedInstanced(dbc.index_count, 1, 0, 0, 0);
+        cmd->DrawIndexedInstanced(dbc.index_count, instanceRange.count, 0, 0, 0);
     }
 }
 
@@ -839,7 +949,9 @@ void D3d12GraphicsManager::BindDrawResources(const Frame& frame, const DrawBatch
     ID3D12DescriptorHeap* heaps[] = {heap, m_pSamplerHeap};
     cmd->SetDescriptorHeaps(_countof(heaps), heaps);
     cmd->SetGraphicsRootConstantBufferView(0, m_PerFrameConstantBuffers[frame.frameIndex].buffer->GetGPUVirtualAddress());
-    cmd->SetGraphicsRoot32BitConstants(1, 16, &batch.modelMatrix, 0);
+    const auto& constants = static_cast<const PerBatchConstants&>(batch);
+    cmd->SetGraphicsRoot32BitConstants(
+        1, sizeof(PerBatchConstants) / sizeof(uint32_t), &constants, 0);
     cmd->SetGraphicsRootDescriptorTable(2, gpu);
     cmd->SetGraphicsRootDescriptorTable(3, m_pSamplerHeap->GetGPUDescriptorHandleForHeapStart());
     m_nextDrawDescriptor += kDescriptorsPerDraw;

@@ -237,16 +237,34 @@ void VulkanPipelineStateManager::CreateGraphicsPipeline(VulkanPipelineState& sta
     }
     std::vector<vk::VertexInputBindingDescription> bindings;
     std::vector<vk::VertexInputAttributeDescription> attributes;
+    constexpr uint32_t kFloatSize = sizeof(float);
     const auto attribute = [&](uint32_t components) {
         const auto binding = static_cast<uint32_t>(bindings.size());
-        bindings.emplace_back(binding, components * sizeof(float), vk::VertexInputRate::eVertex);
+        bindings.emplace_back(binding, components * kFloatSize,
+                              vk::VertexInputRate::eVertex);
         attributes.emplace_back(binding, binding, components == 2 ? vk::Format::eR32G32Sfloat
                                                                   : vk::Format::eR32G32B32Sfloat, 0);
     };
+    const auto instanceMatrix = [&] {
+        constexpr uint32_t binding = 4;
+        bindings.emplace_back(binding, 16 * kFloatSize,
+                              vk::VertexInputRate::eInstance);
+        for (uint32_t row = 0; row < 4; ++row) {
+            attributes.emplace_back(binding + row, binding,
+                                    vk::Format::eR32G32B32A32Sfloat,
+                                    row * 4 * kFloatSize);
+        }
+    };
     switch (state.a2vType) {
-        case A2V_TYPES_FULL: attribute(3); attribute(3); attribute(2); attribute(3); break;
+        case A2V_TYPES_FULL:
+            attribute(3); attribute(3); attribute(2); attribute(3);
+            instanceMatrix();
+            break;
         case A2V_TYPES_SIMPLE: attribute(3); attribute(2); break;
-        case A2V_TYPES_POS_ONLY: attribute(3); break;
+        case A2V_TYPES_POS_ONLY:
+            attribute(3);
+            instanceMatrix();
+            break;
         case A2V_TYPES_CUBE:
             attribute(3);
             if (state.vertexShaderName != "skybox.vert") attribute(3);

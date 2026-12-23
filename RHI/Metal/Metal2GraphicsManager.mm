@@ -84,145 +84,148 @@ void Metal2GraphicsManager::initializeGeometries(const Scene& scene) {
         if (pGeometryNode) {
             auto pGeometry = scene.GetGeometry(pGeometryNode->GetSceneObjectRef());
             assert(pGeometry);
-            auto pMesh = pGeometry->GetMesh().lock();
-            if (!pMesh) continue;
+            for (size_t meshLod = 0;; ++meshLod) {
+                auto pMesh = pGeometry->GetMeshLOD(meshLod).lock();
+                if (!pMesh) break;
 
-            // Set the number of vertex properties.
-            auto vertexPropertiesCount = pMesh->GetVertexPropertiesCount();
+                // Set the number of vertex properties.
+                auto vertexPropertiesCount = pMesh->GetVertexPropertiesCount();
 
-            // Set the number of vertices in the vertex array.
-            // auto vertexCount = pMesh->GetVertexCount();
+                // Set the number of vertices in the vertex array.
+                // auto vertexCount = pMesh->GetVertexCount();
 
-            for (decltype(vertexPropertiesCount) i = 0; i < vertexPropertiesCount; i++) {
-                const SceneObjectVertexArray& v_property_array = pMesh->GetVertexPropertyArray(i);
+                for (decltype(vertexPropertiesCount) i = 0; i < vertexPropertiesCount; i++) {
+                    const SceneObjectVertexArray& v_property_array = pMesh->GetVertexPropertyArray(i);
 
-                const auto& attribute = v_property_array.GetAttributeName();
-                const bool skinned = pMesh->GetSkin() &&
-                    (attribute == "position" || attribute == "normal" ||
-                     attribute == "tangent");
-                [m_pRHI createVertexBuffer:v_property_array skinned:skinned];
-            }
-
-            const SceneObjectIndexArray& index_array = pMesh->GetIndexArray(0);
-            [m_pRHI createIndexBuffer:index_array];
-
-            MTLPrimitiveType mode;
-            switch (pMesh->GetPrimitiveType()) {
-                case PrimitiveType::kPrimitiveTypePointList:
-                    mode = MTLPrimitiveTypePoint;
-                    break;
-                case PrimitiveType::kPrimitiveTypeLineList:
-                    mode = MTLPrimitiveTypeLine;
-                    break;
-                case PrimitiveType::kPrimitiveTypeLineStrip:
-                    mode = MTLPrimitiveTypeLineStrip;
-                    break;
-                case PrimitiveType::kPrimitiveTypeTriList:
-                    mode = MTLPrimitiveTypeTriangle;
-                    break;
-                case PrimitiveType::kPrimitiveTypeTriStrip:
-                    mode = MTLPrimitiveTypeTriangleStrip;
-                    break;
-                default:
-                    // ignore
-                    continue;
-            }
-
-            MTLIndexType type;
-            switch (index_array.GetIndexType()) {
-                case IndexDataType::kIndexDataTypeInt8:
-                    // not supported
-                    assert(0);
-                    break;
-                case IndexDataType::kIndexDataTypeInt16:
-                    type = MTLIndexTypeUInt16;
-                    break;
-                case IndexDataType::kIndexDataTypeInt32:
-                    type = MTLIndexTypeUInt32;
-                    break;
-                default:
-                    // not supported by OpenGL
-                    cerr << "Error: Unsupported Index Type " << index_array << endl;
-                    cerr << "Mesh: " << *pMesh << endl;
-                    cerr << "Geometry: " << *pGeometry << endl;
-                    continue;
-            }
-
-            auto material_index = index_array.GetMaterialIndex();
-            auto material_key = pGeometryNode->GetMaterialRef(material_index);
-            auto material = scene.GetMaterial(material_key);
-
-            auto dbc = make_shared<MtlDrawBatchContext>();
-            dbc->batchIndex = batch_index++;
-            dbc->index_offset = index_offset++;
-            dbc->index_count = (uint32_t)index_array.GetIndexCount();
-            dbc->index_mode = mode;
-            dbc->index_type = type;
-            dbc->property_offset = v_property_offset;
-            dbc->property_count = vertexPropertiesCount;
-
-            auto it = material_map.find(material_key);
-            if (it == material_map.end()) {
-                // load material textures
-                if (material) {
-                    if (auto& texture = material->GetBaseColor().ValueMap) {
-                        auto image = texture->GetTextureImage();
-                        if (image) {
-                            adjust_image(*image);
-                            dbc->material.diffuseMap = [m_pRHI createMaterialTexture:*image];
-                            m_Textures.push_back(dbc->material.diffuseMap);
-                        }
-                    }
-
-                    if (auto& texture = material->GetNormal().ValueMap) {
-                        auto image = texture->GetTextureImage();
-                        if (image) {
-                            adjust_image(*image);
-                            dbc->material.normalMap = [m_pRHI createMaterialTexture:*image];
-                            m_Textures.push_back(dbc->material.normalMap);
-                        }
-                    }
-
-                    if (auto& texture = material->GetMetallic().ValueMap) {
-                        auto image = texture->GetTextureImage();
-                        if (image) {
-                            adjust_image(*image);
-                            dbc->material.metallicMap = [m_pRHI createMaterialTexture:*image];
-                            m_Textures.push_back(dbc->material.metallicMap);
-                        }
-                    }
-
-                    if (auto& texture = material->GetRoughness().ValueMap) {
-                        auto image = texture->GetTextureImage();
-                        if (image) {
-                            adjust_image(*image);
-                            dbc->material.roughnessMap = [m_pRHI createMaterialTexture:*image];
-                            m_Textures.push_back(dbc->material.roughnessMap);
-                        }
-                    }
-
-                    if (auto& texture = material->GetAO().ValueMap) {
-                        auto image = texture->GetTextureImage();
-                        if (image) {
-                            adjust_image(*image);
-                            dbc->material.aoMap = [m_pRHI createMaterialTexture:*image];
-                            m_Textures.push_back(dbc->material.aoMap);
-                        }
-                    }
-
-                    material_map.emplace(material_key, dbc->material);
+                    const auto& attribute = v_property_array.GetAttributeName();
+                    const bool skinned = pMesh->GetSkin() &&
+                        (attribute == "position" || attribute == "normal" ||
+                         attribute == "tangent");
+                    [m_pRHI createVertexBuffer:v_property_array skinned:skinned];
                 }
-            } else {
-                dbc->material = it->second;
+
+                const SceneObjectIndexArray& index_array = pMesh->GetIndexArray(0);
+                [m_pRHI createIndexBuffer:index_array];
+
+                MTLPrimitiveType mode;
+                switch (pMesh->GetPrimitiveType()) {
+                    case PrimitiveType::kPrimitiveTypePointList:
+                        mode = MTLPrimitiveTypePoint;
+                        break;
+                    case PrimitiveType::kPrimitiveTypeLineList:
+                        mode = MTLPrimitiveTypeLine;
+                        break;
+                    case PrimitiveType::kPrimitiveTypeLineStrip:
+                        mode = MTLPrimitiveTypeLineStrip;
+                        break;
+                    case PrimitiveType::kPrimitiveTypeTriList:
+                        mode = MTLPrimitiveTypeTriangle;
+                        break;
+                    case PrimitiveType::kPrimitiveTypeTriStrip:
+                        mode = MTLPrimitiveTypeTriangleStrip;
+                        break;
+                    default:
+                        // ignore
+                        continue;
+                }
+
+                MTLIndexType type;
+                switch (index_array.GetIndexType()) {
+                    case IndexDataType::kIndexDataTypeInt8:
+                        // not supported
+                        assert(0);
+                        break;
+                    case IndexDataType::kIndexDataTypeInt16:
+                        type = MTLIndexTypeUInt16;
+                        break;
+                    case IndexDataType::kIndexDataTypeInt32:
+                        type = MTLIndexTypeUInt32;
+                        break;
+                    default:
+                        // not supported by OpenGL
+                        cerr << "Error: Unsupported Index Type " << index_array << endl;
+                        cerr << "Mesh: " << *pMesh << endl;
+                        cerr << "Geometry: " << *pGeometry << endl;
+                        continue;
+                }
+
+                auto material_index = index_array.GetMaterialIndex();
+                auto material_key = pGeometryNode->GetMaterialRef(material_index);
+                auto material = scene.GetMaterial(material_key);
+
+                auto dbc = make_shared<MtlDrawBatchContext>();
+                dbc->batchIndex = batch_index++;
+                dbc->meshLOD = static_cast<uint32_t>(meshLod);
+                dbc->index_offset = index_offset++;
+                dbc->index_count = (uint32_t)index_array.GetIndexCount();
+                dbc->index_mode = mode;
+                dbc->index_type = type;
+                dbc->property_offset = v_property_offset;
+                dbc->property_count = vertexPropertiesCount;
+
+                auto it = material_map.find(material_key);
+                if (it == material_map.end()) {
+                    // load material textures
+                    if (material) {
+                        if (auto& texture = material->GetBaseColor().ValueMap) {
+                            auto image = texture->GetTextureImage();
+                            if (image) {
+                                adjust_image(*image);
+                                dbc->material.diffuseMap = [m_pRHI createMaterialTexture:*image];
+                                m_Textures.push_back(dbc->material.diffuseMap);
+                            }
+                        }
+
+                        if (auto& texture = material->GetNormal().ValueMap) {
+                            auto image = texture->GetTextureImage();
+                            if (image) {
+                                adjust_image(*image);
+                                dbc->material.normalMap = [m_pRHI createMaterialTexture:*image];
+                                m_Textures.push_back(dbc->material.normalMap);
+                            }
+                        }
+
+                        if (auto& texture = material->GetMetallic().ValueMap) {
+                            auto image = texture->GetTextureImage();
+                            if (image) {
+                                adjust_image(*image);
+                                dbc->material.metallicMap = [m_pRHI createMaterialTexture:*image];
+                                m_Textures.push_back(dbc->material.metallicMap);
+                            }
+                        }
+
+                        if (auto& texture = material->GetRoughness().ValueMap) {
+                            auto image = texture->GetTextureImage();
+                            if (image) {
+                                adjust_image(*image);
+                                dbc->material.roughnessMap = [m_pRHI createMaterialTexture:*image];
+                                m_Textures.push_back(dbc->material.roughnessMap);
+                            }
+                        }
+
+                        if (auto& texture = material->GetAO().ValueMap) {
+                            auto image = texture->GetTextureImage();
+                            if (image) {
+                                adjust_image(*image);
+                                dbc->material.aoMap = [m_pRHI createMaterialTexture:*image];
+                                m_Textures.push_back(dbc->material.aoMap);
+                            }
+                        }
+
+                        material_map.emplace(material_key, dbc->material);
+                    }
+                } else {
+                    dbc->material = it->second;
+                }
+
+                dbc->node = pGeometryNode;
+
+                for (uint32_t i = 0; i < GfxConfiguration::kMaxInFlightFrameCount; i++) {
+                    m_Frames[i].batchContexts.push_back(dbc);
+                }
+
+                v_property_offset += vertexPropertiesCount;
             }
-
-            dbc->node = pGeometryNode;
-
-            for (uint32_t i = 0; i < GfxConfiguration::kMaxInFlightFrameCount; i++) {
-                m_Frames[i].batchContexts.push_back(dbc);
-            }
-
-            v_property_offset += vertexPropertiesCount;
         }
     }
 }

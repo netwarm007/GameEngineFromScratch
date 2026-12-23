@@ -143,6 +143,35 @@ int main(int, char**) {
         cerr << "FAILED: valid index array must load" << endl;
         return 1;
     }
+    const string lodMeshPrefix =
+        "Mesh (lod = ";
+    const string lodMeshSuffix =
+        ", primitive = \"triangles\") {"
+        "VertexArray (attrib = \"position\") {float[3] "
+        "{{0,0,0},{1,0,0},{0,1,0}}}"
+        "IndexArray {unsigned_int16[3] {{0,1,2}}}}";
+    const string lodScene =
+        "Material $vegetation_material {Name {string {\"vegetation\"}}"
+        "Color (attrib = \"diffuse\") "
+        "{float[4] {{0.2,0.5,0.1,1.0}}}}"
+        "GeometryObject $vegetation_geometry {"
+        + lodMeshPrefix + "0" + lodMeshSuffix + lodMeshPrefix + "1" +
+        lodMeshSuffix + lodMeshPrefix + "2" + lodMeshSuffix +
+        "} GeometryNode $vegetation_node {Name {string {\"vegetation\"}}"
+        "ObjectRef {ref {$vegetation_geometry}}"
+        "MaterialRef (index = 0) {ref {$vegetation_material}}}";
+    auto vegetationScene = ogexParser.Parse(lodScene);
+    auto vegetationGeometry = vegetationScene
+                                  ? vegetationScene->GetGeometry(
+                                        "vegetation_geometry")
+                                  : nullptr;
+    if (!vegetationGeometry || !vegetationGeometry->GetMeshLOD(0).lock() ||
+        !vegetationGeometry->GetMeshLOD(1).lock() ||
+        !vegetationGeometry->GetMeshLOD(2).lock()) {
+        cerr << "FAILED: native vegetation scene must expose three LOD meshes"
+             << endl;
+        return 1;
+    }
     if (ogexParser.Parse(geometryPrefix + ext +
                          "\"collision\") {string {\"cone\"}}" +
                          geometrySuffix)) {

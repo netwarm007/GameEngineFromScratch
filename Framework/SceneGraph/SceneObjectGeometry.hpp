@@ -1,4 +1,9 @@
 #pragma once
+
+#include <cmath>
+#include <cstddef>
+#include <vector>
+
 #include "BaseSceneObject.hpp"
 #include "SceneObjectMesh.hpp"
 
@@ -65,6 +70,34 @@ class SceneObjectGeometry : public BaseSceneObject {
     void AddMesh(std::shared_ptr<SceneObjectMesh>&& mesh) {
         m_Mesh.push_back(std::forward<std::shared_ptr<MeshType>>(mesh));
     }
+    bool SetMeshLODDistances(const std::vector<float>& distances) {
+        if (distances.size() != m_Mesh.size() || distances.empty() ||
+            distances.front() != 0.0f) {
+            return false;
+        }
+        for (size_t lod = 0; lod < distances.size(); ++lod) {
+            if (!std::isfinite(distances[lod]) ||
+                (lod > 0 && distances[lod] <= distances[lod - 1])) {
+                return false;
+            }
+        }
+        m_MeshLODDistances = distances;
+        return true;
+    }
+    [[nodiscard]] size_t SelectMeshLOD(float distance) const {
+        if (!std::isfinite(distance) || distance < 0.0f ||
+            m_MeshLODDistances.size() != m_Mesh.size()) {
+            return 0;
+        }
+        size_t selected = 0;
+        for (size_t lod = 1; lod < m_MeshLODDistances.size(); ++lod) {
+            if (distance < m_MeshLODDistances[lod]) {
+                break;
+            }
+            selected = lod;
+        }
+        return selected;
+    }
     std::weak_ptr<MeshType> GetMesh() {
         return (m_Mesh.empty() ? nullptr : m_Mesh[0]);
     }
@@ -83,5 +116,8 @@ class SceneObjectGeometry : public BaseSceneObject {
 
     friend std::ostream& operator<<(std::ostream& out,
                                     const SceneObjectGeometry& obj);
+
+   private:
+    std::vector<float> m_MeshLODDistances;
 };
 }  // namespace My

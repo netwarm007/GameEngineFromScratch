@@ -164,6 +164,10 @@ class VulkanGraphicsManager : public GraphicsManager {
     void InitializeCapture();
 
     std::vector<BufferResource> m_buffers;
+    std::array<BufferResource, GfxConfiguration::kMaxInFlightFrameCount>
+        m_instanceTransformBuffers;
+    std::array<vk::DeviceSize, GfxConfiguration::kMaxInFlightFrameCount>
+        m_instanceTransformBufferSizes{};
     std::map<const SceneObjectTexture*, Texture2D> m_materialTextures;
     std::array<Texture2D, 4> m_fallback2D;
     Texture2DArray m_fallbackShadow;

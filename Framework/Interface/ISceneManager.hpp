@@ -10,6 +10,7 @@ _Interface_ ISceneManager : _inherits_ IFrameModule {
     virtual ~ISceneManager() = default;
 
     virtual int LoadScene(const char* scene_file_name) = 0;
+    virtual int LoadVegetationSpecies(const char*, const char*) { return -1; }
 
     virtual uint64_t GetSceneRevision() const = 0;
 
