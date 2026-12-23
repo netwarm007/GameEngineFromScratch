@@ -1,0 +1,33 @@
+{
+  "schema": "gefs.vegetation.v1",
+  "species": "flower-bell",
+  "seed": 2026,
+  "height": 3.0,
+  "radius": 1.8,
+  "wind": "leaf",
+  "engine_scene": "flower-bell_scene.ogex",
+  "lods": [
+    {
+      "lod": 0,
+      "file": "flower-bell_lod0.glb",
+      "vertices": 1272,
+      "triangles": 2112,
+      "distance": 0.0
+    },
+    {
+      "lod": 1,
+      "file": "flower-bell_lod1.glb",
+      "vertices": 347,
+      "triangles": 526,
+      "distance": 25.0
+    },
+    {
+      "lod": 2,
+      "file": "flower-bell_lod2.glb",
+      "vertices": 80,
+      "triangles": 100,
+      "distance": 60.0
+    }
+  ],
+  "generator": "scripts/generate_vegetation.py"
+}

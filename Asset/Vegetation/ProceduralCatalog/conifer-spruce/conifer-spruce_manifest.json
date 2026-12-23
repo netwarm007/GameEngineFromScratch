@@ -1,0 +1,33 @@
+{
+  "schema": "gefs.vegetation.v1",
+  "species": "conifer-spruce",
+  "seed": 2026,
+  "height": 3.0,
+  "radius": 1.8,
+  "wind": "branch",
+  "engine_scene": "conifer-spruce_scene.ogex",
+  "lods": [
+    {
+      "lod": 0,
+      "file": "conifer-spruce_lod0.glb",
+      "vertices": 176,
+      "triangles": 308,
+      "distance": 0.0
+    },
+    {
+      "lod": 1,
+      "file": "conifer-spruce_lod1.glb",
+      "vertices": 62,
+      "triangles": 96,
+      "distance": 25.0
+    },
+    {
+      "lod": 2,
+      "file": "conifer-spruce_lod2.glb",
+      "vertices": 23,
+      "triangles": 30,
+      "distance": 60.0
+    }
+  ],
+  "generator": "scripts/generate_vegetation.py"
+}

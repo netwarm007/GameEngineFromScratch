@@ -1,0 +1,33 @@
+{
+  "schema": "gefs.vegetation.v1",
+  "species": "shrub-thorny",
+  "seed": 2026,
+  "height": 3.0,
+  "radius": 1.8,
+  "wind": "branch",
+  "engine_scene": "shrub-thorny_scene.ogex",
+  "lods": [
+    {
+      "lod": 0,
+      "file": "shrub-thorny_lod0.glb",
+      "vertices": 772,
+      "triangles": 1288,
+      "distance": 0.0
+    },
+    {
+      "lod": 1,
+      "file": "shrub-thorny_lod1.glb",
+      "vertices": 308,
+      "triangles": 472,
+      "distance": 25.0
+    },
+    {
+      "lod": 2,
+      "file": "shrub-thorny_lod2.glb",
+      "vertices": 89,
+      "triangles": 113,
+      "distance": 60.0
+    }
+  ],
+  "generator": "scripts/generate_vegetation.py"
+}

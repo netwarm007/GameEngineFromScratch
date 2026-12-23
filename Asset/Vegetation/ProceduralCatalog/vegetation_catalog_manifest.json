@@ -1,0 +1,71 @@
+{
+  "schema": "gefs.vegetation-catalog.v1",
+  "seed": 2026,
+  "generator": "scripts/generate_vegetation.py",
+  "species": [
+    {
+      "id": "grass-meadow",
+      "manifest": "grass-meadow/grass-meadow_manifest.json"
+    },
+    {
+      "id": "shrub-rounded",
+      "manifest": "shrub-rounded/shrub-rounded_manifest.json"
+    },
+    {
+      "id": "shrub-thorny",
+      "manifest": "shrub-thorny/shrub-thorny_manifest.json"
+    },
+    {
+      "id": "shrub-broad",
+      "manifest": "shrub-broad/shrub-broad_manifest.json"
+    },
+    {
+      "id": "flower-daisy",
+      "manifest": "flower-daisy/flower-daisy_manifest.json"
+    },
+    {
+      "id": "flower-bell",
+      "manifest": "flower-bell/flower-bell_manifest.json"
+    },
+    {
+      "id": "flower-broad",
+      "manifest": "flower-broad/flower-broad_manifest.json"
+    },
+    {
+      "id": "broadleaf-young",
+      "manifest": "broadleaf-young/broadleaf-young_manifest.json"
+    },
+    {
+      "id": "broadleaf-mature",
+      "manifest": "broadleaf-mature/broadleaf-mature_manifest.json"
+    },
+    {
+      "id": "broadleaf-wind",
+      "manifest": "broadleaf-wind/broadleaf-wind_manifest.json"
+    },
+    {
+      "id": "conifer-pine",
+      "manifest": "conifer-pine/conifer-pine_manifest.json"
+    },
+    {
+      "id": "conifer-spruce",
+      "manifest": "conifer-spruce/conifer-spruce_manifest.json"
+    },
+    {
+      "id": "conifer-alpine",
+      "manifest": "conifer-alpine/conifer-alpine_manifest.json"
+    },
+    {
+      "id": "groundcover-fern",
+      "manifest": "groundcover-fern/groundcover-fern_manifest.json"
+    },
+    {
+      "id": "groundcover-vine",
+      "manifest": "groundcover-vine/groundcover-vine_manifest.json"
+    },
+    {
+      "id": "groundcover-moss",
+      "manifest": "groundcover-moss/groundcover-moss_manifest.json"
+    }
+  ]
+}

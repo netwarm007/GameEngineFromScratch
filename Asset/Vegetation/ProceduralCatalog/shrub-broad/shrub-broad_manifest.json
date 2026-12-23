@@ -1,0 +1,33 @@
+{
+  "schema": "gefs.vegetation.v1",
+  "species": "shrub-broad",
+  "seed": 2026,
+  "height": 3.0,
+  "radius": 1.8,
+  "wind": "branch",
+  "engine_scene": "shrub-broad_scene.ogex",
+  "lods": [
+    {
+      "lod": 0,
+      "file": "shrub-broad_lod0.glb",
+      "vertices": 1576,
+      "triangles": 2628,
+      "distance": 0.0
+    },
+    {
+      "lod": 1,
+      "file": "shrub-broad_lod1.glb",
+      "vertices": 597,
+      "triangles": 914,
+      "distance": 25.0
+    },
+    {
+      "lod": 2,
+      "file": "shrub-broad_lod2.glb",
+      "vertices": 149,
+      "triangles": 189,
+      "distance": 60.0
+    }
+  ],
+  "generator": "scripts/generate_vegetation.py"
+}

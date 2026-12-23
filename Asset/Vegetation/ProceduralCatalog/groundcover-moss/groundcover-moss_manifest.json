@@ -1,0 +1,33 @@
+{
+  "schema": "gefs.vegetation.v1",
+  "species": "groundcover-moss",
+  "seed": 2026,
+  "height": 3.0,
+  "radius": 1.8,
+  "wind": "none",
+  "engine_scene": "groundcover-moss_scene.ogex",
+  "lods": [
+    {
+      "lod": 0,
+      "file": "groundcover-moss_lod0.glb",
+      "vertices": 3936,
+      "triangles": 6528,
+      "distance": 0.0
+    },
+    {
+      "lod": 1,
+      "file": "groundcover-moss_lod1.glb",
+      "vertices": 988,
+      "triangles": 1496,
+      "distance": 25.0
+    },
+    {
+      "lod": 2,
+      "file": "groundcover-moss_lod2.glb",
+      "vertices": 126,
+      "triangles": 156,
+      "distance": 60.0
+    }
+  ],
+  "generator": "scripts/generate_vegetation.py"
+}

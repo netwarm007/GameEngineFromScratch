@@ -1,0 +1,33 @@
+{
+  "schema": "gefs.vegetation.v1",
+  "species": "shrub-rounded",
+  "seed": 2026,
+  "height": 3.0,
+  "radius": 1.8,
+  "wind": "branch",
+  "engine_scene": "shrub-rounded_scene.ogex",
+  "lods": [
+    {
+      "lod": 0,
+      "file": "shrub-rounded_lod0.glb",
+      "vertices": 1000,
+      "triangles": 1668,
+      "distance": 0.0
+    },
+    {
+      "lod": 1,
+      "file": "shrub-rounded_lod1.glb",
+      "vertices": 410,
+      "triangles": 628,
+      "distance": 25.0
+    },
+    {
+      "lod": 2,
+      "file": "shrub-rounded_lod2.glb",
+      "vertices": 116,
+      "triangles": 146,
+      "distance": 60.0
+    }
+  ],
+  "generator": "scripts/generate_vegetation.py"
+}
