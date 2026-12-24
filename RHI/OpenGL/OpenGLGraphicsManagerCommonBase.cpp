@@ -753,6 +753,15 @@ void OpenGLGraphicsManagerCommonBase::SetPipelineState(
     // into the framebuffer instead of writing solid fragments.
     glDisable(GL_BLEND);
 
+    // Alpha-to-coverage (roadmap step 2) for PBR cutout leaves; a no-op
+    // without a multisampled framebuffer.
+    if (pipelineState->sampleCount > 1 &&
+        pipelineState->pipelineStateName == "PBR") {
+        glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    } else {
+        glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    }
+
     switch (pipelineState->depthTestMode) {
         case DEPTH_TEST_MODE::NONE:
             glDisable(GL_DEPTH_TEST);
