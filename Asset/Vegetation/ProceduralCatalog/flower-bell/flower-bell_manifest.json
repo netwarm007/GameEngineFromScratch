@@ -10,22 +10,22 @@
     {
       "lod": 0,
       "file": "flower-bell_lod0.glb",
-      "vertices": 1272,
-      "triangles": 2112,
+      "vertices": 888,
+      "triangles": 576,
       "distance": 0.0
     },
     {
       "lod": 1,
       "file": "flower-bell_lod1.glb",
-      "vertices": 347,
-      "triangles": 526,
+      "vertices": 305,
+      "triangles": 159,
       "distance": 25.0
     },
     {
       "lod": 2,
       "file": "flower-bell_lod2.glb",
-      "vertices": 80,
-      "triangles": 100,
+      "vertices": 141,
+      "triangles": 51,
       "distance": 60.0
     }
   ],

@@ -10,6 +10,7 @@ Material $veg_material_1
     Name {string {"VegetationMaterial1"}}
     Color (attrib = "diffuse") {float[4] {{0.0799999982, 0.239999995, 0.100000001, 1}}}
     Param (attrib = "roughness") {float {0.720000029}}
+    Texture (attrib = "diffuse") {string {"Vegetation/Materials/conifer-needle-atlas.png"}}
 }
 GeometryObject $veg_geometry
 {
