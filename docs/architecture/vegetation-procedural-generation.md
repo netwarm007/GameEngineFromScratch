@@ -384,9 +384,13 @@ not imply runtime or cross-platform acceptance:
   generator emits quad leaf cards with per-card atlas UVs, a `texcoord`
   vertex stream (with seam splitting) and `Texture (attrib = "diffuse")`
   material references, and raises shrub/groundcover/broadleaf-crown leaf
-  counts within the mesh budgets. `pbr.frag` alpha-cuts below 0.5 and the
-  PBR pass renders double-sided, so silhouettes come from the atlas instead
-  of geometry. Verified locally with qianwen-vision-reviewed D3D12 and
+  counts within the mesh budgets. `pbr.frag` alpha-cuts below 0.5, and leaf
+  cards are emitted as double-sided geometry (two opposed quads) so silhouettes
+  come from the atlas while the PBR pass keeps its back-face-culling and
+  planar-shadow contract (verified by `TEST_RenderServicesTest`). The
+  transmission term (GPU Gems 3 4.4.1) applies whenever the light sits
+  behind the leaf relative to the viewer. Verified locally with
+  qianwen-vision-reviewed D3D12 and
   OpenGL captures (`screenshots/vegetation-q1-final-*.png`). The flower
   petal atlas, conifers and grasses remain colour-only placeholders. The
   OpenGL path needed two fixes for multi-material meshes: per-draw

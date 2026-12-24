@@ -96,13 +96,20 @@ def create_leaf_card(location, size, seed, material, atlas_cells=ATLAS_CELLS):
         (half_width, -half_height, 0.0),
         (half_width, half_height, 0.0),
         (-half_width, half_height, 0.0),
+        # Second sheet with reversed winding so exactly one face survives
+        # back-face culling from any view direction (the PBR pass keeps
+        # cull=BACK for the planar-shadow contract).
+        (-half_width, -half_height, 0.0),
+        (half_width, -half_height, 0.0),
+        (half_width, half_height, 0.0),
+        (-half_width, half_height, 0.0),
     ]
-    faces = [(0, 1, 2, 3)]
+    faces = [(0, 1, 2, 3), (4, 7, 6, 5)]
     mesh = bpy.data.meshes.new("LeafCardMesh")
     mesh.from_pydata(vertices, [], faces)
     mesh.update()
     uv_layer = mesh.uv_layers.new(name="UVMap")
-    uvs = [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]
+    uvs = [(u0, v0), (u1, v0), (u1, v1), (u0, v1)] * 2
     for loop in mesh.loops:
         uv_layer.data[loop.index].uv = uvs[loop.vertex_index]
 

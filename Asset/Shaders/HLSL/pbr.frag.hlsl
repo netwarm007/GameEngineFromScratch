@@ -81,12 +81,12 @@ MYGE_ROOT_SIGNATURE(MyRS1) float4 pbr_frag_main(pbr_vert_output _entryPointOutpu
     // add to outgoing radiance Lo
     Lo += (kD * albedo + kS * specular) / PI * radiance * NdotL * visibility;
 
-    if (backFace) {
-      // Transmission: light entering the leaf from behind glows through it.
-      const float transmittance = pow(saturate(dot(V, -L)), 3.0f);
-      Lo += radiance * albedo * float3(1.0f, 1.0f, 0.55f) * 0.35f *
-            transmittance * visibility;
-    }
+    // Transmission (GPU Gems 3, section 4.4.1): light entering from behind
+    // glows through the leaf toward the viewer on whichever side is visible,
+    // so it is not gated on the back-face test.
+    const float transmittance = pow(saturate(dot(V, -L)), 3.0f);
+    Lo += radiance * albedo * float3(1.0f, 1.0f, 0.55f) * 0.35f *
+          transmittance * visibility;
   }
 
   float3 ambient;

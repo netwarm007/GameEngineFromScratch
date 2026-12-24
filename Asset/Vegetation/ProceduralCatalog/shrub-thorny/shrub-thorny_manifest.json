@@ -10,22 +10,22 @@
     {
       "lod": 0,
       "file": "shrub-thorny_lod0.glb",
-      "vertices": 3796,
-      "triangles": 2128,
+      "vertices": 7396,
+      "triangles": 3928,
       "distance": 0.0
     },
     {
       "lod": 1,
       "file": "shrub-thorny_lod1.glb",
-      "vertices": 1531,
-      "triangles": 671,
+      "vertices": 2917,
+      "triangles": 1217,
       "distance": 25.0
     },
     {
       "lod": 2,
       "file": "shrub-thorny_lod2.glb",
-      "vertices": 590,
-      "triangles": 178,
+      "vertices": 1130,
+      "triangles": 318,
       "distance": 60.0
     }
   ],
