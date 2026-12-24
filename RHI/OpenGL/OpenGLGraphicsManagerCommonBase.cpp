@@ -310,6 +310,7 @@ void OpenGLGraphicsManagerCommonBase::initializeGeometries(const Scene& scene) {
 
                     auto dbc = MakeEngineShared<OpenGLDrawBatchContext>();
                     dbc->skinnedBuffers = skinnedBuffers;
+                    dbc->indexBuffer = buffer_id;
 
                     const auto material_index = index_array.GetMaterialIndex();
                     const auto& material_key =
@@ -746,6 +747,12 @@ void OpenGLGraphicsManagerCommonBase::SetPipelineState(
     // that it will use for rendering.
     glUseProgram(m_CurrentShader);
 
+    // Mirror the D3D12 blend state (every pipeline blend descriptor is
+    // disabled there). ImGui enables GL_BLEND during its pass and can leak
+    // it into the next scene draw, which makes alpha-cutout leaves blend
+    // into the framebuffer instead of writing solid fragments.
+    glDisable(GL_BLEND);
+
     switch (pipelineState->depthTestMode) {
         case DEPTH_TEST_MODE::NONE:
             glDisable(GL_DEPTH_TEST);
@@ -989,6 +996,7 @@ void OpenGLGraphicsManagerCommonBase::DrawBatch(const Frame& frame) {
         glBindTexture(GL_TEXTURE_2D, dbc.material.heightMap.handler);
 
         glBindVertexArray(dbc.vao);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, dbc.indexBuffer);
         glBindBuffer(GL_ARRAY_BUFFER,
                      m_instanceTransformBuffers[frame.frameIndex]);
         const auto baseOffset =

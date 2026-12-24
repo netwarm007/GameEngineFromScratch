@@ -113,6 +113,9 @@ class OpenGLGraphicsManagerCommonBase : public GraphicsManager {
 
     struct OpenGLDrawBatchContext : public DrawBatchContext {
         uint32_t vao{0};
+        // Element buffer for THIS index group. A VAO records only one
+        // element binding, so multi-material meshes must rebind per draw.
+        uint32_t indexBuffer{0};
         uint32_t mode{0};
         uint32_t type{0};
         int32_t count{0};

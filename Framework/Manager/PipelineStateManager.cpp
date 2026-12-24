@@ -91,7 +91,10 @@ int PipelineStateManager::Initialize() {
     pipelineState.depthTestMode = DEPTH_TEST_MODE::LESS_EQUAL;
     pipelineState.bDepthWrite = true;
     pipelineState.stencilTestMode = STENCIL_TEST_MODE::NONE;
-    pipelineState.cullFaceMode = CULL_FACE_MODE::BACK;
+    // Vegetation leaf cards are single quads in random orientations; closed
+    // meshes are unaffected (their back faces fail the depth test), so the
+    // PBR pass renders double-sided for everyone.
+    pipelineState.cullFaceMode = CULL_FACE_MODE::NONE;
     pipelineState.sampleCount = m_pApp->GetConfiguration().msaaSamples;
     pipelineState.a2vType = A2V_TYPES::A2V_TYPES_FULL;
     pipelineState.flag = PIPELINE_FLAG::NONE;

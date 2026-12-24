@@ -10,22 +10,22 @@
     {
       "lod": 0,
       "file": "shrub-rounded_lod0.glb",
-      "vertices": 1000,
-      "triangles": 1668,
+      "vertices": 4936,
+      "triangles": 2628,
       "distance": 0.0
     },
     {
       "lod": 1,
       "file": "shrub-rounded_lod1.glb",
-      "vertices": 410,
-      "triangles": 628,
+      "vertices": 1701,
+      "triangles": 725,
       "distance": 25.0
     },
     {
       "lod": 2,
       "file": "shrub-rounded_lod2.glb",
-      "vertices": 116,
-      "triangles": 146,
+      "vertices": 744,
+      "triangles": 214,
       "distance": 60.0
     }
   ],

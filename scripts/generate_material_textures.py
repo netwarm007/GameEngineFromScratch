@@ -41,6 +41,66 @@ def generate_atlas(path, width, height, species_color):
     write_rgba_png(path, width, height, pixels)
 
 
+def _cell_jitter(cell_index, channel):
+    # Deterministic per-cell colour jitter so leaf cells differ without RNG.
+    hash_value = (cell_index * 2654435761 + channel * 40503) & 0xFFFFFFFF
+    return ((hash_value >> 16) & 0xFF) / 255.0
+
+
+def generate_leaf_atlas(path, width, height, species_color, cells=4):
+    """Grid of lanceolate leaf cutouts with per-cell colour variation.
+
+    Each cell maps to one leaf card UV region; leaves keep the whole-cell UV
+    (0..1 per axis) with jitter so repeated cards are not identical.
+    """
+    pixels = bytearray(width * height * 4)
+    base_r, base_g, base_b = species_color
+    cell_w = width // cells
+    cell_h = height // cells
+    for cy in range(cells):
+        for cx in range(cells):
+            cell_index = cy * cells + cx
+            vary = _cell_jitter(cell_index, 0)
+            vary2 = _cell_jitter(cell_index, 1)
+            r = int(max(0, min(255, base_r + (vary - 0.5) * 46)))
+            g = int(max(0, min(255, base_g + (vary2 - 0.5) * 40)))
+            b = int(max(0, min(255, base_b + (vary - 0.5) * 26)))
+            for py in range(cell_h):
+                # v: +1 at PNG row 0 so the leaf tip points up on the card
+                # after the engine's v flip (pbr.vert samples 1 - input v).
+                v = 1.0 - (py + 0.5) / cell_h * 2.0
+                for px in range(cell_w):
+                    u = (px + 0.5) / cell_w * 2.0 - 1.0
+                    # Lanceolate outline: widest slightly below the middle,
+                    # pointed tip, narrow base.
+                    half_width = 0.62 * (1.0 - v * v) ** 0.75 * (1.0 - 0.30 * v)
+                    edge = half_width - abs(u)
+                    if v < -0.94 or v > 0.97 or half_width <= 0.0:
+                        alpha = 0
+                    else:
+                        alpha = 255 if edge > 0.0 else 0
+                        if 0.0 <= edge < 0.06:
+                            alpha = int(255 * (edge / 0.06))
+                    if alpha:
+                        # Midrib and a hint of edge shading.
+                        if abs(u) < 0.05 + 0.03 * (1.0 - abs(v)):
+                            shade = 0.78
+                        elif edge < 0.08:
+                            shade = 0.88
+                        else:
+                            shade = 1.0
+                        cr = int(r * shade)
+                        cg = int(g * shade)
+                        cb = int(b * shade)
+                    else:
+                        cr = cg = cb = 0
+                    x = cx * cell_w + px
+                    y = cy * cell_h + py
+                    i = (y * width + x) * 4
+                    pixels[i:i + 4] = bytes((cr, cg, cb, alpha))
+    write_rgba_png(path, width, height, pixels)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", default="build/vegetation-materials")
@@ -54,13 +114,13 @@ def main():
         256,
         (210, 78, 54),
     )
-    generate_atlas(
+    generate_leaf_atlas(
         os.path.join(output, "leaf-atlas.png"),
         256,
         256,
         (70, 118, 42),
     )
-    generate_atlas(
+    generate_leaf_atlas(
         os.path.join(output, "groundcover-atlas.png"),
         256,
         256,

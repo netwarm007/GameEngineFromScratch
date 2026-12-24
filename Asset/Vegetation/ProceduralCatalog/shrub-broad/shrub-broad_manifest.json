@@ -10,22 +10,22 @@
     {
       "lod": 0,
       "file": "shrub-broad_lod0.glb",
-      "vertices": 1576,
-      "triangles": 2628,
+      "vertices": 6632,
+      "triangles": 3588,
       "distance": 0.0
     },
     {
       "lod": 1,
       "file": "shrub-broad_lod1.glb",
-      "vertices": 597,
-      "triangles": 914,
+      "vertices": 2153,
+      "triangles": 929,
       "distance": 25.0
     },
     {
       "lod": 2,
       "file": "shrub-broad_lod2.glb",
-      "vertices": 149,
-      "triangles": 189,
+      "vertices": 706,
+      "triangles": 212,
       "distance": 60.0
     }
   ],
