@@ -368,7 +368,10 @@ Asset/Vegetation/Materials/
 ```
 
 It contains 16 species, 48 LOD GLBs, 16 native OGEX scenes, their manifests,
-the catalog manifest, and three prototype masked atlases. Transient copies
+the catalog manifest, and eight texture atlases: leaf and groundcover
+alpha-cutout grids, three per-species flower-petal alpha-cutout grids,
+opaque grass-blade and conifer-needle atlases (quality-phase round 3), and
+the original flower-petal prototype. Transient copies
 under `build/` remain ignored. `scripts/validate_vegetation.py` verifies this
 package against the generated reference catalog and checks deterministic
 output hashes.
@@ -432,9 +435,13 @@ not imply runtime or cross-platform acceptance:
   (`screenshots/vegetation-q3-*.png`) and full-scope CI jobs on Windows,
   Linux and macOS now run `Viewer -vegetation` and store vegetation
   screenshot artifacts (the macOS job is the first Metal vegetation
-  capture). Wind motion, LOD transitions and native Vulkan vegetation
-  captures remain unverified: this machine's AMD Vulkan driver cannot run
-  the Viewer natively.
+  capture). That Metal capture renders the bark branches only — leaf
+  cards do not draw on Metal yet (first exposed here; catalog/texture load
+  fine and no Metal validation errors, so the gap is in the second-submesh
+  texture binding or the alpha-cutout/A2C path — tracked as open). Wind
+  motion, LOD transitions and native Vulkan vegetation captures remain
+  unverified: this machine's AMD Vulkan driver cannot run the Viewer
+  natively.
 - **P8 PR and acceptance:** the pull request is opened from this branch after
   this documentation-only commit; deliverable acceptance (the reviewed
   three-platform result plus review) remains with the reviewer.
