@@ -8,6 +8,8 @@ MYGE_ROOT_SIGNATURE(MyRS1) float4 pbr_frag_main(pbr_vert_output _entryPointOutpu
   // input.v_tangent); float2 texCoords = ParallaxMapping(_entryPointOutput.uv,
   // viewDir);
   float2 texCoords = _entryPointOutput.uv;
+  const float camDistance =
+      length(camPos.xyz - _entryPointOutput.v_world.xyz);
 
   float3 albedo =
       inverse_gamma_correction(diffuseMap.Sample(samp0, texCoords).rgb);
@@ -18,7 +20,13 @@ MYGE_ROOT_SIGNATURE(MyRS1) float4 pbr_frag_main(pbr_vert_output _entryPointOutpu
   float meta = metallicMap.Sample(samp0, texCoords).r;
   float rough = metallicMap.Sample(samp0, texCoords).g;
   float3 tangent_normal;
-  tangent_normal.xy = normalMap.Sample(samp0, texCoords).rg;
+  // Specular stability (GPU Gems 3, section 4.4.2): bias the normal-map
+  // mip level with distance so distant leaf detail stops shimmering.
+  tangent_normal.xy = normalMap
+                          .SampleBias(samp0, texCoords,
+                                      saturate((camDistance - 10.0f) / 90.0f) *
+                                          3.0f)
+                          .rg;
   tangent_normal = tangent_normal * 2.0f - 1.00392f;
   tangent_normal.z = sqrt(clamp(1.0f - tangent_normal.x * tangent_normal.x -
     tangent_normal.y * tangent_normal.y, 0.0f, 1.0f));
@@ -47,8 +55,16 @@ MYGE_ROOT_SIGNATURE(MyRS1) float4 pbr_frag_main(pbr_vert_output _entryPointOutpu
 
     float NdotL = max(dot(N, L), 0.0f);
 
-    // shadow test
-    float visibility = shadow_test(_entryPointOutput.v_world, light, NdotL, clip_space_type);
+    // shadow test; Leaf self-shadow streak reduction (GPU Gems 3,
+    // section 4.3.1): shift the lookup along the view vector so planar
+    // leaf cards do not correlate with their own caster depth. A per-leaf
+    // coefficient texture is a follow-up; a small shared shift is used.
+    const float4 shadowLookup =
+        float4(_entryPointOutput.v_world.xyz +
+                   normalize(camPos.xyz - _entryPointOutput.v_world.xyz) *
+                       0.02f,
+               1.0f);
+    float visibility = shadow_test(shadowLookup, light, NdotL, clip_space_type);
 
     float lightToSurfDist = length(L);
     float lightToSurfAngle = acos(dot(-L, light.lightDirection.xyz));
@@ -77,6 +93,9 @@ MYGE_ROOT_SIGNATURE(MyRS1) float4 pbr_frag_main(pbr_vert_output _entryPointOutpu
     float denominator = 4.0f * max(dot(N, V), 0.0f) * NdotL;
     float3 specular = numerator / max(denominator, 0.001f);
     if (backFace) specular = 0.0f.xxx;
+    // Specular stability (GPU Gems 3, section 4.4.2): fade direct
+    // specular with distance so distant highlights stop shimmering.
+    specular *= 1.0f - saturate((camDistance - 25.0f) / 75.0f);
 
     // add to outgoing radiance Lo
     Lo += (kD * albedo + kS * specular) / PI * radiance * NdotL * visibility;

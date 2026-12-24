@@ -442,20 +442,27 @@ three-platform CI plus retained, reviewed Viewer screenshots.
    alpha cutout, and raise leaf-card density and cluster placement; the
    broadleaf crown is now a card cluster instead of ico-sphere blobs. Every
    step below assumes this one.
-2. **Alpha-to-coverage with MSAA** (section 4.6): order-independent coverage
-   for cutout leaves removes edge scintillation during wind without depth
-   sorting; the engine already exposes `msaaSamples`. Open.
+2. **Alpha-to-coverage with MSAA** (section 4.6) — implemented in the
+   quality-phase round 2: the PBR pipeline enables alpha-to-coverage when
+   `msaaSamples > 1` on D3D12, OpenGL, Vulkan and Metal, so cutout leaf
+   edges resolve through the MSAA coverage mask (opaque alpha = 1 keeps
+   full coverage for everything else).
 3. **Two-sided leaf lighting** (section 4.4.1): blend toward a transmitted
    yellow hue when the view looks into the light and reduce specular on back
    faces — implemented in `pbr.frag.hlsl` in the quality-phase round 1
    (back-face normal flip, specular suppression, transmission term).
-4. **Leaf self-shadowing** (section 4.3.1): face leaf cards toward the light
-   in the shadow pass with a half-card translation, and shift the shadow
-   lookup along the view vector using a per-leaf coefficient texture so
-   planar cards do not produce streaks. Open; the shadow pass is currently
-   depth-only, so leaf shadows are solid card silhouettes.
-5. **Specular stability** (section 4.4.2): fade specular with distance and
-   bias the normal-map mip level to stop distant shimmer.
+4. **Leaf self-shadowing** (section 4.3.1) — implemented in round 2 with
+   two documented approximations: shadow-map vegetation casters are pushed
+   half a card (0.1 m) toward the light in `shadowmap.vert` (spot/area/sun
+   passes; gated on authored wind mode != none, so non-vegetation batches
+   and wind-none groundcover are unchanged; the point-light/omni path is
+   not offset), and the `shadow_test` lookup shifts 0.02 m along the view
+   vector instead of using a per-leaf coefficient texture (that texture is
+   a follow-up). The shadow pass is depth-only, so leaf shadows remain
+   solid card silhouettes.
+5. **Specular stability** (section 4.4.2) — implemented in round 2: direct
+   specular fades out between 25 m and 100 m and the normal-map sample
+   biases up to +3 mip levels with distance in `pbr.frag.hlsl`.
 6. **Cascaded shadow maps** (section 4.3.2) with per-cascade update
    frequency, once streaming (P6) produces larger scenes.
 7. **Silhouette detail** (section 4.2): geometry-shader fin extrusion with

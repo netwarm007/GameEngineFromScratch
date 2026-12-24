@@ -410,7 +410,16 @@ HRESULT D3d12GraphicsManager::CreatePSO(D3d12PipelineState& pipelineState) {
         psod.VS = vertexShaderByteCode;
         psod.PS = pixelShaderByteCode;
         psod.GS = pipelineState.geometryShaderByteCode;
-        psod.BlendState = bld;
+        // Alpha-to-coverage (roadmap step 2): cutout leaves write their
+        // alpha into the MSAA coverage mask; opaque alpha = 1 keeps full
+        // coverage, so only the PBR pipeline opts in.
+        D3D12_BLEND_DESC blendDesc = bld;
+        blendDesc.AlphaToCoverageEnable =
+            (pipelineState.pipelineStateName == "PBR" &&
+             pipelineState.sampleCount > 1)
+                ? TRUE
+                : FALSE;
+        psod.BlendState = blendDesc;
         psod.SampleMask = UINT_MAX;
         psod.RasterizerState = rsd;
         psod.DepthStencilState = dsd;

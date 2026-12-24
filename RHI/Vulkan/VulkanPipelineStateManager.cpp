@@ -287,7 +287,13 @@ void VulkanPipelineStateManager::CreateGraphicsPipeline(VulkanPipelineState& sta
         {}, VK_FALSE, VK_FALSE, vk::PolygonMode::eFill, cull,
         state.flag == PIPELINE_FLAG::SHADOW ? vk::FrontFace::eClockwise : vk::FrontFace::eCounterClockwise,
         VK_FALSE, 0, 0, 0, 1);
-    const vk::PipelineMultisampleStateCreateInfo multisample({}, samples);
+    vk::PipelineMultisampleStateCreateInfo multisample({}, samples);
+    // Alpha-to-coverage (roadmap step 2) for PBR cutout leaves; opaque
+    // fragments keep full coverage.
+    multisample.alphaToCoverageEnable =
+        (state.sampleCount > 1 && state.pipelineStateName == "PBR")
+            ? VK_TRUE
+            : VK_FALSE;
     const vk::PipelineDepthStencilStateCreateInfo depth(
         {}, state.depthTestMode != DEPTH_TEST_MODE::NONE, state.bDepthWrite, DepthCompare(state.depthTestMode));
     const vk::ColorComponentFlags rgba = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |

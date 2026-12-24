@@ -204,6 +204,10 @@ bool MetalPipelineStateManager::InitializePipelineState(PipelineState** ppPipeli
                 [NSString stringWithCString:pState->pipelineStateName.c_str()
                                    encoding:[NSString defaultCStringEncoding]];
             pipelineStateDescriptor.sampleCount = pState->sampleCount;
+            // Alpha-to-coverage (roadmap step 2) for PBR cutout leaves.
+            pipelineStateDescriptor.alphaToCoverageEnabled =
+                pState->sampleCount > 1 &&
+                pState->pipelineStateName == "PBR";
             if (pState->vertexShaderName == "shadowmap_omni_metal.vert") {
                 pipelineStateDescriptor.inputPrimitiveTopology = MTLPrimitiveTopologyClassTriangle;
             }
