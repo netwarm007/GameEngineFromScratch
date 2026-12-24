@@ -10,22 +10,22 @@
     {
       "lod": 0,
       "file": "flower-broad_lod0.glb",
-      "vertices": 2340,
-      "triangles": 3888,
+      "vertices": 1620,
+      "triangles": 1008,
       "distance": 0.0
     },
     {
       "lod": 1,
       "file": "flower-broad_lod1.glb",
-      "vertices": 581,
-      "triangles": 882,
+      "vertices": 510,
+      "triangles": 250,
       "distance": 25.0
     },
     {
       "lod": 2,
       "file": "flower-broad_lod2.glb",
-      "vertices": 107,
-      "triangles": 134,
+      "vertices": 112,
+      "triangles": 40,
       "distance": 60.0
     }
   ],

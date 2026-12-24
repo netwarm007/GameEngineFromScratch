@@ -101,6 +101,147 @@ def generate_leaf_atlas(path, width, height, species_color, cells=4):
     write_rgba_png(path, width, height, pixels)
 
 
+def generate_petal_atlas(path, width, height, species_color, cells=4):
+    """Grid of rounded petal cutouts in one flower species' colour.
+
+    Same cell/UV contract as generate_leaf_atlas: the card keeps whole-cell
+    UVs with the petal tip at the top of every cell, the silhouette comes
+    from the alpha channel, and the base colour is the species' petal
+    colour because pbr.frag reads albedo from the texture alone.
+    """
+    pixels = bytearray(width * height * 4)
+    base_r, base_g, base_b = species_color
+    cell_w = width // cells
+    cell_h = height // cells
+    for cy in range(cells):
+        for cx in range(cells):
+            cell_index = cy * cells + cx
+            vary = _cell_jitter(cell_index, 0)
+            vary2 = _cell_jitter(cell_index, 1)
+            r = int(max(0, min(255, base_r + (vary - 0.5) * 26)))
+            g = int(max(0, min(255, base_g + (vary2 - 0.5) * 24)))
+            b = int(max(0, min(255, base_b + (vary - 0.5) * 20)))
+            for py in range(cell_h):
+                # v: +1 at PNG row 0 so the petal tip points up on the
+                # card after the engine's v flip (same as the leaf atlas).
+                v = 1.0 - (py + 0.5) / cell_h * 2.0
+                for px in range(cell_w):
+                    u = (px + 0.5) / cell_w * 2.0 - 1.0
+                    # Rounded petal: elliptical outline widest a little
+                    # above the middle with a gently tapered base.
+                    half_width = (
+                        0.72
+                        * max(0.0, 1.0 - v * v) ** 0.5
+                        * (1.0 + 0.14 * v)
+                    )
+                    edge = half_width - abs(u)
+                    if v < -0.96 or v > 0.97 or half_width <= 0.0:
+                        alpha = 0
+                    else:
+                        alpha = 255 if edge > 0.0 else 0
+                        if 0.0 <= edge < 0.05:
+                            alpha = int(255 * (edge / 0.05))
+                    if alpha:
+                        # Centre vein, soft edge shade, brighter tip.
+                        if abs(u) < 0.05 + 0.02 * (1.0 - abs(v)):
+                            shade = 0.88
+                        elif edge < 0.07:
+                            shade = 0.93
+                        else:
+                            shade = 1.0
+                        shade *= 0.94 + 0.10 * (v + 1.0) * 0.5
+                        cr = int(min(255, r * shade))
+                        cg = int(min(255, g * shade))
+                        cb = int(min(255, b * shade))
+                    else:
+                        cr = cg = cb = 0
+                    x = cx * cell_w + px
+                    y = cy * cell_h + py
+                    i = (y * width + x) * 4
+                    pixels[i:i + 4] = bytes((cr, cg, cb, alpha))
+    write_rgba_png(path, width, height, pixels)
+
+
+def generate_grass_atlas(path, width, height, cells=4):
+    """Fully opaque 4x4 grid of lengthwise grass-blade stripes.
+
+    Grass blades are solid geometry (their tapered quad provides the
+    silhouette), so every texel stays alpha=255 and no cutout can punch
+    holes through a blade. The vertical stripes read as blade veins once
+    the narrow blade quad stretches one cell across its width.
+    """
+    base_r, base_g, base_b = (61, 107, 26)
+    pixels = bytearray(width * height * 4)
+    cell_w = width // cells
+    cell_h = height // cells
+    for cy in range(cells):
+        for cx in range(cells):
+            cell_index = cy * cells + cx
+            vary = _cell_jitter(cell_index, 0)
+            vary2 = _cell_jitter(cell_index, 1)
+            r = int(max(0, min(255, base_r + (vary - 0.5) * 34)))
+            g = int(max(0, min(255, base_g + (vary2 - 0.5) * 30)))
+            b = int(max(0, min(255, base_b + (vary - 0.5) * 16)))
+            for py in range(cell_h):
+                v = 1.0 - (py + 0.5) / cell_h * 2.0
+                # Blades are darker where they meet the ground.
+                root_shade = 0.80 + 0.20 * (v + 1.0) * 0.5
+                for px in range(cell_w):
+                    phase = px % 8
+                    if phase < 2:
+                        stripe = 0.78
+                    elif phase == 4:
+                        stripe = 1.14
+                    else:
+                        stripe = 1.0
+                    shade = root_shade * stripe
+                    x = cx * cell_w + px
+                    y = cy * cell_h + py
+                    i = (y * width + x) * 4
+                    pixels[i:i + 4] = bytes(
+                        (
+                            int(min(255, r * shade)),
+                            int(min(255, g * shade)),
+                            int(min(255, b * shade)),
+                            255,
+                        )
+                    )
+    write_rgba_png(path, width, height, pixels)
+
+
+def generate_needle_atlas(path, width, height):
+    """Fully opaque conifer needle streaks for the tier cones.
+
+    Cone primitives keep their generated UVs, so the whole surface samples
+    this texture; vertical streaks with per-column colour jitter read as
+    needles. Alpha stays 255 everywhere: a cutout on a closed cone would
+    expose its interior.
+    """
+    base_r, base_g, base_b = (20, 61, 26)
+    pixels = bytearray(width * height * 4)
+    for x in range(width):
+        col = _cell_jitter(x, 0)
+        col2 = _cell_jitter(x, 5)
+        r = int(max(0, min(255, base_r + (col - 0.5) * 22)))
+        g = int(max(0, min(255, base_g + (col2 - 0.5) * 40)))
+        b = int(max(0, min(255, base_b + (col - 0.5) * 14)))
+        # Every seventh column is the dark gap between needle bundles.
+        stripe = 0.62 if (x % 7) == 0 else (0.90 + 0.20 * col2)
+        for y in range(height):
+            band = 1.0 if ((y // 14) % 2 == 0) else 0.92
+            shade = stripe * band
+            i = (y * width + x) * 4
+            pixels[i:i + 4] = bytes(
+                (
+                    int(min(255, r * shade)),
+                    int(min(255, g * shade)),
+                    int(min(255, b * shade)),
+                    255,
+                )
+            )
+    write_rgba_png(path, width, height, pixels)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", default="build/vegetation-materials")
@@ -125,6 +266,22 @@ def main():
         256,
         256,
         (55, 92, 36),
+    )
+    petal_colors = {
+        "flower-daisy": (230, 219, 158),
+        "flower-bell": (122, 77, 184),
+        "flower-broad": (209, 51, 61),
+    }
+    for species, color in petal_colors.items():
+        generate_petal_atlas(
+            os.path.join(output, f"flower-petal-atlas-{species}.png"),
+            256,
+            256,
+            color,
+        )
+    generate_grass_atlas(os.path.join(output, "grass-atlas.png"), 256, 256)
+    generate_needle_atlas(
+        os.path.join(output, "conifer-needle-atlas.png"), 256, 256
     )
     print(output)
 

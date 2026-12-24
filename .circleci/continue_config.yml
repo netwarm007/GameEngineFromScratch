@@ -772,6 +772,39 @@ jobs:
               }
               Remove-Item Env:GEFS_SCREENSHOT_PATH -ErrorAction SilentlyContinue
             }
+      - when:
+          condition:
+            equal: [full, << parameters.scope >>]
+          steps:
+            - run:
+                name: Capture vegetation screenshot
+                command: |
+                  $viewer = Get-ChildItem build/Viewer -Filter Viewer.exe -Recurse |
+                    Select-Object -First 1
+                  if (-not $viewer) { throw "Viewer.exe not found" }
+                  $env:GEFS_SCREENSHOT_PATH = Join-Path (Resolve-Path screenshots).Path "vegetation-windows.png"
+                  $process = $null
+                  try {
+                    $process = Start-Process -FilePath $viewer.FullName -PassThru `
+                      -ArgumentList '-vegetation', 'Vegetation/ProceduralCatalog/vegetation_catalog_manifest.json', 'shrub-rounded' `
+                      -RedirectStandardOutput screenshots/vegetation.log `
+                      -RedirectStandardError screenshots/vegetation-error.log
+                    if (-not $process.WaitForExit(240000)) {
+                      throw "Vegetation capture timed out after 240 seconds"
+                    }
+                    if (-not (Test-Path $env:GEFS_SCREENSHOT_PATH)) {
+                      throw "Vegetation PNG missing; see vegetation logs (exit $($process.ExitCode))"
+                    }
+                    Add-Type -AssemblyName System.Drawing
+                    $image = [System.Drawing.Image]::FromFile($env:GEFS_SCREENSHOT_PATH)
+                    try { Write-Output "Vegetation screenshot saved: $($image.Width)x$($image.Height)" }
+                    finally { $image.Dispose() }
+                  } finally {
+                    if ($process -and -not $process.HasExited) {
+                      Stop-Process -Id $process.Id
+                    }
+                    Remove-Item Env:GEFS_SCREENSHOT_PATH -ErrorAction SilentlyContinue
+                  }
       - run:
           name: Viewer scene replacement regression
           no_output_timeout: 10m
@@ -1429,6 +1462,18 @@ jobs:
                echo "Viewer screenshot failed; see viewer-screenshots/capture.log and viewer.log"
              fi
       - run:
+          name: Capture vegetation screenshot
+          command: |
+             mkdir -p screenshots/vegetation-linux
+             if ! LIBGL_ALWAYS_SOFTWARE=1 timeout --kill-after=5s 300s \
+               xvfb-run -a -s "-screen 0 1280x1024x24 +extension GLX" \
+               bash scripts/capture_viewer_linux.sh screenshots/vegetation-linux \
+               -vegetation Vegetation/ProceduralCatalog/vegetation_catalog_manifest.json shrub-rounded \
+               > screenshots/vegetation-linux/capture.log 2>&1; then
+               echo "Vegetation capture failed; see viewer-screenshots/vegetation-linux/capture.log"
+             fi
+             test -s screenshots/vegetation-linux/viewer-render.png
+      - run:
           name: Viewer scene replacement regression
           no_output_timeout: 10m
           command: |
@@ -1821,6 +1866,27 @@ jobs:
              pkill -x Viewer || true
              cp ~/Library/Logs/DiagnosticReports/Viewer* screenshots/ 2>/dev/null || true
              exit 0
+      - run:
+          name: Capture vegetation screenshot
+          command: |
+             # Metal vegetation capture (the missing Metal visual evidence).
+             # screenshotFrame 0 makes the capture delay-based (60s scene
+             # gate) instead of the early frame-480 splash capture, so the
+             # vegetation appended at initialization is on screen.
+             mkdir -p screenshots/vegetation-macos
+             APP=$(find build -type d -name Viewer.app | head -n 1)
+             if [ -z "$APP" ]; then echo "Viewer.app not found"; exit 1; fi
+             if ! open -n --stdout "$PWD/screenshots/vegetation-macos/viewer.log" --stderr "$PWD/screenshots/vegetation-macos/viewer.log" "$APP" --args -vegetation Vegetation/ProceduralCatalog/vegetation_catalog_manifest.json shrub-rounded -screenshot "$PWD/screenshots/vegetation-macos/viewer-render.png" -screenshotDelay 60 -screenshotFrame 0 >screenshots/vegetation-macos/launch.log 2>&1; then
+               echo "Viewer launch failed; see screenshots/vegetation-macos/launch.log"
+               exit 1
+             fi
+             for i in $(seq 1 12); do
+               sleep 15
+               pgrep -x Viewer >/dev/null || break
+             done
+             pkill -x Viewer || true
+             cp ~/Library/Logs/DiagnosticReports/Viewer* screenshots/vegetation-macos/ 2>/dev/null || true
+             test -s screenshots/vegetation-macos/viewer-render.png
       - run:
           name: Viewer scene replacement regression
           no_output_timeout: 10m

@@ -368,7 +368,10 @@ Asset/Vegetation/Materials/
 ```
 
 It contains 16 species, 48 LOD GLBs, 16 native OGEX scenes, their manifests,
-the catalog manifest, and three prototype masked atlases. Transient copies
+the catalog manifest, and eight texture atlases: leaf and groundcover
+alpha-cutout grids, three per-species flower-petal alpha-cutout grids,
+opaque grass-blade and conifer-needle atlases (quality-phase round 3), and
+the original flower-petal prototype. Transient copies
 under `build/` remain ignored. `scripts/validate_vegetation.py` verifies this
 package against the generated reference catalog and checks deterministic
 output hashes.
@@ -391,8 +394,18 @@ not imply runtime or cross-platform acceptance:
   transmission term (GPU Gems 3 4.4.1) applies whenever the light sits
   behind the leaf relative to the viewer. Verified locally with
   qianwen-vision-reviewed D3D12 and
-  OpenGL captures (`screenshots/vegetation-q1-final-*.png`). The flower
-  petal atlas, conifers and grasses remain colour-only placeholders. The
+  OpenGL captures (`screenshots/vegetation-q1-final-*.png`). Quality-phase
+  round 3 replaced the remaining colour-only placeholders: flower petals
+  are double-sided cards sampling per-species alpha-cutout petal atlases
+  (`flower-petal-atlas-<species>.png`, radiating orientation with a
+  drooping bell variant), grass blades carry per-blade atlas UVs over an
+  opaque striped atlas, and conifer tiers sample an opaque needle-streak
+  atlas; the catalog manifest now stores full
+  `Vegetation/ProceduralCatalog/` species paths so clean checkouts and CI
+  resolve the package without an exe-adjacent flat copy. Round-3
+  D3D12/OpenGL captures (`screenshots/vegetation-q3-*.png`) passed a
+  qianwen-vision review of all three families plus the shrub regression.
+  The
   OpenGL path needed two fixes for multi-material meshes: per-draw
   element-buffer binding (the shared VAO binding made foliage draws read
   the bark index buffer) and explicit `glDisable(GL_BLEND)` mirroring
@@ -402,7 +415,8 @@ not imply runtime or cross-platform acceptance:
   compilation, and end-to-end instance rendering remain unverified. The
   10,000-placement test is not a GPU performance benchmark. The color-only
   material and zero-tangent fixes are verified by local D3D12/OpenGL Viewer
-  captures, not by a CI vegetation scene.
+  captures and, since quality-phase round 3, by full-scope CI captures that
+  run `Viewer -vegetation` on Windows, Linux and macOS (Metal).
 - **P6 streaming:** chunk state transitions, cancellation, generation guards,
   and transactional placement publication are tested; the completion path is
   not connected to engine asset I/O and chunk-specific resource allocation is
@@ -416,10 +430,18 @@ not imply runtime or cross-platform acceptance:
 - **P8 visual evidence — resolved locally with limitations:** real Viewer
   screenshots for the revision are retained under `screenshots/` and were
   reviewed with qianwen-vision (placement, lit bark/leaf materials and the
-  ground shadow on D3D12 and OpenGL). Wind motion, LOD transitions and
-  Metal/Vulkan vegetation captures remain unverified: no CI job drives a
-  vegetation scene, and this machine's AMD Vulkan driver cannot run the
-  Viewer natively.
+  ground shadow on D3D12 and OpenGL); quality-phase round 3 adds
+  qianwen-vision-reviewed flower/conifer/grass texture captures
+  (`screenshots/vegetation-q3-*.png`) and full-scope CI jobs on Windows,
+  Linux and macOS now run `Viewer -vegetation` and store vegetation
+  screenshot artifacts (the macOS job is the first Metal vegetation
+  capture). That Metal capture renders the bark branches only — leaf
+  cards do not draw on Metal yet (first exposed here; catalog/texture load
+  fine and no Metal validation errors, so the gap is in the second-submesh
+  texture binding or the alpha-cutout/A2C path — tracked as open). Wind
+  motion, LOD transitions and native Vulkan vegetation captures remain
+  unverified: this machine's AMD Vulkan driver cannot run the Viewer
+  natively.
 - **P8 PR and acceptance:** the pull request is opened from this branch after
   this documentation-only commit; deliverable acceptance (the reviewed
   three-platform result plus review) remains with the reviewer.
@@ -440,8 +462,11 @@ three-platform CI plus retained, reviewed Viewer screenshots.
 1. **Textured leaf cards (P3 completion) — implemented in the quality-phase
    round 1.** Emit UVs in the generator, bind the prototype atlases with
    alpha cutout, and raise leaf-card density and cluster placement; the
-   broadleaf crown is now a card cluster instead of ico-sphere blobs. Every
-   step below assumes this one.
+   broadleaf crown is now a card cluster instead of ico-sphere blobs.
+   Quality-phase round 3 completed the remaining families: per-species
+   flower-petal cutout atlases, an opaque grass-blade stripe atlas and an
+   opaque conifer-needle streak atlas, plus CI vegetation captures on all
+   three platforms. Every step below assumes this one.
 2. **Alpha-to-coverage with MSAA** (section 4.6) — implemented in the
    quality-phase round 2: the PBR pipeline enables alpha-to-coverage when
    `msaaSamples > 1` on D3D12, OpenGL, Vulkan and Metal, so cutout leaf

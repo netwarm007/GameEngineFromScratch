@@ -41,41 +41,20 @@ def create_cylinder_between(start, end, radius, vertices, material):
     return obj
 
 
-def create_leaf(location, radius, seed, material):
-    rng = random.Random(seed)
-    bpy.ops.mesh.primitive_ico_sphere_add(
-        subdivisions=1,
-        radius=radius,
-        location=location,
-    )
-    leaf = bpy.context.active_object
-    leaf.name = "Leaf"
-    leaf.scale = (
-        1.0,
-        rng.uniform(0.35, 0.55),
-        rng.uniform(0.08, 0.14),
-    )
-    leaf.rotation_euler = (
-        rng.uniform(-math.pi, math.pi),
-        rng.uniform(-math.pi, math.pi),
-        rng.uniform(-math.pi, math.pi),
-    )
-    if material:
-        leaf.data.materials.append(material)
-    return leaf
-
-
 # Atlas layout shared with scripts/generate_material_textures.py: both
 # atlases are NxN grids of cutout shapes; each card picks one cell.
 ATLAS_CELLS = 4
 
 
-def create_leaf_card(location, size, seed, material, atlas_cells=ATLAS_CELLS):
+def create_leaf_card(location, size, seed, material, atlas_cells=ATLAS_CELLS,
+                     rotation_euler=None):
     """Double-sided leaf card: one quad whose UVs address one atlas cell.
 
     Replaces the flattened ico-sphere leaf so the silhouette comes from the
     atlas alpha cutout instead of geometry. The card is centred on
     `location`, randomly oriented, and sized around `size` metres.
+    `rotation_euler` overrides the random orientation; petal cards pass a
+    radial orientation so their tips face outward from the flower centre.
     """
     rng = random.Random(seed)
     half_width = size * rng.uniform(0.45, 0.65)
@@ -117,9 +96,13 @@ def create_leaf_card(location, size, seed, material, atlas_cells=ATLAS_CELLS):
     bpy.context.collection.objects.link(card)
     card.location = location
     card.rotation_euler = (
-        rng.uniform(-math.pi, math.pi),
-        rng.uniform(-math.pi, math.pi),
-        rng.uniform(-math.pi, math.pi),
+        rotation_euler
+        if rotation_euler is not None
+        else (
+            rng.uniform(-math.pi, math.pi),
+            rng.uniform(-math.pi, math.pi),
+            rng.uniform(-math.pi, math.pi),
+        )
     )
     if material:
         card.data.materials.append(material)
@@ -231,6 +214,21 @@ def generate_grass(seed, height, radius, blade_count):
         mesh = bpy.data.meshes.new("GrassBladeMesh")
         mesh.from_pydata(vertices, [], faces)
         mesh.update()
+        # One random atlas cell per blade: the vertical stripes become
+        # lengthwise veins once the narrow quad stretches the cell.
+        uv_layer = mesh.uv_layers.new(name="UVMap")
+        inset = 1.0 / 256.0
+        cell_x = rng.randrange(ATLAS_CELLS)
+        cell_y = rng.randrange(ATLAS_CELLS)
+        u0 = cell_x / ATLAS_CELLS + inset
+        u1 = (cell_x + 1) / ATLAS_CELLS - inset
+        v0 = 1.0 - (cell_y + 1) / ATLAS_CELLS + inset
+        v1 = 1.0 - cell_y / ATLAS_CELLS - inset
+        # Vertex order BL, BR, TR, TL: bottom edge samples the cell's
+        # darker root row, top edge the tip row.
+        uvs = [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]
+        for loop in mesh.loops:
+            uv_layer.data[loop.index].uv = uvs[loop.vertex_index]
         blade = bpy.data.objects.new(f"GrassBlade_{i}", mesh)
         bpy.context.collection.objects.link(blade)
         blade.data.materials.append(blade_material)
@@ -269,7 +267,9 @@ def generate_flower_cluster(species, seed, lod_index):
 
     flower_count = (18, 10, 4)[lod_index]
     if species == "flower-bell":
-        flower_count = (12, 7, 3)[lod_index]
+        # LOD2 keeps five blooms so the decimated mesh stays inside the
+        # 40-120 triangle flower budget (three blooms decimate to ~30).
+        flower_count = (12, 7, 5)[lod_index]
 
     for i in range(floor_max := flower_count):
         angle = rng.uniform(0.0, 2.0 * math.pi)
@@ -303,8 +303,18 @@ def generate_flower_cluster(species, seed, lod_index):
                 y + math.sin(petal_angle) * size * 0.9,
                 height,
             )
-            create_leaf(petal_location, size, seed + i * 37 + petal_index, petal_material)
-            objects.append(bpy.context.active_object)
+            tilt = rng.uniform(-0.2, 0.45)
+            if species == "flower-bell":
+                # Bell petals droop from the rim instead of opening flat.
+                tilt = rng.uniform(-1.35, -0.75)
+            petal = create_leaf_card(
+                petal_location,
+                size,
+                seed + i * 37 + petal_index,
+                petal_material,
+                rotation_euler=(tilt, 0.0, petal_angle - math.pi / 2.0),
+            )
+            objects.append(petal)
 
     bpy.ops.object.select_all(action="DESELECT")
     for obj in objects:
@@ -695,12 +705,16 @@ def _material_base_name(material):
 
 
 def write_ogex_scene(path, species, mesh_sources, materials):
-    # Colour-only materials stay solid; foliage cards sample a shared alpha
-    # cutout atlas so their silhouette comes from the texture.
+    # Every family samples a texture atlas; pbr.frag reads albedo from the
+    # texture alone, so the atlas carries the final colour. Cutout families
+    # (foliage, petals) encode their silhouette in alpha, while grass blades
+    # and conifer cones are solid geometry and use fully opaque atlases.
     diffuse_textures = {
         "Foliage": "Vegetation/Materials/leaf-atlas.png",
         "TreeFoliage": "Vegetation/Materials/leaf-atlas.png",
         "GroundcoverLeaf": "Vegetation/Materials/groundcover-atlas.png",
+        "GrassBlade": "Vegetation/Materials/grass-atlas.png",
+        "ConiferNeedles": "Vegetation/Materials/conifer-needle-atlas.png",
     }
     lines = ['Metric (key = "up") {string {"z"}}']
     for index, material in enumerate(materials):
@@ -721,7 +735,12 @@ def write_ogex_scene(path, species, mesh_sources, materials):
                 f'    Param (attrib = "roughness") {{float {{{ogex_float(roughness)}}}}}',
             ]
         )
-        texture = diffuse_textures.get(_material_base_name(material))
+        base_name = _material_base_name(material)
+        texture = diffuse_textures.get(base_name)
+        if base_name == "FlowerPetal" and species.startswith("flower-"):
+            texture = (
+                f"Vegetation/Materials/flower-petal-atlas-{species}.png"
+            )
         if texture:
             lines.append(f'    Texture (attrib = "diffuse") {{string {{"{texture}"}}}}')
         lines.append("}")
@@ -918,7 +937,14 @@ def main():
         catalog_manifest["species"].append(
             {
                 "id": species,
-                "manifest": f"{species}/{species}_manifest.json",
+                # Full Asset-root-relative path: the engine resolves species
+                # manifests through its Asset search roots (exe side first,
+                # then the repository checkout), so CI and clean checkouts
+                # find them without an exe-adjacent flat copy.
+                "manifest": (
+                    "Vegetation/ProceduralCatalog/"
+                    f"{species}/{species}_manifest.json"
+                ),
             }
         )
         print(json.dumps(manifest, ensure_ascii=False, indent=2))

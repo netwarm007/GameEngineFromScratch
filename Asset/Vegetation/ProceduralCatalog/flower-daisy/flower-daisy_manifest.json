@@ -10,22 +10,22 @@
     {
       "lod": 0,
       "file": "flower-daisy_lod0.glb",
-      "vertices": 1908,
-      "triangles": 3168,
+      "vertices": 1332,
+      "triangles": 864,
       "distance": 0.0
     },
     {
       "lod": 1,
       "file": "flower-daisy_lod1.glb",
-      "vertices": 497,
-      "triangles": 754,
+      "vertices": 436,
+      "triangles": 228,
       "distance": 25.0
     },
     {
       "lod": 2,
       "file": "flower-daisy_lod2.glb",
-      "vertices": 107,
-      "triangles": 134,
+      "vertices": 112,
+      "triangles": 40,
       "distance": 60.0
     }
   ],
