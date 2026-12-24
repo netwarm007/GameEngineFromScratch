@@ -10,22 +10,22 @@
     {
       "lod": 0,
       "file": "groundcover-vine_lod0.glb",
-      "vertices": 1968,
-      "triangles": 3264,
+      "vertices": 2928,
+      "triangles": 1728,
       "distance": 0.0
     },
     {
       "lod": 1,
       "file": "groundcover-vine_lod1.glb",
-      "vertices": 494,
-      "triangles": 748,
+      "vertices": 770,
+      "triangles": 362,
       "distance": 25.0
     },
     {
       "lod": 2,
       "file": "groundcover-vine_lod2.glb",
-      "vertices": 79,
-      "triangles": 98,
+      "vertices": 357,
+      "triangles": 107,
       "distance": 60.0
     }
   ],

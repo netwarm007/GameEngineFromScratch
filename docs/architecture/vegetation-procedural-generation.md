@@ -378,13 +378,25 @@ output hashes.
 The following work is still open; source integration and generated assets do
 not imply runtime or cross-platform acceptance:
 
-- **P3 materials:** the three atlases and masked material prototypes exist, but
-  their final renderer/material hookup and alpha-edge, shadow, seasonal, and
-  tint visuals have not been accepted. Color-only materials now resolve to
-  solid-color parameter fallbacks on every backend
-  (`Framework/SceneGraph/MaterialSolidTextures.hpp`), so authored diffuse,
-  roughness and neutral AO render instead of sampling unbound slots, but the
-  leaf/bark atlas textures and UVs are still missing.
+- **P3 materials — leaf cards textured at quality-phase round 1:** the
+  leaf/groundcover atlases are now 4x4 grids of alpha-cutout leaf cells with
+  per-cell colour variation (`scripts/generate_material_textures.py`); the
+  generator emits quad leaf cards with per-card atlas UVs, a `texcoord`
+  vertex stream (with seam splitting) and `Texture (attrib = "diffuse")`
+  material references, and raises shrub/groundcover/broadleaf-crown leaf
+  counts within the mesh budgets. `pbr.frag` alpha-cuts below 0.5, and leaf
+  cards are emitted as double-sided geometry (two opposed quads) so silhouettes
+  come from the atlas while the PBR pass keeps its back-face-culling and
+  planar-shadow contract (verified by `TEST_RenderServicesTest`). The
+  transmission term (GPU Gems 3 4.4.1) applies whenever the light sits
+  behind the leaf relative to the viewer. Verified locally with
+  qianwen-vision-reviewed D3D12 and
+  OpenGL captures (`screenshots/vegetation-q1-final-*.png`). The flower
+  petal atlas, conifers and grasses remain colour-only placeholders. The
+  OpenGL path needed two fixes for multi-material meshes: per-draw
+  element-buffer binding (the shared VAO binding made foliage draws read
+  the bark index buffer) and explicit `glDisable(GL_BLEND)` mirroring
+  D3D12's disabled blend state.
 - **P4–P5 runtime/rendering:** the catalog/scene parser and batching paths are
   implemented, but catalog-driven GPU resource publication, full backend
   compilation, and end-to-end instance rendering remain unverified. The
@@ -425,20 +437,23 @@ SpeedTree. The following phased follow-up work is grounded in NVIDIA GPU Gems
 Stepanenko); each phase keeps the standing acceptance rule of exact-revision
 three-platform CI plus retained, reviewed Viewer screenshots.
 
-1. **Textured leaf cards (P3 completion).** Emit UVs in the generator, bind
-   the existing prototype atlases with alpha cutout, and raise leaf-card
-   density and cluster placement — the current radiating-stick silhouette is
-   geometry, not shading. Every step below assumes this one.
+1. **Textured leaf cards (P3 completion) — implemented in the quality-phase
+   round 1.** Emit UVs in the generator, bind the prototype atlases with
+   alpha cutout, and raise leaf-card density and cluster placement; the
+   broadleaf crown is now a card cluster instead of ico-sphere blobs. Every
+   step below assumes this one.
 2. **Alpha-to-coverage with MSAA** (section 4.6): order-independent coverage
    for cutout leaves removes edge scintillation during wind without depth
-   sorting; the engine already exposes `msaaSamples`.
+   sorting; the engine already exposes `msaaSamples`. Open.
 3. **Two-sided leaf lighting** (section 4.4.1): blend toward a transmitted
    yellow hue when the view looks into the light and reduce specular on back
-   faces — a small `pbr.frag` change with a large realism payoff.
+   faces — implemented in `pbr.frag.hlsl` in the quality-phase round 1
+   (back-face normal flip, specular suppression, transmission term).
 4. **Leaf self-shadowing** (section 4.3.1): face leaf cards toward the light
    in the shadow pass with a half-card translation, and shift the shadow
    lookup along the view vector using a per-leaf coefficient texture so
-   planar cards do not produce streaks.
+   planar cards do not produce streaks. Open; the shadow pass is currently
+   depth-only, so leaf shadows are solid card silhouettes.
 5. **Specular stability** (section 4.4.2): fade specular with distance and
    bias the normal-map mip level to stop distant shimmer.
 6. **Cascaded shadow maps** (section 4.3.2) with per-cascade update

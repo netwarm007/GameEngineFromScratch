@@ -12,6 +12,10 @@ from mathutils import Vector
 def clear_scene():
     bpy.ops.object.select_all(action="SELECT")
     bpy.ops.object.delete(use_global=False)
+    # Purge materials too: without this every LOD re-creates "Foliage.001"-style
+    # duplicates and the OGEX material names drift between runs.
+    for material in list(bpy.data.materials):
+        bpy.data.materials.remove(material)
 
 
 def create_cylinder_between(start, end, radius, vertices, material):
@@ -59,6 +63,67 @@ def create_leaf(location, radius, seed, material):
     if material:
         leaf.data.materials.append(material)
     return leaf
+
+
+# Atlas layout shared with scripts/generate_material_textures.py: both
+# atlases are NxN grids of cutout shapes; each card picks one cell.
+ATLAS_CELLS = 4
+
+
+def create_leaf_card(location, size, seed, material, atlas_cells=ATLAS_CELLS):
+    """Double-sided leaf card: one quad whose UVs address one atlas cell.
+
+    Replaces the flattened ico-sphere leaf so the silhouette comes from the
+    atlas alpha cutout instead of geometry. The card is centred on
+    `location`, randomly oriented, and sized around `size` metres.
+    """
+    rng = random.Random(seed)
+    half_width = size * rng.uniform(0.45, 0.65)
+    half_height = size * rng.uniform(0.85, 1.15)
+
+    cell_x = rng.randrange(atlas_cells)
+    cell_y = rng.randrange(atlas_cells)
+    inset = 1.0 / 256.0
+    u0 = cell_x / atlas_cells + inset
+    u1 = (cell_x + 1) / atlas_cells - inset
+    # Card top samples the cell's top row after pbr.vert's v flip, and the
+    # atlas stores the leaf tip at the top of every cell.
+    v0 = 1.0 - (cell_y + 1) / atlas_cells + inset
+    v1 = 1.0 - cell_y / atlas_cells - inset
+
+    vertices = [
+        (-half_width, -half_height, 0.0),
+        (half_width, -half_height, 0.0),
+        (half_width, half_height, 0.0),
+        (-half_width, half_height, 0.0),
+        # Second sheet with reversed winding so exactly one face survives
+        # back-face culling from any view direction (the PBR pass keeps
+        # cull=BACK for the planar-shadow contract).
+        (-half_width, -half_height, 0.0),
+        (half_width, -half_height, 0.0),
+        (half_width, half_height, 0.0),
+        (-half_width, half_height, 0.0),
+    ]
+    faces = [(0, 1, 2, 3), (4, 7, 6, 5)]
+    mesh = bpy.data.meshes.new("LeafCardMesh")
+    mesh.from_pydata(vertices, [], faces)
+    mesh.update()
+    uv_layer = mesh.uv_layers.new(name="UVMap")
+    uvs = [(u0, v0), (u1, v0), (u1, v1), (u0, v1)] * 2
+    for loop in mesh.loops:
+        uv_layer.data[loop.index].uv = uvs[loop.vertex_index]
+
+    card = bpy.data.objects.new("LeafCard", mesh)
+    bpy.context.collection.objects.link(card)
+    card.location = location
+    card.rotation_euler = (
+        rng.uniform(-math.pi, math.pi),
+        rng.uniform(-math.pi, math.pi),
+        rng.uniform(-math.pi, math.pi),
+    )
+    if material:
+        card.data.materials.append(material)
+    return card
 
 
 def make_material(name, color, roughness):
@@ -117,7 +182,12 @@ def generate_bush(seed, height, radius, branch_count, leaf_count):
             z,
         )
         branches.append(
-            create_leaf(location, height * rng.uniform(0.055, 0.095), seed + i, foliage)
+            create_leaf_card(
+                location,
+                height * rng.uniform(0.055, 0.095),
+                seed + i,
+                foliage,
+            )
         )
 
     bpy.ops.object.select_all(action="DESELECT")
@@ -269,28 +339,54 @@ def generate_broadleaf_tree(seed, lod_index, mature):
     objects.append(trunk)
 
     crown_count = (14, 8, 4)[lod_index]
+    cards_per_crown = (160, 40, 40)[lod_index]
     for i in range(crown_count):
         angle = 2.0 * math.pi * i / crown_count + rng.uniform(-0.25, 0.25)
         radial = height * rng.uniform(0.10, 0.24)
         z = height * rng.uniform(0.48, 0.82)
-        bpy.ops.mesh.primitive_ico_sphere_add(
-            subdivisions=2 if lod_index == 0 else 1,
-            radius=height * rng.uniform(0.12, 0.20),
-            location=(
+        centre = Vector(
+            (
                 math.cos(angle) * radial,
                 math.sin(angle) * radial,
                 z,
-            ),
+            )
         )
-        crown = bpy.context.active_object
-        crown.name = "BroadleafCrown"
-        crown.scale = (
-            rng.uniform(0.85, 1.25),
-            rng.uniform(0.85, 1.25),
-            rng.uniform(0.55, 0.82),
+        cluster_radius = height * rng.uniform(0.12, 0.20)
+        extent = Vector(
+            (
+                cluster_radius * rng.uniform(0.85, 1.25),
+                cluster_radius * rng.uniform(0.85, 1.25),
+                cluster_radius * rng.uniform(0.55, 0.82),
+            )
         )
-        crown.data.materials.append(foliage)
-        objects.append(crown)
+        for card_index in range(cards_per_crown):
+            # Uniform-ish point inside the cluster ellipsoid.
+            direction = Vector(
+                (rng.uniform(-1.0, 1.0), rng.uniform(-1.0, 1.0), rng.uniform(-1.0, 1.0))
+            )
+            while direction.length_squared > 1.0:
+                direction = Vector(
+                    (
+                        rng.uniform(-1.0, 1.0),
+                        rng.uniform(-1.0, 1.0),
+                        rng.uniform(-1.0, 1.0),
+                    )
+                )
+            location = centre + Vector(
+                (
+                    direction.x * extent.x,
+                    direction.y * extent.y,
+                    direction.z * extent.z,
+                )
+            )
+            objects.append(
+                create_leaf_card(
+                    location,
+                    height * rng.uniform(0.045, 0.075),
+                    seed + i * 131 + card_index,
+                    foliage,
+                )
+            )
 
     bpy.ops.object.select_all(action="DESELECT")
     for obj in objects:
@@ -387,7 +483,7 @@ def generate_groundcover(species, seed, lod_index):
             )
         objects.append(stem)
 
-        leaf_count = (6, 4, 2)[lod_index]
+        leaf_count = (14, 8, 12)[lod_index]
         for leaf_index in range(leaf_count):
             leaf_angle = rng.uniform(0.0, 2.0 * math.pi)
             leaf_radius = rng.uniform(0.04, 0.16)
@@ -396,13 +492,14 @@ def generate_groundcover(species, seed, lod_index):
                 y + math.sin(leaf_angle) * leaf_radius,
                 height * rng.uniform(0.30, 1.0),
             )
-            create_leaf(
-                leaf_location,
-                rng.uniform(0.055, 0.10),
-                seed + i * 53 + leaf_index,
-                leaf_material,
+            objects.append(
+                create_leaf_card(
+                    leaf_location,
+                    rng.uniform(0.055, 0.10),
+                    seed + i * 53 + leaf_index,
+                    leaf_material,
+                )
             )
-            objects.append(bpy.context.active_object)
 
     bpy.ops.object.select_all(action="DESELECT")
     for obj in objects:
@@ -421,11 +518,11 @@ def generate_representative(species, seed, lod_index):
         blade_count = int((140, 72, 28)[lod_index])
         return generate_grass(seed, 0.75, 1.2, blade_count)
     if species == "shrub-rounded":
-        return generate_bush(seed, 1.8, 1.5, (10, 7, 4)[lod_index], (72, 40, 16)[lod_index])
+        return generate_bush(seed, 1.8, 1.5, (10, 7, 4)[lod_index], (1200, 480, 260)[lod_index])
     if species == "shrub-thorny":
-        return generate_bush(seed, 2.2, 1.2, (15, 9, 5)[lod_index], (48, 26, 10)[lod_index])
+        return generate_bush(seed, 2.2, 1.2, (15, 9, 5)[lod_index], (900, 420, 200)[lod_index])
     if species == "shrub-broad":
-        return generate_bush(seed, 2.7, 2.1, (18, 11, 6)[lod_index], (112, 58, 20)[lod_index])
+        return generate_bush(seed, 2.7, 2.1, (18, 11, 6)[lod_index], (1600, 600, 240)[lod_index])
     if species.startswith("flower-"):
         return generate_flower_cluster(species, seed, lod_index)
     if species == "broadleaf-young":
@@ -473,10 +570,48 @@ def export_ogex_mesh(obj, lod_index):
 
     material_count = max(1, len(mesh.materials))
     triangles_by_material = [[] for _ in range(material_count)]
+
+    # Per-vertex UVs with seam splitting: a vertex whose loops disagree on
+    # its UV is duplicated so every corner keeps its atlas address. Meshes
+    # without a UV layer (colour-only grass blades) skip the texcoord array.
+    uv_layer = mesh.uv_layers.active
+    uvs = [(0.0, 0.0)] * len(mesh.vertices)
+    if uv_layer is not None:
+        corner_uv = {}
+        resolved_uv = [None] * len(mesh.vertices)
+
+        def resolve_corner(vertex_index, loop_index):
+            uv = uv_layer.data[loop_index].uv
+            key = (vertex_index, round(uv[0], 6), round(uv[1], 6))
+            if key in corner_uv:
+                return corner_uv[key]
+            previous = resolved_uv[vertex_index]
+            if previous is None:
+                resolved_uv[vertex_index] = key
+                uvs[vertex_index] = (uv[0], uv[1])
+                corner_uv[key] = vertex_index
+                return vertex_index
+            if previous == key:
+                corner_uv[key] = vertex_index
+                return vertex_index
+            duplicate = len(positions)
+            positions.append(positions[vertex_index])
+            normals.append(normals[vertex_index])
+            uvs.append((uv[0], uv[1]))
+            corner_uv[key] = duplicate
+            return duplicate
+
     for triangle in mesh.loop_triangles:
         if triangle.material_index >= material_count:
             raise RuntimeError("vegetation triangle has an invalid material index")
-        triangles_by_material[triangle.material_index].append(triangle.vertices)
+        if uv_layer is None:
+            corners = triangle.vertices
+        else:
+            corners = tuple(
+                resolve_corner(triangle.vertices[corner], triangle.loops[corner])
+                for corner in range(3)
+            )
+        triangles_by_material[triangle.material_index].append(corners)
 
     lines = [
         f'Mesh (lod = {lod_index}, primitive = "triangles")',
@@ -510,6 +645,23 @@ def export_ogex_mesh(obj, lod_index):
     )
     lines.extend(["        }", "    }"])
 
+    if uv_layer is not None:
+        lines.extend(
+            [
+                '    VertexArray (attrib = "texcoord")',
+                "    {",
+                "        float[2] {",
+            ]
+        )
+        lines.extend(
+            "            {"
+            + ", ".join(ogex_float(value) for value in uv)
+            + "}"
+            + ("," if index + 1 < len(uvs) else "")
+            for index, uv in enumerate(uvs)
+        )
+        lines.extend(["        }", "    }"])
+
     for material_index, triangles in enumerate(triangles_by_material):
         if not triangles:
             continue
@@ -532,7 +684,24 @@ def export_ogex_mesh(obj, lod_index):
     return "\n".join(lines)
 
 
+def _material_base_name(material):
+    if not material:
+        return None
+    name = material.name
+    base, dot, suffix = name.rpartition(".")
+    if dot and suffix.isdigit():
+        return base
+    return name
+
+
 def write_ogex_scene(path, species, mesh_sources, materials):
+    # Colour-only materials stay solid; foliage cards sample a shared alpha
+    # cutout atlas so their silhouette comes from the texture.
+    diffuse_textures = {
+        "Foliage": "Vegetation/Materials/leaf-atlas.png",
+        "TreeFoliage": "Vegetation/Materials/leaf-atlas.png",
+        "GroundcoverLeaf": "Vegetation/Materials/groundcover-atlas.png",
+    }
     lines = ['Metric (key = "up") {string {"z"}}']
     for index, material in enumerate(materials):
         if material:
@@ -550,9 +719,12 @@ def write_ogex_scene(path, species, mesh_sources, materials):
                 + ", ".join(ogex_float(value) for value in color)
                 + "}}}",
                 f'    Param (attrib = "roughness") {{float {{{ogex_float(roughness)}}}}}',
-                "}",
             ]
         )
+        texture = diffuse_textures.get(_material_base_name(material))
+        if texture:
+            lines.append(f'    Texture (attrib = "diffuse") {{string {{"{texture}"}}}}')
+        lines.append("}")
     lines.extend(
         [
             "GeometryObject $veg_geometry",

@@ -10,22 +10,22 @@
     {
       "lod": 0,
       "file": "broadleaf-wind_lod0.glb",
-      "vertices": 608,
-      "triangles": 1156,
+      "vertices": 17940,
+      "triangles": 8996,
       "distance": 0.0
     },
     {
       "lod": 1,
       "file": "broadleaf-wind_lod1.glb",
-      "vertices": 81,
-      "triangles": 126,
+      "vertices": 2136,
+      "triangles": 854,
       "distance": 25.0
     },
     {
       "lod": 2,
       "file": "broadleaf-wind_lod2.glb",
-      "vertices": 30,
-      "triangles": 40,
+      "vertices": 877,
+      "triangles": 235,
       "distance": 60.0
     }
   ],

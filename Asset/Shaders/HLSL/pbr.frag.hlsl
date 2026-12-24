@@ -12,6 +12,9 @@ MYGE_ROOT_SIGNATURE(MyRS1) float4 pbr_frag_main(pbr_vert_output _entryPointOutpu
   float3 albedo =
       inverse_gamma_correction(diffuseMap.Sample(samp0, texCoords).rgb);
   float alpha = diffuseMap.Sample(samp0, texCoords).a;
+  // Alpha cutout: leaf-card atlases encode their silhouette in alpha while
+  // colour-only materials stay fully opaque (solid fallback alpha = 1).
+  if (alpha < 0.5f) discard;
   float meta = metallicMap.Sample(samp0, texCoords).r;
   float rough = metallicMap.Sample(samp0, texCoords).g;
   float3 tangent_normal;
@@ -22,6 +25,11 @@ MYGE_ROOT_SIGNATURE(MyRS1) float4 pbr_frag_main(pbr_vert_output _entryPointOutpu
   float3 N = mul(tangent_normal, _entryPointOutput.TBN);
 
   float3 V = normalize(camPos.xyz - _entryPointOutput.v_world.xyz);
+  // Two-sided lighting for leaf cards (GPU Gems 3, section 4.4.1): flip the
+  // shading normal toward the viewer on back faces, suppress their specular
+  // and add the light transmitted through the leaf in the light loop.
+  const bool backFace = dot(N, V) < 0.0f;
+  if (backFace) N = -N;
   float3 R = reflect(-V, N);
 
   float3 F0 = 0.04f.xxx;
@@ -68,9 +76,17 @@ MYGE_ROOT_SIGNATURE(MyRS1) float4 pbr_frag_main(pbr_vert_output _entryPointOutpu
     float3 numerator = NDF * G * F;
     float denominator = 4.0f * max(dot(N, V), 0.0f) * NdotL;
     float3 specular = numerator / max(denominator, 0.001f);
+    if (backFace) specular = 0.0f.xxx;
 
     // add to outgoing radiance Lo
     Lo += (kD * albedo + kS * specular) / PI * radiance * NdotL * visibility;
+
+    // Transmission (GPU Gems 3, section 4.4.1): light entering from behind
+    // glows through the leaf toward the viewer on whichever side is visible,
+    // so it is not gated on the back-face test.
+    const float transmittance = pow(saturate(dot(V, -L)), 3.0f);
+    Lo += radiance * albedo * float3(1.0f, 1.0f, 0.55f) * 0.35f *
+          transmittance * visibility;
   }
 
   float3 ambient;

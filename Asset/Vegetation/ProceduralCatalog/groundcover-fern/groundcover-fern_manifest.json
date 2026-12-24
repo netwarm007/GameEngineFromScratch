@@ -10,22 +10,22 @@
     {
       "lod": 0,
       "file": "groundcover-fern_lod0.glb",
-      "vertices": 2460,
-      "triangles": 4080,
+      "vertices": 3660,
+      "triangles": 2160,
       "distance": 0.0
     },
     {
       "lod": 1,
       "file": "groundcover-fern_lod1.glb",
-      "vertices": 659,
-      "triangles": 998,
+      "vertices": 1027,
+      "triangles": 483,
       "distance": 25.0
     },
     {
       "lod": 2,
       "file": "groundcover-fern_lod2.glb",
-      "vertices": 94,
-      "triangles": 116,
+      "vertices": 428,
+      "triangles": 128,
       "distance": 60.0
     }
   ],

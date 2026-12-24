@@ -10,22 +10,22 @@
     {
       "lod": 0,
       "file": "groundcover-moss_lod0.glb",
-      "vertices": 3936,
-      "triangles": 6528,
+      "vertices": 5856,
+      "triangles": 3456,
       "distance": 0.0
     },
     {
       "lod": 1,
       "file": "groundcover-moss_lod1.glb",
-      "vertices": 988,
-      "triangles": 1496,
+      "vertices": 1540,
+      "triangles": 724,
       "distance": 25.0
     },
     {
       "lod": 2,
       "file": "groundcover-moss_lod2.glb",
-      "vertices": 126,
-      "triangles": 156,
+      "vertices": 571,
+      "triangles": 171,
       "distance": 60.0
     }
   ],
