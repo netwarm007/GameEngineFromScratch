@@ -448,7 +448,6 @@ void TestSessionFailureRecovers() {
 // park SwapBuffers on a vblank that never arrives) and restore vsync once the
 // first usable frame publishes.
 void TestSettleSwapIntervalLifecycle() {
-    std::cerr << "[diag] swap-lifecycle start\n";
     Fixture f;
     auto controller = f.MakeController();
     controller->Request(RhiBackend::OpenGL);
@@ -464,7 +463,6 @@ void TestSettleSwapIntervalLifecycle() {
     Expect(armed != f.events.end() && restored != f.events.end() &&
                armed < restored,
            "vsync is restored only after the first usable frame");
-    std::cerr << "[diag] swap-lifecycle end\n";
 }
 
 // A frame pump parked inside a present produces no further boundary, so the
@@ -478,21 +476,19 @@ void TestDeadPumpWatchdogFailsGate() {
     controller->ProcessFrameBoundary();
     Expect(controller->State() == RhiSwitchState::FirstFrame, "gate armed");
     // No frame boundary is delivered at all: the pump is parked. Wait for the
-    // watchdog to fire rather than assuming a fixed sleep is long enough.
-    bool quit = false;
-    for (int i = 0; i < 500 && !quit; ++i) {
+    // watchdog rather than assuming a fixed sleep outlasts the grace period.
+    bool fired = false;
+    for (int i = 0; i < 500 && !fired; ++i) {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        quit = f.app.IsQuit();
-        if (i % 10 == 0) {
-            std::cerr << "[diag] deadpump i=" << i << " quit=" << quit
-                      << " fired=" << controller->SettleWatchdogFired()
-                      << " state=" << static_cast<int>(controller->State()) << '\n';
-        }
+        fired = controller->SettleWatchdogFired();
     }
-    Expect(quit, "watchdog asks the application to leave");
+    Expect(fired, "watchdog fails a gate whose frame pump never produces a boundary");
+    // ActivateBackend rebinds the root host to the composition's application,
+    // which is the object the watchdog asks to leave.
+    Expect(f.composition->application && f.composition->application->IsQuit(),
+           "watchdog asks the host application to leave");
     controller->ProcessFrameBoundary();
-    Expect(controller->ExitRequested(),
-           "watchdog fails a gate whose frame pump never produces a boundary");
+    Expect(controller->ExitRequested(), "watchdog failure fails the gate");
     Expect(controller->LastError().find("frame pump produced no frame boundary") !=
                std::string::npos,
            "watchdog diagnostic recorded");
@@ -506,7 +502,6 @@ void TestDeadPumpWatchdogFailsGate() {
 // A pump that is merely late still settles through the frame-boundary checks
 // with its own diagnostic; the watchdog must not pre-empt it.
 void TestLatePumpKeepsBoundaryDiagnostic() {
-    std::cerr << "[diag] late-pump start\n";
     Fixture f;
     auto controller = f.MakeController();
     controller->SetSettleBound(1200, std::chrono::milliseconds(5));
@@ -520,7 +515,6 @@ void TestLatePumpKeepsBoundaryDiagnostic() {
     Expect(controller->LastError().find("switch not settled: framebuffer 0x0") ==
                0,
            "late boundary keeps the frame-boundary diagnostic");
-    std::cerr << "[diag] late-pump end\n";
 }
 }  // namespace
 
