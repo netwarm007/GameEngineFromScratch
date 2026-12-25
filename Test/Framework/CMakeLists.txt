@@ -7,6 +7,7 @@ set(FRAMEWORK_TEST_CASES
     SceneGraphTest
     SceneLoadingTest 
     SceneObjectTest
+    SceneObjectWaterTest
     SelectionServiceTest
 )
 
