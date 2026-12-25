@@ -2,160 +2,32 @@
   "schema": "gefs.vegetation.v1",
   "species": "groundcover-fern",
   "seed": 2026,
-  "height": 0.55,
-  "radius": 1.1,
+  "height": 3.0,
+  "radius": 1.8,
   "wind": "leaf",
   "engine_scene": "groundcover-fern_scene.ogex",
   "lods": [
     {
       "lod": 0,
       "file": "groundcover-fern_lod0.glb",
-      "vertices": 3528,
-      "triangles": 1960,
-      "distance": 0
+      "vertices": 3660,
+      "triangles": 2160,
+      "distance": 0.0
     },
     {
       "lod": 1,
       "file": "groundcover-fern_lod1.glb",
-      "vertices": 1351,
-      "triangles": 631,
-      "distance": 14
+      "vertices": 1027,
+      "triangles": 483,
+      "distance": 25.0
     },
     {
       "lod": 2,
       "file": "groundcover-fern_lod2.glb",
-      "vertices": 373,
-      "triangles": 133,
-      "distance": 35
+      "vertices": 428,
+      "triangles": 128,
+      "distance": 60.0
     }
   ],
-  "structure_revision": 1,
-  "appearance_revision": 1,
-  "structure": {
-    "family": "groundcover",
-    "morphology": "basal crown of arching pinnate fern fronds with paired pinnae along each rachis",
-    "height": 0.55,
-    "radius": 1.1,
-    "trunk": {
-      "count": 0,
-      "height_ratio": 0.0,
-      "radius_ratio": 0.015,
-      "taper_ratio": 0.4,
-      "lean_ratio": 0.0
-    },
-    "hierarchy": {
-      "levels": 1,
-      "fronds": 14,
-      "pinnae_pairs": 14,
-      "primary_count": 0,
-      "primary_angle_deg": [
-        50,
-        82
-      ],
-      "primary_length_ratio": [
-        0.75,
-        1.0
-      ],
-      "secondary_per_primary": 0,
-      "secondary_angle_deg": [
-        0,
-        0
-      ],
-      "secondary_length_ratio": [
-        0,
-        0
-      ]
-    },
-    "canopy": {
-      "shape": "fountain",
-      "bottom_ratio": 0.0,
-      "top_ratio": 1.0,
-      "spread_ratio": 1.0
-    },
-    "lod": {
-      "distances": [
-        0,
-        14,
-        35
-      ],
-      "decimate_ratio": [
-        1.0,
-        0.65,
-        0.35
-      ],
-      "branch_density": [
-        1.0,
-        0.65,
-        0.38
-      ]
-    },
-    "placement": {
-      "anchor": "base",
-      "min_spacing_m": 0.7,
-      "bounds_radius_m": 1.1,
-      "max_slope_deg": 32
-    },
-    "wind": {
-      "mode": "leaf",
-      "strength_range": [
-        0.3,
-        0.6
-      ],
-      "stiffness": "flexible"
-    },
-    "collision_boundary": {
-      "proxy": false,
-      "visual_envelope": true,
-      "envelope_height_m": 0.55,
-      "envelope_radius_m": 1.1
-    }
-  },
-  "appearance": {
-    "canopy_form": "fountain of arching pinnate fronds",
-    "leaf_size_ratio": [
-      0.14,
-      0.24
-    ],
-    "palette": {
-      "spring": [
-        0.26,
-        0.45,
-        0.14
-      ],
-      "summer": [
-        0.2,
-        0.42,
-        0.12
-      ],
-      "autumn": [
-        0.42,
-        0.34,
-        0.12
-      ],
-      "winter": [
-        0.26,
-        0.26,
-        0.17
-      ]
-    },
-    "bark_palette": [
-      0.12,
-      0.28,
-      0.08
-    ],
-    "bark_roughness": 0.78,
-    "leaf_roughness": 0.66,
-    "alpha_cutout": 0.5,
-    "pinnae_pairs_per_frond": [
-      14,
-      10,
-      6
-    ],
-    "leaf_cards": [
-      392,
-      180,
-      60
-    ]
-  },
   "generator": "scripts/generate_vegetation.py"
 }

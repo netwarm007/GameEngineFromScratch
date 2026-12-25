@@ -2,192 +2,32 @@
   "schema": "gefs.vegetation.v1",
   "species": "flower-broad",
   "seed": 2026,
-  "height": 0.85,
-  "radius": 0.85,
+  "height": 3.0,
+  "radius": 1.8,
   "wind": "leaf",
   "engine_scene": "flower-broad_scene.ogex",
   "lods": [
     {
       "lod": 0,
       "file": "flower-broad_lod0.glb",
-      "vertices": 1828,
-      "triangles": 1084,
-      "distance": 0
+      "vertices": 1620,
+      "triangles": 1008,
+      "distance": 0.0
     },
     {
       "lod": 1,
       "file": "flower-broad_lod1.glb",
-      "vertices": 552,
-      "triangles": 296,
-      "distance": 12
+      "vertices": 510,
+      "triangles": 250,
+      "distance": 25.0
     },
     {
       "lod": 2,
       "file": "flower-broad_lod2.glb",
-      "vertices": 130,
-      "triangles": 54,
-      "distance": 30
+      "vertices": 112,
+      "triangles": 40,
+      "distance": 60.0
     }
   ],
-  "structure_revision": 1,
-  "appearance_revision": 1,
-  "structure": {
-    "family": "flower",
-    "morphology": "broad-petal meadow forb with basal leaf rosette and wide terminal bloom heads",
-    "height": 0.85,
-    "radius": 0.85,
-    "trunk": {
-      "count": 0,
-      "height_ratio": 0.0,
-      "radius_ratio": 0.0,
-      "taper_ratio": 0.0,
-      "lean_ratio": 0.0
-    },
-    "hierarchy": {
-      "levels": 1,
-      "stem_segments": 2,
-      "primary_count": 0,
-      "primary_angle_deg": [
-        0,
-        14
-      ],
-      "primary_length_ratio": [
-        0.6,
-        1.0
-      ],
-      "secondary_per_primary": 0,
-      "secondary_angle_deg": [
-        0,
-        0
-      ],
-      "secondary_length_ratio": [
-        0,
-        0
-      ],
-      "bloom_attachment": "terminal",
-      "basal_rosette": true
-    },
-    "canopy": {
-      "shape": "tussock",
-      "bottom_ratio": 0.0,
-      "top_ratio": 1.0,
-      "spread_ratio": 0.95
-    },
-    "lod": {
-      "distances": [
-        0,
-        12,
-        30
-      ],
-      "decimate_ratio": [
-        1.0,
-        0.65,
-        0.35
-      ],
-      "branch_density": [
-        1.0,
-        1.0,
-        1.0
-      ]
-    },
-    "placement": {
-      "anchor": "base",
-      "min_spacing_m": 0.35,
-      "bounds_radius_m": 0.85,
-      "max_slope_deg": 25
-    },
-    "wind": {
-      "mode": "leaf",
-      "strength_range": [
-        0.3,
-        0.6
-      ],
-      "stiffness": "flexible"
-    },
-    "collision_boundary": {
-      "proxy": false,
-      "visual_envelope": true,
-      "envelope_height_m": 0.85,
-      "envelope_radius_m": 0.85
-    }
-  },
-  "appearance": {
-    "canopy_form": "broad-petal tussock",
-    "leaf_size_ratio": [
-      0.1,
-      0.17
-    ],
-    "palette": {
-      "spring": [
-        0.26,
-        0.44,
-        0.14
-      ],
-      "summer": [
-        0.22,
-        0.42,
-        0.14
-      ],
-      "autumn": [
-        0.38,
-        0.34,
-        0.13
-      ],
-      "winter": [
-        0.24,
-        0.26,
-        0.17
-      ]
-    },
-    "bark_palette": [
-      0.18,
-      0.36,
-      0.09
-    ],
-    "bark_roughness": 0.75,
-    "leaf_roughness": 0.64,
-    "alpha_cutout": 0.5,
-    "petal_palette": {
-      "summer": [
-        0.82,
-        0.2,
-        0.24
-      ],
-      "spring": [
-        0.86,
-        0.28,
-        0.3
-      ],
-      "autumn": [
-        0.72,
-        0.18,
-        0.16
-      ],
-      "winter": [
-        0.54,
-        0.22,
-        0.22
-      ]
-    },
-    "bloom_counts": [
-      18,
-      10,
-      4
-    ],
-    "petal_counts": [
-      10,
-      6,
-      4
-    ],
-    "rosette_cards": [
-      6,
-      4,
-      3
-    ],
-    "rosette_size_ratio": [
-      0.1,
-      0.15
-    ]
-  },
   "generator": "scripts/generate_vegetation.py"
 }

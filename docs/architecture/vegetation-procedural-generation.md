@@ -367,71 +367,14 @@ Asset/Vegetation/ProceduralCatalog/
 Asset/Vegetation/Materials/
 ```
 
-It contains 16 species, 48 LOD GLBs, 16 native OGEX scenes, their manifests
-(including the locked structure/appearance blocks from the K-41
-structure-first round), the catalog manifest, and eight texture atlases: leaf
-and groundcover alpha-cutout grids, three per-species flower-petal
-alpha-cutout grids, opaque grass-blade and conifer-needle atlases
-(quality-phase round 3), and the original flower-petal prototype. Transient
-copies under `build/` remain ignored. `scripts/validate_vegetation.py`
-verifies this package against the generated reference catalog, checks
-deterministic output hashes, and enforces the locked structure/appearance
-briefs, grounding, canopy bounds and family triangle budgets.
-
-## K-41 growth-structure round (structure-first)
-
-The K-41 structure-first round locked growth structure before appearance or
-modeling work:
-
-- `docs/architecture/k41-growth-structure-brief.md` and its machine-readable
-  source `scripts/vegetation_structure_spec.json` lock species morphology,
-  trunk/stem and branch hierarchy, proportions, canopy bounds, LOD policy
-  (distances, decimation ratios, branch density), placement bounds, wind
-  response and a visual-only collision boundary (no collision proxy).
-- `docs/architecture/k41-appearance-brief.md` and
-  `scripts/vegetation_appearance_spec.json` consume the locked structure and
-  only choose canopy form wording, leaf/petal/bloom density, leaf sizes,
-  seasonal palettes and bark/leaf roughness; alpha cutout stays at the 0.5
-  shader threshold. The validator rejects any manifest whose structure or
-  appearance block differs from the locked specs, so appearance cannot alter
-  structure silently.
-- Every species manifest now embeds the full `structure` and `appearance`
-  blocks plus `structure_revision`/`appearance_revision`, and records the real
-  species `height`/`radius` from the structure brief instead of the old shared
-  `3.0`/`1.8` values.
-- Generator families were rebuilt to the locked structure:
-  - shrubs are multi-stem basal clumps with two branch levels and leaf cards
-    anchored along primary/secondary branches;
-  - broadleaf trees have a central leader, scaffold primaries, secondaries and
-    tertiary twigs with leaf cards anchored on all levels; `broadleaf-wind`
-    grows a curved downwind leader from a grounded base instead of rotating a
-    whole rigid tree;
-  - conifers are excurrent trunks with whorled drooping fronds and secondary
-    twiglet sprays (double-sided ribbons over the needle atlas) instead of
-    stacked smooth cones;
-  - grass is a tiller clump of bent, tapered double-sided blade ribbons over
-    the opaque striped atlas;
-  - flowers add a basal leaf rosette and keep stem-attached terminal blooms;
-  - groundcover is an arching pinnate fern (rachis + paired pinna cards),
-    ground-hugging vine runners with alternating leaves, and a mound colony of
-    moss shoots.
-- Leaf cards are clamped with their card extent inside the locked canopy
-  envelope; every LOD grounds at grade and stays inside height/radius bounds.
-- Family triangle budgets from this document are now enforced by the
-  validator; the generated LOD0/LOD1/LOD2 counts are:
-  - shrubs 3892-5968 / 1198-1630 / 340-422 (budget 2000-6000 / 600-1800 /
-    160-500);
-  - broadleaf trees 15020-15318 / 5221-5493 / 1655-1727 (budget 15000-35000 /
-    4000-10000 / 800-2000);
-  - conifers 8508-11284 / 2407-3602 / 723-1022 (budget 8000-20000 /
-    2000-6000 / 400-1200);
-  - grass 1200 / 330 / 56 (budget 300-1500 / 80-400 / 20-120);
-  - groundcover 1664-2880 / 520-904 / 131-168 (budget 1000-4000 /
-    300-1200 / 80-300);
-  - flowers 648-1084 / 192-296 / 54-67 (budget 400-1200 / 120-400 /
-    40-120).
-- Seasonal palettes are authored and parameterized in the appearance block;
-  runtime seasonal texture/shader variants are not implemented yet.
+It contains 16 species, 48 LOD GLBs, 16 native OGEX scenes, their manifests,
+the catalog manifest, and eight texture atlases: leaf and groundcover
+alpha-cutout grids, three per-species flower-petal alpha-cutout grids,
+opaque grass-blade and conifer-needle atlases (quality-phase round 3), and
+the original flower-petal prototype. Transient copies
+under `build/` remain ignored. `scripts/validate_vegetation.py` verifies this
+package against the generated reference catalog and checks deterministic
+output hashes.
 
 ## Outstanding implementation and acceptance work
 

@@ -2,168 +2,32 @@
   "schema": "gefs.vegetation.v1",
   "species": "broadleaf-wind",
   "seed": 2026,
-  "height": 7.0,
-  "radius": 3.8,
+  "height": 3.0,
+  "radius": 1.8,
   "wind": "branch",
   "engine_scene": "broadleaf-wind_scene.ogex",
   "lods": [
     {
       "lod": 0,
       "file": "broadleaf-wind_lod0.glb",
-      "vertices": 29830,
-      "triangles": 15318,
-      "distance": 0
+      "vertices": 17940,
+      "triangles": 8996,
+      "distance": 0.0
     },
     {
       "lod": 1,
       "file": "broadleaf-wind_lod1.glb",
-      "vertices": 11578,
-      "triangles": 5493,
-      "distance": 35
+      "vertices": 2136,
+      "triangles": 854,
+      "distance": 25.0
     },
     {
       "lod": 2,
       "file": "broadleaf-wind_lod2.glb",
-      "vertices": 3772,
-      "triangles": 1727,
-      "distance": 80
+      "vertices": 877,
+      "triangles": 235,
+      "distance": 60.0
     }
   ],
-  "structure_revision": 1,
-  "appearance_revision": 1,
-  "structure": {
-    "family": "broadleaf",
-    "morphology": "wind-bent deciduous tree: grounded base, leader curves downwind (+X), crown offset",
-    "height": 7.0,
-    "radius": 3.8,
-    "trunk": {
-      "count": 1,
-      "height_ratio": 0.86,
-      "radius_ratio": 0.02,
-      "taper_ratio": 0.12,
-      "lean_ratio": 0.16
-    },
-    "hierarchy": {
-      "levels": 3,
-      "primary_count": 7,
-      "primary_height_ratio": [
-        0.34,
-        0.78
-      ],
-      "primary_angle_deg": [
-        38,
-        62
-      ],
-      "primary_length_ratio": [
-        0.55,
-        0.9
-      ],
-      "secondary_per_primary": 3,
-      "secondary_angle_deg": [
-        28,
-        52
-      ],
-      "secondary_length_ratio": [
-        0.3,
-        0.5
-      ],
-      "tertiary_per_secondary": 2,
-      "tertiary_length_ratio": [
-        0.15,
-        0.28
-      ]
-    },
-    "canopy": {
-      "shape": "wind-swept-dome",
-      "bottom_ratio": 0.34,
-      "top_ratio": 0.96,
-      "spread_ratio": 0.75
-    },
-    "lod": {
-      "distances": [
-        0,
-        35,
-        80
-      ],
-      "decimate_ratio": [
-        1.0,
-        0.85,
-        0.75
-      ],
-      "branch_density": [
-        1.0,
-        0.65,
-        0.4
-      ]
-    },
-    "placement": {
-      "anchor": "base",
-      "min_spacing_m": 3.8,
-      "bounds_radius_m": 3.8,
-      "max_slope_deg": 20
-    },
-    "wind": {
-      "mode": "branch",
-      "strength_range": [
-        0.6,
-        1.2
-      ],
-      "stiffness": "flexible"
-    },
-    "collision_boundary": {
-      "proxy": false,
-      "visual_envelope": true,
-      "envelope_height_m": 7.0,
-      "envelope_radius_m": 3.8
-    }
-  },
-  "appearance": {
-    "canopy_form": "wind-swept offset dome",
-    "leaf_size_ratio": [
-      0.04,
-      0.068
-    ],
-    "palette": {
-      "spring": [
-        0.3,
-        0.48,
-        0.15
-      ],
-      "summer": [
-        0.18,
-        0.38,
-        0.12
-      ],
-      "autumn": [
-        0.46,
-        0.31,
-        0.1
-      ],
-      "winter": [
-        0.28,
-        0.24,
-        0.18
-      ]
-    },
-    "bark_palette": [
-      0.24,
-      0.14,
-      0.07
-    ],
-    "bark_roughness": 0.88,
-    "leaf_roughness": 0.7,
-    "alpha_cutout": 0.5,
-    "leaf_cards": [
-      3630,
-      1520,
-      510
-    ],
-    "leaf_card_density_lod": [
-      1.0,
-      0.42,
-      0.14
-    ],
-    "bark_tint_variation": 0.06
-  },
   "generator": "scripts/generate_vegetation.py"
 }

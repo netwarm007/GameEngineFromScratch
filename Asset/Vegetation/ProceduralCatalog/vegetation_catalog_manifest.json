@@ -2,8 +2,6 @@
   "schema": "gefs.vegetation-catalog.v1",
   "seed": 2026,
   "generator": "scripts/generate_vegetation.py",
-  "structure_revision": 1,
-  "appearance_revision": 1,
   "species": [
     {
       "id": "grass-meadow",

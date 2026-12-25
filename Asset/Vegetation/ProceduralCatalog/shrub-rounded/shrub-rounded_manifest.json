@@ -2,154 +2,32 @@
   "schema": "gefs.vegetation.v1",
   "species": "shrub-rounded",
   "seed": 2026,
-  "height": 1.8,
-  "radius": 1.55,
+  "height": 3.0,
+  "radius": 1.8,
   "wind": "branch",
   "engine_scene": "shrub-rounded_scene.ogex",
   "lods": [
     {
       "lod": 0,
       "file": "shrub-rounded_lod0.glb",
-      "vertices": 9728,
-      "triangles": 5128,
-      "distance": 0
+      "vertices": 9736,
+      "triangles": 5028,
+      "distance": 0.0
     },
     {
       "lod": 1,
       "file": "shrub-rounded_lod1.glb",
-      "vertices": 3244,
-      "triangles": 1404,
-      "distance": 22
+      "vertices": 3285,
+      "triangles": 1349,
+      "distance": 25.0
     },
     {
       "lod": 2,
       "file": "shrub-rounded_lod2.glb",
-      "vertices": 1378,
-      "triangles": 418,
-      "distance": 55
+      "vertices": 1446,
+      "triangles": 396,
+      "distance": 60.0
     }
   ],
-  "structure_revision": 1,
-  "appearance_revision": 1,
-  "structure": {
-    "family": "shrub",
-    "morphology": "rounded multi-stem shrub, stems fork into two branch levels with leafed outer canopy",
-    "height": 1.8,
-    "radius": 1.55,
-    "trunk": {
-      "count": 4,
-      "height_ratio": 0.66,
-      "radius_ratio": 0.026,
-      "taper_ratio": 0.35,
-      "lean_ratio": 0.0
-    },
-    "hierarchy": {
-      "levels": 2,
-      "primary_count": 12,
-      "primary_angle_deg": [
-        35,
-        70
-      ],
-      "primary_length_ratio": [
-        0.5,
-        0.9
-      ],
-      "secondary_per_primary": 2,
-      "secondary_angle_deg": [
-        25,
-        50
-      ],
-      "secondary_length_ratio": [
-        0.25,
-        0.45
-      ]
-    },
-    "canopy": {
-      "shape": "ellipsoid",
-      "bottom_ratio": 0.2,
-      "top_ratio": 0.98,
-      "spread_ratio": 1.0
-    },
-    "lod": {
-      "distances": [
-        0,
-        22,
-        55
-      ],
-      "decimate_ratio": [
-        1.0,
-        0.65,
-        0.35
-      ],
-      "branch_density": [
-        1.0,
-        0.65,
-        0.4
-      ]
-    },
-    "placement": {
-      "anchor": "base",
-      "min_spacing_m": 1.0,
-      "bounds_radius_m": 1.55,
-      "max_slope_deg": 28
-    },
-    "wind": {
-      "mode": "branch",
-      "strength_range": [
-        0.35,
-        0.8
-      ],
-      "stiffness": "medium"
-    },
-    "collision_boundary": {
-      "proxy": false,
-      "visual_envelope": true,
-      "envelope_height_m": 1.8,
-      "envelope_radius_m": 1.55
-    }
-  },
-  "appearance": {
-    "canopy_form": "rounded dense dome",
-    "leaf_size_ratio": [
-      0.055,
-      0.095
-    ],
-    "palette": {
-      "spring": [
-        0.3,
-        0.48,
-        0.15
-      ],
-      "summer": [
-        0.18,
-        0.38,
-        0.12
-      ],
-      "autumn": [
-        0.46,
-        0.31,
-        0.1
-      ],
-      "winter": [
-        0.28,
-        0.24,
-        0.18
-      ]
-    },
-    "bark_palette": [
-      0.24,
-      0.14,
-      0.07
-    ],
-    "bark_roughness": 0.86,
-    "leaf_roughness": 0.71,
-    "alpha_cutout": 0.5,
-    "leaf_cards": [
-      1150,
-      460,
-      240
-    ],
-    "bark_tint_variation": 0.08
-  },
   "generator": "scripts/generate_vegetation.py"
 }

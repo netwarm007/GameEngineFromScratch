@@ -608,6 +608,49 @@ K-39/K-40 plan deliverables (earliest practical window 2026-12-24).
 - The `.ogex` path must remain byte-for-byte unaffected; any regression
   fails K38.1 acceptance.
 
+### K-43. Visibility Buffer rendering
+
+Design: [Visibility Buffer rendering design](visibility-buffer-rendering-design.md).
+
+**Open design card; this change is documentation only and authorizes no
+production code.** Per the user's 2026-12-25 order and the Hable reference,
+geometry rasterizes once into a packed-U32 visibility buffer, a material
+compute pass rebuilds a GBuffer from it (barycentric reconstruction plus
+analytic partial derivatives for texture gradients), and the K-33 lighting
+pass consumes that GBuffer. The design covers the pass/insertion points,
+per-draw identity, material classification with indirect dispatch, the
+derivative chain, the hot-switch and reconstruction invariants, and explicit
+deferrals (material graphs, MSAA, transparency, tile classification).
+
+| Stage | Scope | Gate |
+| --- | --- | --- |
+| K43.1 | Visibility geometry pass (packed id) + draw-call table + buffer targets; headless pass-order test. | `k43:user-final-approval` **and** `k33:implementation-landed`. |
+| K43.2 | Material compute pass with analytic derivatives → GBuffer (PBR). | K43.1 accepted. |
+| K43.3 | Classification + per-material indirect dispatch. | K43.2 accepted. |
+| K43.4 | Forward/deferred/visibility run-time switch + three-platform verification. | K43.3 accepted. |
+| K43.5 | Deferred items (material graphs, MSAA, transparency, …). | Separate authorization. |
+
+Start: only after the user's final review of the design passes
+(`k43:user-final-approval`) **and** K-33 deferred rendering is implemented —
+the user ruled on 2026-12-25 that deferred rendering lands first, and K-33 is
+designed but not implemented on `abe61f8`.
+
+#### Known limitations and follow-ups (K-43)
+
+- No implementation exists: pass set, draw-call table, G-buffer targets,
+  derivative chain, and classification are open until the two anchors above.
+- K-43 depends on K-33 landing; the integration interface (G-buffer layout,
+  DrawSubPass extension points, hot-switch state migration) is fixed by the
+  K-33 implementation.
+- The engine has one PBR pipeline and no material-graph IR, so the analytic
+  derivative chain is hand-written in shared HLSL; material graphs remain
+  deferred.
+- Indirect dispatch and structured-buffer UAVs do not exist in the engine and
+  are new per-backend capabilities (OpenGL may need a direct-dispatch
+  fallback).
+- Acceptance must measure the triangle-density trade-off against the deferred
+  path; the article's advantage is workload-dependent, not universal.
+
 ## Working and acceptance rules
 
 For each checkpoint:
