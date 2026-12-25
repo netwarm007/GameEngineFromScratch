@@ -103,6 +103,31 @@ reviewable distillation.
   while a needed pipeline is running. Skip markers scan the entire head-commit
   message, subject and body.
 
+### Procedural-building design and asset validation
+
+- Structural tests establish geometry, connectivity, and streaming behavior;
+  they do not establish aesthetic quality. Review actual Viewer captures at
+  fixed views, and treat concept art as a design reference rather than runtime
+  evidence.
+- Keep exterior design and structural-performance work as parallel tracks.
+  Appearance-specific implementation waits for explicit design approval, but
+  independent structural work must not wait on that approval.
+- Use structure-first authority for building design: lock floor heights,
+  opening centers/sizes, primary beams, columns, core/stair geometry and
+  footprint/topology before exterior-design work. Exterior specialists may
+  specify decorative finishes and facade details only within those constraints.
+  They must not silently move openings or revise load-bearing/spatial structure.
+  A facade request that conflicts with structure is either blocked or returns
+  to a formal massing/structure revision before interior furniture proceeds.
+- Generated packages should reference one shared material backing file through
+  a symlink or hard link. Verify both `samefile` identity and byte equality;
+  do not silently fall back to package-local copies.
+- For a Python test module without a `unittest.main()` entry point, invoke it
+  with `python -m unittest <module>`; running the file directly can exit
+  successfully without executing any tests.
+- When layouts add non-box meshes, test their flattening into the export mesh
+  data, but keep that separate from actual Blender export and Viewer acceptance.
+
 ### Real-driver verification supplements CI
 
 - **Real hardware complements CI**: CI executors run headless, elevated service
