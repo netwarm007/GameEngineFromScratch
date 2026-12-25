@@ -475,15 +475,20 @@ void TestDeadPumpWatchdogFailsGate() {
     controller->Request(RhiBackend::OpenGL);
     controller->ProcessFrameBoundary();
     Expect(controller->State() == RhiSwitchState::FirstFrame, "gate armed");
-    // No boundary is delivered at all: the pump is parked.
-    std::this_thread::sleep_for(std::chrono::milliseconds(400));
+    // No frame boundary is delivered at all: the pump is parked. Wait for the
+    // watchdog to fire rather than assuming a fixed sleep is long enough.
+    bool quit = false;
+    for (int i = 0; i < 500 && !quit; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        quit = f.app.IsQuit();
+    }
+    Expect(quit, "watchdog asks the application to leave");
     controller->ProcessFrameBoundary();
     Expect(controller->ExitRequested(),
            "watchdog fails a gate whose frame pump never produces a boundary");
     Expect(controller->LastError().find("frame pump produced no frame boundary") !=
                std::string::npos,
            "watchdog diagnostic recorded");
-    Expect(f.app.IsQuit(), "watchdog asks the application to leave");
     std::string msg;
     Expect(controller->ConsumeSwitchFailure(msg) && msg == controller->LastError(),
            "dead pump publishes a switch-failure event");

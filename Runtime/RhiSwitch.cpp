@@ -233,20 +233,18 @@ void RhiSwitchController::ArmSettleWatchdog() {
                 "switch not settled: frame pump produced no frame boundary "
                 "within the settle budget";
         }
-        // Publish the message before the flag so a boundary that observes the
-        // flag can never read an empty diagnostic.
-        m_WatchdogTimedOut.store(true, std::memory_order_release);
         // The gate may have been disarmed while the message was written; do not
         // request an exit for a switch that already settled.
         if (m_WatchdogCancel.load(std::memory_order_acquire) ||
             m_WatchdogGeneration.load(std::memory_order_acquire) != generation) {
             return;
         }
-        // The pump may be parked inside a present that never returns, so ask
-        // the application to leave instead of idling a stalled session.
+        // Ask the application to leave before publishing the flag, so a frame
+        // boundary that observes the flag never sees a live application.
         if (auto* app = m_Root.Application()) {
             app->RequestQuit();
         }
+        m_WatchdogTimedOut.store(true, std::memory_order_release);
     });
 }
 
