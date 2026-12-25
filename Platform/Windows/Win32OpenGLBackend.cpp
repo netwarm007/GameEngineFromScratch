@@ -149,6 +149,12 @@ void Win32OpenGLBackend::OnSessionActivated() {
     };
 }
 
+void Win32OpenGLBackend::SetSwapInterval(int interval) {
+    // wglSwapIntervalEXT is per-context, so PresentFrame applies the stored
+    // value while the render context is current (see PresentFrame).
+    m_SwapInterval = interval;
+}
+
 void Win32OpenGLBackend::PresentFrame() {
     // ImGui multi-viewport rendering at frame end makes a viewport context
     // current and does not restore the main one, so re-bind m_hDC/m_RenderContext
@@ -157,6 +163,9 @@ void Win32OpenGLBackend::PresentFrame() {
     // context's buffer and the main window stays gray.
     if (m_hDC && m_RenderContext) {
         wglMakeCurrent(m_hDC, m_RenderContext);
+    }
+    if (GLAD_WGL_EXT_swap_control) {
+        wglSwapIntervalEXT(m_SwapInterval);
     }
     SwapBuffers(m_hDC);
 }

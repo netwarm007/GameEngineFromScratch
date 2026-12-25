@@ -96,8 +96,17 @@ void SDLOpenGLBackend::FinalizeGraphicsResources() {
     }
 }
 
+void SDLOpenGLBackend::SetSwapInterval(int interval) {
+    // SDL_GL_SetSwapInterval applies to the current context; PresentFrame
+    // re-binds the main context before presenting, so the stored value is
+    // applied there.
+    m_SwapInterval = interval;
+}
+
 void SDLOpenGLBackend::PresentFrame() {
     if (SDL_Window* window = m_WindowProvider()) {
+        if (m_hContext) SDL_GL_MakeCurrent(window, m_hContext);
+        SDL_GL_SetSwapInterval(m_SwapInterval);
         SDL_GL_SwapWindow(window);
     }
 }
