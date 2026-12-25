@@ -1,0 +1,841 @@
+{
+  "schema": "gefs.vegetation-appearance.v1",
+  "brief": "docs/architecture/k41-appearance-brief.md",
+  "consumes": "gefs.vegetation-structure.v1",
+  "revision": 1,
+  "constraints": "appearance parameters only: canopy form wording, leaf/bloom density, leaf/petal size, seasonal palette and bark/leaf roughness; no topology, proportion, canopy-bound or placement change",
+  "species": {
+    "grass-meadow": {
+      "canopy_form": "tussock tuft",
+      "leaf_size_ratio": [
+        0.55,
+        1.0
+      ],
+      "palette": {
+        "spring": [
+          0.26,
+          0.45,
+          0.12
+        ],
+        "summer": [
+          0.24,
+          0.42,
+          0.1
+        ],
+        "autumn": [
+          0.48,
+          0.4,
+          0.15
+        ],
+        "winter": [
+          0.38,
+          0.34,
+          0.22
+        ]
+      },
+      "bark_palette": [
+        0.25,
+        0.4,
+        0.12
+      ],
+      "bark_roughness": 0.68,
+      "leaf_roughness": 0.68,
+      "alpha_cutout": 0.5,
+      "blade_counts": [
+        150,
+        55,
+        14
+      ],
+      "blade_width_ratio": [
+        0.014,
+        0.026
+      ],
+      "blade_lean_ratio": [
+        0.12,
+        0.42
+      ]
+    },
+    "shrub-rounded": {
+      "canopy_form": "rounded dense dome",
+      "leaf_size_ratio": [
+        0.055,
+        0.095
+      ],
+      "palette": {
+        "spring": [
+          0.3,
+          0.48,
+          0.15
+        ],
+        "summer": [
+          0.18,
+          0.38,
+          0.12
+        ],
+        "autumn": [
+          0.46,
+          0.31,
+          0.1
+        ],
+        "winter": [
+          0.28,
+          0.24,
+          0.18
+        ]
+      },
+      "bark_palette": [
+        0.24,
+        0.14,
+        0.07
+      ],
+      "bark_roughness": 0.86,
+      "leaf_roughness": 0.71,
+      "alpha_cutout": 0.5,
+      "leaf_cards": [
+        1150,
+        460,
+        240
+      ],
+      "bark_tint_variation": 0.08
+    },
+    "shrub-thorny": {
+      "canopy_form": "upright open ovoid",
+      "leaf_size_ratio": [
+        0.055,
+        0.095
+      ],
+      "palette": {
+        "spring": [
+          0.3,
+          0.48,
+          0.15
+        ],
+        "summer": [
+          0.18,
+          0.38,
+          0.12
+        ],
+        "autumn": [
+          0.46,
+          0.31,
+          0.1
+        ],
+        "winter": [
+          0.28,
+          0.24,
+          0.18
+        ]
+      },
+      "bark_palette": [
+        0.24,
+        0.14,
+        0.07
+      ],
+      "bark_roughness": 0.86,
+      "leaf_roughness": 0.71,
+      "alpha_cutout": 0.5,
+      "leaf_cards": [
+        850,
+        380,
+        190
+      ],
+      "bark_tint_variation": 0.08
+    },
+    "shrub-broad": {
+      "canopy_form": "wide layered dome",
+      "leaf_size_ratio": [
+        0.055,
+        0.095
+      ],
+      "palette": {
+        "spring": [
+          0.3,
+          0.48,
+          0.15
+        ],
+        "summer": [
+          0.18,
+          0.38,
+          0.12
+        ],
+        "autumn": [
+          0.46,
+          0.31,
+          0.1
+        ],
+        "winter": [
+          0.28,
+          0.24,
+          0.18
+        ]
+      },
+      "bark_palette": [
+        0.24,
+        0.14,
+        0.07
+      ],
+      "bark_roughness": 0.86,
+      "leaf_roughness": 0.71,
+      "alpha_cutout": 0.5,
+      "leaf_cards": [
+        1300,
+        520,
+        230
+      ],
+      "bark_tint_variation": 0.08
+    },
+    "flower-daisy": {
+      "canopy_form": "daisy-headed tussock",
+      "leaf_size_ratio": [
+        0.1,
+        0.17
+      ],
+      "palette": {
+        "spring": [
+          0.26,
+          0.44,
+          0.14
+        ],
+        "summer": [
+          0.22,
+          0.42,
+          0.14
+        ],
+        "autumn": [
+          0.38,
+          0.34,
+          0.13
+        ],
+        "winter": [
+          0.24,
+          0.26,
+          0.17
+        ]
+      },
+      "bark_palette": [
+        0.18,
+        0.36,
+        0.09
+      ],
+      "bark_roughness": 0.75,
+      "leaf_roughness": 0.64,
+      "alpha_cutout": 0.5,
+      "petal_palette": {
+        "summer": [
+          0.9,
+          0.86,
+          0.62
+        ],
+        "spring": [
+          0.92,
+          0.9,
+          0.7
+        ],
+        "autumn": [
+          0.84,
+          0.78,
+          0.52
+        ],
+        "winter": [
+          0.62,
+          0.6,
+          0.52
+        ]
+      },
+      "bloom_counts": [
+        18,
+        10,
+        4
+      ],
+      "petal_counts": [
+        8,
+        5,
+        4
+      ],
+      "rosette_cards": [
+        6,
+        4,
+        3
+      ],
+      "rosette_size_ratio": [
+        0.1,
+        0.15
+      ]
+    },
+    "flower-bell": {
+      "canopy_form": "arching bell tussock",
+      "leaf_size_ratio": [
+        0.08,
+        0.13
+      ],
+      "palette": {
+        "spring": [
+          0.26,
+          0.44,
+          0.14
+        ],
+        "summer": [
+          0.22,
+          0.42,
+          0.14
+        ],
+        "autumn": [
+          0.38,
+          0.34,
+          0.13
+        ],
+        "winter": [
+          0.24,
+          0.26,
+          0.17
+        ]
+      },
+      "bark_palette": [
+        0.18,
+        0.36,
+        0.09
+      ],
+      "bark_roughness": 0.75,
+      "leaf_roughness": 0.64,
+      "alpha_cutout": 0.5,
+      "petal_palette": {
+        "summer": [
+          0.48,
+          0.3,
+          0.72
+        ],
+        "spring": [
+          0.56,
+          0.38,
+          0.8
+        ],
+        "autumn": [
+          0.42,
+          0.26,
+          0.62
+        ],
+        "winter": [
+          0.36,
+          0.28,
+          0.48
+        ]
+      },
+      "bloom_counts": [
+        12,
+        7,
+        5
+      ],
+      "petal_counts": [
+        8,
+        5,
+        4
+      ],
+      "rosette_cards": [
+        6,
+        4,
+        3
+      ],
+      "rosette_size_ratio": [
+        0.1,
+        0.15
+      ]
+    },
+    "flower-broad": {
+      "canopy_form": "broad-petal tussock",
+      "leaf_size_ratio": [
+        0.1,
+        0.17
+      ],
+      "palette": {
+        "spring": [
+          0.26,
+          0.44,
+          0.14
+        ],
+        "summer": [
+          0.22,
+          0.42,
+          0.14
+        ],
+        "autumn": [
+          0.38,
+          0.34,
+          0.13
+        ],
+        "winter": [
+          0.24,
+          0.26,
+          0.17
+        ]
+      },
+      "bark_palette": [
+        0.18,
+        0.36,
+        0.09
+      ],
+      "bark_roughness": 0.75,
+      "leaf_roughness": 0.64,
+      "alpha_cutout": 0.5,
+      "petal_palette": {
+        "summer": [
+          0.82,
+          0.2,
+          0.24
+        ],
+        "spring": [
+          0.86,
+          0.28,
+          0.3
+        ],
+        "autumn": [
+          0.72,
+          0.18,
+          0.16
+        ],
+        "winter": [
+          0.54,
+          0.22,
+          0.22
+        ]
+      },
+      "bloom_counts": [
+        18,
+        10,
+        4
+      ],
+      "petal_counts": [
+        10,
+        6,
+        4
+      ],
+      "rosette_cards": [
+        6,
+        4,
+        3
+      ],
+      "rosette_size_ratio": [
+        0.1,
+        0.15
+      ]
+    },
+    "broadleaf-young": {
+      "canopy_form": "ascending ovoid crown",
+      "leaf_size_ratio": [
+        0.04,
+        0.068
+      ],
+      "palette": {
+        "spring": [
+          0.3,
+          0.48,
+          0.15
+        ],
+        "summer": [
+          0.18,
+          0.38,
+          0.12
+        ],
+        "autumn": [
+          0.46,
+          0.31,
+          0.1
+        ],
+        "winter": [
+          0.28,
+          0.24,
+          0.18
+        ]
+      },
+      "bark_palette": [
+        0.24,
+        0.14,
+        0.07
+      ],
+      "bark_roughness": 0.88,
+      "leaf_roughness": 0.7,
+      "alpha_cutout": 0.5,
+      "leaf_cards": [
+        3630,
+        1520,
+        510
+      ],
+      "leaf_card_density_lod": [
+        1.0,
+        0.42,
+        0.14
+      ],
+      "bark_tint_variation": 0.06
+    },
+    "broadleaf-mature": {
+      "canopy_form": "broad spreading dome",
+      "leaf_size_ratio": [
+        0.04,
+        0.068
+      ],
+      "palette": {
+        "spring": [
+          0.3,
+          0.48,
+          0.15
+        ],
+        "summer": [
+          0.18,
+          0.38,
+          0.12
+        ],
+        "autumn": [
+          0.46,
+          0.31,
+          0.1
+        ],
+        "winter": [
+          0.28,
+          0.24,
+          0.18
+        ]
+      },
+      "bark_palette": [
+        0.24,
+        0.14,
+        0.07
+      ],
+      "bark_roughness": 0.88,
+      "leaf_roughness": 0.7,
+      "alpha_cutout": 0.5,
+      "leaf_cards": [
+        3530,
+        1440,
+        500
+      ],
+      "leaf_card_density_lod": [
+        1.0,
+        0.42,
+        0.14
+      ],
+      "bark_tint_variation": 0.06
+    },
+    "broadleaf-wind": {
+      "canopy_form": "wind-swept offset dome",
+      "leaf_size_ratio": [
+        0.04,
+        0.068
+      ],
+      "palette": {
+        "spring": [
+          0.3,
+          0.48,
+          0.15
+        ],
+        "summer": [
+          0.18,
+          0.38,
+          0.12
+        ],
+        "autumn": [
+          0.46,
+          0.31,
+          0.1
+        ],
+        "winter": [
+          0.28,
+          0.24,
+          0.18
+        ]
+      },
+      "bark_palette": [
+        0.24,
+        0.14,
+        0.07
+      ],
+      "bark_roughness": 0.88,
+      "leaf_roughness": 0.7,
+      "alpha_cutout": 0.5,
+      "leaf_cards": [
+        3630,
+        1520,
+        510
+      ],
+      "leaf_card_density_lod": [
+        1.0,
+        0.42,
+        0.14
+      ],
+      "bark_tint_variation": 0.06
+    },
+    "conifer-pine": {
+      "canopy_form": "tiered conical crown",
+      "leaf_size_ratio": [
+        0.04,
+        0.07
+      ],
+      "palette": {
+        "spring": [
+          0.14,
+          0.32,
+          0.13
+        ],
+        "summer": [
+          0.08,
+          0.24,
+          0.1
+        ],
+        "autumn": [
+          0.1,
+          0.22,
+          0.09
+        ],
+        "winter": [
+          0.07,
+          0.19,
+          0.11
+        ]
+      },
+      "bark_palette": [
+        0.24,
+        0.16,
+        0.08
+      ],
+      "bark_roughness": 0.9,
+      "leaf_roughness": 0.72,
+      "alpha_cutout": 0.5,
+      "spray_counts": [
+        7,
+        5,
+        2
+      ],
+      "frond_width_ratio": 0.12,
+      "needle_tip_ratio": [
+        0.04,
+        0.08
+      ],
+      "bark_tint_variation": 0.07
+    },
+    "conifer-spruce": {
+      "canopy_form": "narrow drooping conical crown",
+      "leaf_size_ratio": [
+        0.04,
+        0.07
+      ],
+      "palette": {
+        "spring": [
+          0.14,
+          0.32,
+          0.13
+        ],
+        "summer": [
+          0.08,
+          0.24,
+          0.1
+        ],
+        "autumn": [
+          0.1,
+          0.22,
+          0.09
+        ],
+        "winter": [
+          0.07,
+          0.19,
+          0.11
+        ]
+      },
+      "bark_palette": [
+        0.24,
+        0.16,
+        0.08
+      ],
+      "bark_roughness": 0.9,
+      "leaf_roughness": 0.72,
+      "alpha_cutout": 0.5,
+      "spray_counts": [
+        8,
+        5,
+        2
+      ],
+      "frond_width_ratio": 0.12,
+      "needle_tip_ratio": [
+        0.04,
+        0.08
+      ],
+      "bark_tint_variation": 0.07
+    },
+    "conifer-alpine": {
+      "canopy_form": "sparse open columnar crown",
+      "leaf_size_ratio": [
+        0.04,
+        0.07
+      ],
+      "palette": {
+        "spring": [
+          0.14,
+          0.32,
+          0.13
+        ],
+        "summer": [
+          0.08,
+          0.24,
+          0.1
+        ],
+        "autumn": [
+          0.1,
+          0.22,
+          0.09
+        ],
+        "winter": [
+          0.07,
+          0.19,
+          0.11
+        ]
+      },
+      "bark_palette": [
+        0.24,
+        0.16,
+        0.08
+      ],
+      "bark_roughness": 0.9,
+      "leaf_roughness": 0.72,
+      "alpha_cutout": 0.5,
+      "spray_counts": [
+        7,
+        4,
+        2
+      ],
+      "frond_width_ratio": 0.12,
+      "needle_tip_ratio": [
+        0.04,
+        0.08
+      ],
+      "bark_tint_variation": 0.07
+    },
+    "groundcover-fern": {
+      "canopy_form": "fountain of arching pinnate fronds",
+      "leaf_size_ratio": [
+        0.14,
+        0.24
+      ],
+      "palette": {
+        "spring": [
+          0.26,
+          0.45,
+          0.14
+        ],
+        "summer": [
+          0.2,
+          0.42,
+          0.12
+        ],
+        "autumn": [
+          0.42,
+          0.34,
+          0.12
+        ],
+        "winter": [
+          0.26,
+          0.26,
+          0.17
+        ]
+      },
+      "bark_palette": [
+        0.12,
+        0.28,
+        0.08
+      ],
+      "bark_roughness": 0.78,
+      "leaf_roughness": 0.66,
+      "alpha_cutout": 0.5,
+      "pinnae_pairs_per_frond": [
+        14,
+        10,
+        6
+      ],
+      "leaf_cards": [
+        392,
+        180,
+        60
+      ]
+    },
+    "groundcover-vine": {
+      "canopy_form": "ground mat of trailing runners",
+      "leaf_size_ratio": [
+        0.2,
+        0.32
+      ],
+      "palette": {
+        "spring": [
+          0.26,
+          0.45,
+          0.14
+        ],
+        "summer": [
+          0.2,
+          0.42,
+          0.12
+        ],
+        "autumn": [
+          0.42,
+          0.34,
+          0.12
+        ],
+        "winter": [
+          0.26,
+          0.26,
+          0.17
+        ]
+      },
+      "bark_palette": [
+        0.12,
+        0.28,
+        0.08
+      ],
+      "bark_roughness": 0.78,
+      "leaf_roughness": 0.66,
+      "alpha_cutout": 0.5,
+      "leaf_cards": [
+        360,
+        160,
+        70
+      ]
+    },
+    "groundcover-moss": {
+      "canopy_form": "overlapping cushion mounds",
+      "leaf_size_ratio": [
+        0.18,
+        0.32
+      ],
+      "palette": {
+        "spring": [
+          0.2,
+          0.4,
+          0.13
+        ],
+        "summer": [
+          0.16,
+          0.34,
+          0.12
+        ],
+        "autumn": [
+          0.24,
+          0.33,
+          0.11
+        ],
+        "winter": [
+          0.17,
+          0.26,
+          0.13
+        ]
+      },
+      "bark_palette": [
+        0.1,
+        0.24,
+        0.08
+      ],
+      "bark_roughness": 0.8,
+      "leaf_roughness": 0.7,
+      "alpha_cutout": 0.5,
+      "leaf_cards": [
+        600,
+        300,
+        80
+      ]
+    }
+  }
+}

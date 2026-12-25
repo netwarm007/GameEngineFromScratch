@@ -2,32 +2,163 @@
   "schema": "gefs.vegetation.v1",
   "species": "grass-meadow",
   "seed": 2026,
-  "height": 3.0,
-  "radius": 1.8,
+  "height": 0.75,
+  "radius": 0.9,
   "wind": "leaf",
   "engine_scene": "grass-meadow_scene.ogex",
   "lods": [
     {
       "lod": 0,
       "file": "grass-meadow_lod0.glb",
-      "vertices": 560,
-      "triangles": 280,
-      "distance": 0.0
+      "vertices": 1800,
+      "triangles": 1200,
+      "distance": 0
     },
     {
       "lod": 1,
       "file": "grass-meadow_lod1.glb",
-      "vertices": 237,
-      "triangles": 93,
-      "distance": 25.0
+      "vertices": 550,
+      "triangles": 330,
+      "distance": 12
     },
     {
       "lod": 2,
       "file": "grass-meadow_lod2.glb",
-      "vertices": 75,
-      "triangles": 19,
-      "distance": 60.0
+      "vertices": 112,
+      "triangles": 56,
+      "distance": 30
     }
   ],
+  "structure_revision": 1,
+  "appearance_revision": 1,
+  "structure": {
+    "family": "grass",
+    "morphology": "tufted meadow grass with bent tapered blades rising from basal tillers",
+    "height": 0.75,
+    "radius": 0.9,
+    "trunk": {
+      "count": 0,
+      "height_ratio": 0.0,
+      "radius_ratio": 0.0,
+      "taper_ratio": 0.0,
+      "lean_ratio": 0.0
+    },
+    "hierarchy": {
+      "levels": 1,
+      "tillers": 9,
+      "blade_segments": 2,
+      "primary_count": 0,
+      "primary_angle_deg": [
+        0,
+        42
+      ],
+      "primary_length_ratio": [
+        0.55,
+        1.0
+      ],
+      "secondary_per_primary": 0,
+      "secondary_angle_deg": [
+        0,
+        0
+      ],
+      "secondary_length_ratio": [
+        0,
+        0
+      ]
+    },
+    "canopy": {
+      "shape": "tuft",
+      "bottom_ratio": 0.0,
+      "top_ratio": 1.0,
+      "spread_ratio": 0.85
+    },
+    "lod": {
+      "distances": [
+        0,
+        12,
+        30
+      ],
+      "decimate_ratio": [
+        1.0,
+        0.75,
+        0.5
+      ],
+      "branch_density": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "placement": {
+      "anchor": "base",
+      "min_spacing_m": 0.25,
+      "bounds_radius_m": 0.9,
+      "max_slope_deg": 25
+    },
+    "wind": {
+      "mode": "leaf",
+      "strength_range": [
+        0.25,
+        0.65
+      ],
+      "stiffness": "flexible"
+    },
+    "collision_boundary": {
+      "proxy": false,
+      "visual_envelope": true,
+      "envelope_height_m": 0.75,
+      "envelope_radius_m": 0.9
+    }
+  },
+  "appearance": {
+    "canopy_form": "tussock tuft",
+    "leaf_size_ratio": [
+      0.55,
+      1.0
+    ],
+    "palette": {
+      "spring": [
+        0.26,
+        0.45,
+        0.12
+      ],
+      "summer": [
+        0.24,
+        0.42,
+        0.1
+      ],
+      "autumn": [
+        0.48,
+        0.4,
+        0.15
+      ],
+      "winter": [
+        0.38,
+        0.34,
+        0.22
+      ]
+    },
+    "bark_palette": [
+      0.25,
+      0.4,
+      0.12
+    ],
+    "bark_roughness": 0.68,
+    "leaf_roughness": 0.68,
+    "alpha_cutout": 0.5,
+    "blade_counts": [
+      150,
+      55,
+      14
+    ],
+    "blade_width_ratio": [
+      0.014,
+      0.026
+    ],
+    "blade_lean_ratio": [
+      0.12,
+      0.42
+    ]
+  },
   "generator": "scripts/generate_vegetation.py"
 }

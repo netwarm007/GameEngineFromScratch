@@ -2,32 +2,154 @@
   "schema": "gefs.vegetation.v1",
   "species": "shrub-thorny",
   "seed": 2026,
-  "height": 3.0,
-  "radius": 1.8,
+  "height": 2.2,
+  "radius": 1.2,
   "wind": "branch",
   "engine_scene": "shrub-thorny_scene.ogex",
   "lods": [
     {
       "lod": 0,
       "file": "shrub-thorny_lod0.glb",
-      "vertices": 7396,
-      "triangles": 3928,
-      "distance": 0.0
+      "vertices": 7292,
+      "triangles": 3892,
+      "distance": 0
     },
     {
       "lod": 1,
       "file": "shrub-thorny_lod1.glb",
-      "vertices": 2917,
-      "triangles": 1217,
-      "distance": 25.0
+      "vertices": 2718,
+      "triangles": 1198,
+      "distance": 22
     },
     {
       "lod": 2,
       "file": "shrub-thorny_lod2.glb",
-      "vertices": 1130,
-      "triangles": 318,
-      "distance": 60.0
+      "vertices": 1100,
+      "triangles": 340,
+      "distance": 55
     }
   ],
+  "structure_revision": 1,
+  "appearance_revision": 1,
+  "structure": {
+    "family": "shrub",
+    "morphology": "stiff angular thorny scrub with upright stems and sparse open interior",
+    "height": 2.2,
+    "radius": 1.2,
+    "trunk": {
+      "count": 3,
+      "height_ratio": 0.72,
+      "radius_ratio": 0.026,
+      "taper_ratio": 0.32,
+      "lean_ratio": 0.0
+    },
+    "hierarchy": {
+      "levels": 2,
+      "primary_count": 15,
+      "primary_angle_deg": [
+        20,
+        48
+      ],
+      "primary_length_ratio": [
+        0.5,
+        0.9
+      ],
+      "secondary_per_primary": 1,
+      "secondary_angle_deg": [
+        25,
+        55
+      ],
+      "secondary_length_ratio": [
+        0.25,
+        0.45
+      ]
+    },
+    "canopy": {
+      "shape": "upright-ovoid",
+      "bottom_ratio": 0.18,
+      "top_ratio": 0.97,
+      "spread_ratio": 0.95
+    },
+    "lod": {
+      "distances": [
+        0,
+        22,
+        55
+      ],
+      "decimate_ratio": [
+        1.0,
+        0.65,
+        0.35
+      ],
+      "branch_density": [
+        1.0,
+        0.6,
+        0.35
+      ]
+    },
+    "placement": {
+      "anchor": "base",
+      "min_spacing_m": 0.8,
+      "bounds_radius_m": 1.2,
+      "max_slope_deg": 32
+    },
+    "wind": {
+      "mode": "branch",
+      "strength_range": [
+        0.3,
+        0.7
+      ],
+      "stiffness": "stiff"
+    },
+    "collision_boundary": {
+      "proxy": false,
+      "visual_envelope": true,
+      "envelope_height_m": 2.2,
+      "envelope_radius_m": 1.2
+    }
+  },
+  "appearance": {
+    "canopy_form": "upright open ovoid",
+    "leaf_size_ratio": [
+      0.055,
+      0.095
+    ],
+    "palette": {
+      "spring": [
+        0.3,
+        0.48,
+        0.15
+      ],
+      "summer": [
+        0.18,
+        0.38,
+        0.12
+      ],
+      "autumn": [
+        0.46,
+        0.31,
+        0.1
+      ],
+      "winter": [
+        0.28,
+        0.24,
+        0.18
+      ]
+    },
+    "bark_palette": [
+      0.24,
+      0.14,
+      0.07
+    ],
+    "bark_roughness": 0.86,
+    "leaf_roughness": 0.71,
+    "alpha_cutout": 0.5,
+    "leaf_cards": [
+      850,
+      380,
+      190
+    ],
+    "bark_tint_variation": 0.08
+  },
   "generator": "scripts/generate_vegetation.py"
 }

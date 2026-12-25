@@ -2,32 +2,155 @@
   "schema": "gefs.vegetation.v1",
   "species": "groundcover-vine",
   "seed": 2026,
-  "height": 3.0,
-  "radius": 1.8,
+  "height": 0.35,
+  "radius": 1.25,
   "wind": "leaf",
   "engine_scene": "groundcover-vine_scene.ogex",
   "lods": [
     {
       "lod": 0,
       "file": "groundcover-vine_lod0.glb",
-      "vertices": 2928,
-      "triangles": 1728,
-      "distance": 0.0
+      "vertices": 3104,
+      "triangles": 1664,
+      "distance": 0
     },
     {
       "lod": 1,
       "file": "groundcover-vine_lod1.glb",
-      "vertices": 770,
-      "triangles": 362,
-      "distance": 25.0
+      "vertices": 1160,
+      "triangles": 520,
+      "distance": 14
     },
     {
       "lod": 2,
       "file": "groundcover-vine_lod2.glb",
-      "vertices": 357,
-      "triangles": 107,
-      "distance": 60.0
+      "vertices": 411,
+      "triangles": 131,
+      "distance": 35
     }
   ],
+  "structure_revision": 1,
+  "appearance_revision": 1,
+  "structure": {
+    "family": "groundcover",
+    "morphology": "trailing ground-hugging runners radiating from a central root with alternating leaves",
+    "height": 0.35,
+    "radius": 1.25,
+    "trunk": {
+      "count": 0,
+      "height_ratio": 0.0,
+      "radius_ratio": 0.012,
+      "taper_ratio": 0.4,
+      "lean_ratio": 0.0
+    },
+    "hierarchy": {
+      "levels": 1,
+      "runners": 7,
+      "nodes_per_runner": 8,
+      "primary_count": 0,
+      "primary_angle_deg": [
+        78,
+        95
+      ],
+      "primary_length_ratio": [
+        0.75,
+        1.0
+      ],
+      "secondary_per_primary": 0,
+      "secondary_angle_deg": [
+        0,
+        0
+      ],
+      "secondary_length_ratio": [
+        0,
+        0
+      ]
+    },
+    "canopy": {
+      "shape": "mat",
+      "bottom_ratio": 0.0,
+      "top_ratio": 1.0,
+      "spread_ratio": 1.0
+    },
+    "lod": {
+      "distances": [
+        0,
+        14,
+        35
+      ],
+      "decimate_ratio": [
+        1.0,
+        0.65,
+        0.35
+      ],
+      "branch_density": [
+        1.0,
+        0.65,
+        0.4
+      ]
+    },
+    "placement": {
+      "anchor": "base",
+      "min_spacing_m": 0.8,
+      "bounds_radius_m": 1.25,
+      "max_slope_deg": 34
+    },
+    "wind": {
+      "mode": "leaf",
+      "strength_range": [
+        0.25,
+        0.55
+      ],
+      "stiffness": "flexible"
+    },
+    "collision_boundary": {
+      "proxy": false,
+      "visual_envelope": true,
+      "envelope_height_m": 0.35,
+      "envelope_radius_m": 1.25
+    }
+  },
+  "appearance": {
+    "canopy_form": "ground mat of trailing runners",
+    "leaf_size_ratio": [
+      0.2,
+      0.32
+    ],
+    "palette": {
+      "spring": [
+        0.26,
+        0.45,
+        0.14
+      ],
+      "summer": [
+        0.2,
+        0.42,
+        0.12
+      ],
+      "autumn": [
+        0.42,
+        0.34,
+        0.12
+      ],
+      "winter": [
+        0.26,
+        0.26,
+        0.17
+      ]
+    },
+    "bark_palette": [
+      0.12,
+      0.28,
+      0.08
+    ],
+    "bark_roughness": 0.78,
+    "leaf_roughness": 0.66,
+    "alpha_cutout": 0.5,
+    "leaf_cards": [
+      360,
+      160,
+      70
+    ]
+  },
   "generator": "scripts/generate_vegetation.py"
 }

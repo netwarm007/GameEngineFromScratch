@@ -2,32 +2,155 @@
   "schema": "gefs.vegetation.v1",
   "species": "groundcover-moss",
   "seed": 2026,
-  "height": 3.0,
-  "radius": 1.8,
+  "height": 0.18,
+  "radius": 1.0,
   "wind": "none",
   "engine_scene": "groundcover-moss_scene.ogex",
   "lods": [
     {
       "lod": 0,
       "file": "groundcover-moss_lod0.glb",
-      "vertices": 5856,
-      "triangles": 3456,
-      "distance": 0.0
+      "vertices": 5280,
+      "triangles": 2880,
+      "distance": 0
     },
     {
       "lod": 1,
       "file": "groundcover-moss_lod1.glb",
-      "vertices": 1540,
-      "triangles": 724,
-      "distance": 25.0
+      "vertices": 2104,
+      "triangles": 904,
+      "distance": 10
     },
     {
       "lod": 2,
       "file": "groundcover-moss_lod2.glb",
-      "vertices": 571,
-      "triangles": 171,
-      "distance": 60.0
+      "vertices": 488,
+      "triangles": 168,
+      "distance": 25
     }
   ],
+  "structure_revision": 1,
+  "appearance_revision": 1,
+  "structure": {
+    "family": "groundcover",
+    "morphology": "low cushion colony of overlapping moss mounds with dense short shoots",
+    "height": 0.18,
+    "radius": 1.0,
+    "trunk": {
+      "count": 0,
+      "height_ratio": 0.0,
+      "radius_ratio": 0.006,
+      "taper_ratio": 0.5,
+      "lean_ratio": 0.0
+    },
+    "hierarchy": {
+      "levels": 1,
+      "mounds": 6,
+      "shoots_per_mound": 10,
+      "primary_count": 0,
+      "primary_angle_deg": [
+        55,
+        90
+      ],
+      "primary_length_ratio": [
+        0.25,
+        0.45
+      ],
+      "secondary_per_primary": 0,
+      "secondary_angle_deg": [
+        0,
+        0
+      ],
+      "secondary_length_ratio": [
+        0,
+        0
+      ]
+    },
+    "canopy": {
+      "shape": "cushion",
+      "bottom_ratio": 0.0,
+      "top_ratio": 1.0,
+      "spread_ratio": 1.0
+    },
+    "lod": {
+      "distances": [
+        0,
+        10,
+        25
+      ],
+      "decimate_ratio": [
+        1.0,
+        0.65,
+        0.35
+      ],
+      "branch_density": [
+        1.0,
+        0.65,
+        0.35
+      ]
+    },
+    "placement": {
+      "anchor": "base",
+      "min_spacing_m": 0.45,
+      "bounds_radius_m": 1.0,
+      "max_slope_deg": 20
+    },
+    "wind": {
+      "mode": "none",
+      "strength_range": [
+        0.0,
+        0.0
+      ],
+      "stiffness": "rigid"
+    },
+    "collision_boundary": {
+      "proxy": false,
+      "visual_envelope": true,
+      "envelope_height_m": 0.18,
+      "envelope_radius_m": 1.0
+    }
+  },
+  "appearance": {
+    "canopy_form": "overlapping cushion mounds",
+    "leaf_size_ratio": [
+      0.18,
+      0.32
+    ],
+    "palette": {
+      "spring": [
+        0.2,
+        0.4,
+        0.13
+      ],
+      "summer": [
+        0.16,
+        0.34,
+        0.12
+      ],
+      "autumn": [
+        0.24,
+        0.33,
+        0.11
+      ],
+      "winter": [
+        0.17,
+        0.26,
+        0.13
+      ]
+    },
+    "bark_palette": [
+      0.1,
+      0.24,
+      0.08
+    ],
+    "bark_roughness": 0.8,
+    "leaf_roughness": 0.7,
+    "alpha_cutout": 0.5,
+    "leaf_cards": [
+      600,
+      300,
+      80
+    ]
+  },
   "generator": "scripts/generate_vegetation.py"
 }
