@@ -81,6 +81,30 @@ shared_ptr<Image> SceneResourceLoader::LoadImage(const string& name) {
 }
 
 bool SceneResourceLoader::Load(Scene& scene) {
+    // An explicitly selected environment must be complete: a missing or
+    // undecodable member is a clear load failure, not a mixed sky or a silent
+    // fallback texture.
+    if (scene.HasExplicitEnvironment()) {
+        if (!scene.SkyBox) {
+            std::cerr << "[SceneResourceLoader] Environment "
+                      << scene.GetEnvironmentPrefix() << ".* is selected but the "
+                      << "scene has no skybox to bind" << endl;
+            return false;
+        }
+        for (auto& texture : scene.SkyBox->GetTextures()) {
+            const std::string name = texture.GetName();
+            auto buffer = m_Assets.SyncOpenAndReadBinary(name.c_str());
+            if (!buffer.GetDataSize()) {
+                std::cerr << "[SceneResourceLoader] Environment texture missing: "
+                          << name << endl;
+                return false;
+            }
+            auto image = ParseImage(name, buffer);
+            if (!image) return false;
+            texture.SetTextureImage(std::move(image));
+        }
+    }
+
     vector<pair<SceneObjectTexture*, future<shared_ptr<Image>>>> pending;
     unordered_set<SceneObjectTexture*> visited;
     for (auto* texture : scene.GetTextures()) {

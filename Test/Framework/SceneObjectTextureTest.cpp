@@ -27,6 +27,10 @@ class MemoryAssets : public IAssetReader {
     Buffer SyncOpenAndReadBinary(const char* filename) override {
         ++reads;
         const std::string name(filename);
+        if (!deniedPrefix.empty() &&
+            name.compare(0, deniedPrefix.size(), deniedPrefix) == 0) {
+            return {};
+        }
         if (name == "Textures/texture_missing.png") {
             ++fallbackReads;
             if (missingFallback) return {};
@@ -45,6 +49,7 @@ class MemoryAssets : public IAssetReader {
     std::atomic<int> reads{0};
     std::atomic<int> fallbackReads{0};
     bool missingFallback = false;
+    std::string deniedPrefix;
 };
 
 void TestResourceLoading(MemoryAssets& assets) {
@@ -122,6 +127,53 @@ void TestUnavailableFallback() {
     Expect(!resources.Load(scene),
            "unavailable fallback fails resource loading");
 }
+
+void TestDefaultEnvironmentUnchanged() {
+    Scene scene("default environment");
+    Expect(!scene.HasExplicitEnvironment(),
+           "a scene without a selection keeps the implicit default");
+    Expect(scene.SkyBox->GetTexture(0).GetName() ==
+               "Textures/hdr/spruit_sunrise_posx.dds",
+           "default visible faces keep their historical names");
+    Expect(scene.SkyBox->GetTexture(17).GetName() ==
+               "Textures/hdr/spruit_sunrise_radiance_negz.dds",
+           "default radiance faces keep their historical names");
+    Expect(scene.GetEnvironmentPrefix() == "Textures/hdr/spruit_sunrise" &&
+               scene.GetEnvironmentExtension() == "dds",
+           "the implicit default is still queryable");
+}
+
+void TestExplicitEnvironmentSelection(MemoryAssets& assets) {
+    SceneResourceLoader resources(assets);
+    Scene scene("explicit environment");
+    scene.SetEnvironment("sky", "png");
+    Expect(scene.HasExplicitEnvironment(), "explicit selection is recorded");
+    Expect(scene.GetEnvironmentPrefix() == "sky" &&
+               scene.GetEnvironmentExtension() == "png",
+           "the selection is queryable");
+    Expect(scene.SkyBox->GetTexture(0).GetName() == "sky_posx.png",
+           "the selection renames the visible faces");
+    Expect(scene.SkyBox->GetTexture(17).GetName() == "sky_radiance_negz.png",
+           "the selection renames the radiance faces");
+    Expect(resources.Load(scene), "a complete explicit environment loads");
+    for (uint32_t index = 0; index < 18; ++index) {
+        Expect(scene.SkyBox->GetTexture(index).GetTextureImage() != nullptr,
+               "every selected environment face is prepared");
+    }
+}
+
+void TestExplicitEnvironmentIncomplete(MemoryAssets& assets) {
+    assets.deniedPrefix = "sky_";
+    SceneResourceLoader resources(assets);
+    Scene scene("incomplete environment");
+    scene.SetEnvironment("sky", "png");
+    Expect(!resources.Load(scene),
+           "an incomplete explicit environment fails the load");
+    Expect(scene.SkyBox->GetTexture(0).GetTextureImage() == nullptr,
+           "a failed selection binds no partial environment");
+    Expect(assets.fallbackReads == 0,
+           "an explicit environment never falls back to the shared texture");
+}
 }  // namespace
 
 int main() {
@@ -139,5 +191,8 @@ int main() {
     TestResourceLoading(assets);
     TestEnvironmentTextures(assets);
     TestUnavailableFallback();
+    TestDefaultEnvironmentUnchanged();
+    TestExplicitEnvironmentSelection(assets);
+    TestExplicitEnvironmentIncomplete(assets);
     return failures == 0 ? 0 : 1;
 }

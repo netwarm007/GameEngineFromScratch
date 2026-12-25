@@ -17,6 +17,9 @@ namespace My {
 class Scene {
    private:
     std::shared_ptr<SceneObjectMaterial> m_pDefaultMaterial;
+    std::string m_EnvironmentPrefix = "Textures/hdr/spruit_sunrise";
+    std::string m_EnvironmentExtension = "dds";
+    bool m_EnvironmentExplicit = false;
     std::vector<VegetationPlacement> m_VegetationPlacements;
 
    public:
@@ -91,9 +94,30 @@ class Scene {
     Scene() {
         m_pDefaultMaterial = std::make_shared<SceneObjectMaterial>("default");
         SkyBox = std::make_shared<SceneObjectSkyBox>();
-        SkyBox->SetName("Textures/hdr/spruit_sunrise", "dds");
+        SkyBox->SetName(m_EnvironmentPrefix.c_str(), m_EnvironmentExtension.c_str());
         Terrain = std::make_shared<SceneObjectTerrain>();
         Terrain->SetName("Textures/terrain/area_1", "png");
+    }
+
+    // Scene-scoped environment selection: a scene may reference a complete
+    // environment set (visible, irradiance and radiance faces) by asset prefix.
+    // The default constructor keeps the historical spruit_sunrise set, and a
+    // scene without an explicit selection is unaffected.
+    void SetEnvironment(const std::string& prefix, const std::string& extension) {
+        m_EnvironmentPrefix = prefix;
+        m_EnvironmentExtension = extension;
+        m_EnvironmentExplicit = true;
+        SkyBox->SetName(prefix.c_str(), extension.c_str());
+    }
+
+    [[nodiscard]] bool HasExplicitEnvironment() const {
+        return m_EnvironmentExplicit;
+    }
+    [[nodiscard]] const std::string& GetEnvironmentPrefix() const {
+        return m_EnvironmentPrefix;
+    }
+    [[nodiscard]] const std::string& GetEnvironmentExtension() const {
+        return m_EnvironmentExtension;
     }
 
     explicit Scene(const std::string& scene_name) : Scene() {
