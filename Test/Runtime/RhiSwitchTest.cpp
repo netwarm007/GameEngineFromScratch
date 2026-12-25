@@ -448,6 +448,7 @@ void TestSessionFailureRecovers() {
 // park SwapBuffers on a vblank that never arrives) and restore vsync once the
 // first usable frame publishes.
 void TestSettleSwapIntervalLifecycle() {
+    std::cerr << "[diag] swap-lifecycle start\n";
     Fixture f;
     auto controller = f.MakeController();
     controller->Request(RhiBackend::OpenGL);
@@ -463,6 +464,7 @@ void TestSettleSwapIntervalLifecycle() {
     Expect(armed != f.events.end() && restored != f.events.end() &&
                armed < restored,
            "vsync is restored only after the first usable frame");
+    std::cerr << "[diag] swap-lifecycle end\n";
 }
 
 // A frame pump parked inside a present produces no further boundary, so the
@@ -481,6 +483,11 @@ void TestDeadPumpWatchdogFailsGate() {
     for (int i = 0; i < 500 && !quit; ++i) {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
         quit = f.app.IsQuit();
+        if (i % 10 == 0) {
+            std::cerr << "[diag] deadpump i=" << i << " quit=" << quit
+                      << " fired=" << controller->SettleWatchdogFired()
+                      << " state=" << static_cast<int>(controller->State()) << '\n';
+        }
     }
     Expect(quit, "watchdog asks the application to leave");
     controller->ProcessFrameBoundary();
@@ -499,6 +506,7 @@ void TestDeadPumpWatchdogFailsGate() {
 // A pump that is merely late still settles through the frame-boundary checks
 // with its own diagnostic; the watchdog must not pre-empt it.
 void TestLatePumpKeepsBoundaryDiagnostic() {
+    std::cerr << "[diag] late-pump start\n";
     Fixture f;
     auto controller = f.MakeController();
     controller->SetSettleBound(1200, std::chrono::milliseconds(5));
@@ -512,6 +520,7 @@ void TestLatePumpKeepsBoundaryDiagnostic() {
     Expect(controller->LastError().find("switch not settled: framebuffer 0x0") ==
                0,
            "late boundary keeps the frame-boundary diagnostic");
+    std::cerr << "[diag] late-pump end\n";
 }
 }  // namespace
 

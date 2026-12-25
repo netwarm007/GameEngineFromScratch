@@ -200,25 +200,22 @@ void RhiSwitchController::ArmSettleWatchdog() {
     const int64_t armedMs = NowMs();
     m_WatchdogCancel.store(false, std::memory_order_relaxed);
     m_Watchdog = std::thread([this, generation, budgetMs, armedMs] {
-        auto deadline = armedMs + budgetMs + kWatchdogGrace.count();
         while (!m_WatchdogCancel.load(std::memory_order_relaxed) &&
                m_WatchdogGeneration.load(std::memory_order_relaxed) ==
                    generation) {
             const int64_t now = NowMs();
+            // A boundary after arming proves the frame pump is alive, so the
+            // frame-boundary settle checks own the decision; the deadline then
+            // follows the most recent boundary and keeps watching in case the
+            // pump dies later.
+            const int64_t last =
+                std::max(armedMs, m_LastBoundaryMs.load(std::memory_order_relaxed));
+            const int64_t deadline = last + budgetMs + kWatchdogGrace.count();
             if (now < deadline) {
                 const int64_t remaining = deadline - now;
                 std::this_thread::sleep_for(
                     std::chrono::milliseconds(std::min<int64_t>(
                         remaining, kWatchdogPoll.count())));
-                continue;
-            }
-            // A boundary after arming proves the frame pump is alive, so the
-            // frame-boundary settle checks own the decision; keep watching in
-            // case the pump dies later.
-            const int64_t last = m_LastBoundaryMs.load(std::memory_order_relaxed);
-            if (last > armedMs) {
-                deadline = std::max(deadline, last + budgetMs +
-                                                  kWatchdogGrace.count());
                 continue;
             }
             break;

@@ -81,6 +81,11 @@ class RhiSwitchController {
     static constexpr std::chrono::milliseconds kDefaultSettleMaxTime{10000};
 
     RhiSwitchState State() const { return m_State; }
+    // Observation hook for diagnostics and tests: the settle watchdog has
+    // failed the currently armed gate.
+    bool SettleWatchdogFired() const {
+        return m_WatchdogTimedOut.load(std::memory_order_acquire);
+    }
     bool IsSimulationPaused() const { return m_State != RhiSwitchState::Running; }
     bool ExitRequested() const { return m_State == RhiSwitchState::ExitRequested; }
     RhiBackend ActiveBackend() const { return m_Composition.backend; }
