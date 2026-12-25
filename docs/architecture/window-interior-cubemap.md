@@ -91,6 +91,74 @@ K-41 growth structure or appearance parameters.
   windowed Viewer initialization is unavailable locally; Vulkan resources,
   pipelines, shader ABI and offscreen graphics tests run headless.
 
+## Future interior-mapping options
+
+These are proposed options for later evaluation, not implemented features or
+current acceptance requirements:
+
+1. **Octahedral encoding:** optionally encode interior cubemaps in an
+   octahedral texture. Compare storage, sampling cost, seams and visual quality
+   against the standard cubemap, which remains the fallback.
+2. **Five-face 2D projection:** pre-project the five interior cubemap faces
+   other than the observing/window face radially into one compressed 2D
+   texture. Evaluate view-dependent reconstruction, distortion, seams and
+   storage savings against the original cubemap. User-provided reference:
+   [2D texture interior mapping](https://www.artstation.com/artwork/581r9O).
+3. **Interior lighting / night appearance:** apply adjustable HDR color and
+   blooming to the interior image to simulate lit rooms at night. Treat this
+   as an appearance effect, not proof of actual light transport or a replacement
+   for separately modeled interior lights.
+4. **Window shutters:** investigate parallax mapping to represent shutters and
+   their apparent depth in the window view.
+5. **Glass color and refraction:** support window glass tint and refraction
+   while preserving the separately rendered interior view and existing
+   transmittance behavior.
+6. **Sunlight overlay:** superimpose a sunlight lightmap on the interior
+   texture to approximate sunlight passing through windows; evaluate its
+   placement and response to lighting changes separately from skybox IBL.
+7. **Layered "3D print" interiors:** investigate the bump-offset variant
+   shown in user-provided slides attributed to *The Matrix Awakens* for
+   rendering apparent room furnishings without their full geometry. The
+   slides describe front/back orthographic HDR captures and depth, combined
+   front/back depth in one texture lookup, and back-to-front depth-intersection
+   tests across dithered slices with a bump offset. Evaluate quality,
+   occlusion, artifacts and runtime cost; source attribution and implementation
+   details require verification.
+
+Additional user-provided interior-mapping references by Andrew Gotow:
+
+- [Interior Mapping, Part 1](https://andrewgotow.com/2018/09/09/interior-mapping-part-1/)
+- [Interior Mapping, Part 2](https://andrewgotow.com/2018/09/09/interior-mapping-part-2/)
+- [Interior Mapping, Part 3](https://andrewgotow.com/2019/02/27/interior-mapping-part-3/)
+
+The existing constraint remains: interior lighting is not affected by outdoor
+skybox IBL by default. Window-transmitted daylight remains a separately
+controlled effect.
+
+### Indoor probe distance and energy investigation
+
+The current indoor IBL can appear too bright. Investigate this before choosing
+any brightness correction; neither the cause nor a fix is established.
+
+- A cubemap stores incident radiance at the probe position. Do not apply a
+  blanket inverse-square attenuation to its sampled radiance: finite room
+  distance instead changes apparent directions, solid angles and visibility
+  when the shaded point moves away from the probe.
+- Evaluate box-projected parallax correction for specular reflections, and
+  multi-probe placement, interpolation and visibility/occlusion for diffuse
+  IBL. Compare points near walls and windows as well as near the probe.
+- Audit whether captured light sources are also added as direct lights, and
+  whether capture-only daylight cards overlap the runtime daylight proxy.
+  Separate legitimate indirect bounce from duplicate illumination.
+- With exposure and tone mapping held fixed, measure linear HDR radiance for
+  direct-only, interior-IBL-only and combined renders at representative
+  surfaces. Account for diffuse and specular reflectance together and compare
+  reflected energy against incident energy. Screen-space differences after
+  tone mapping are not energy measurements.
+- Check probe capture dynamic range and color-space conversion, IBL intensity,
+  exposure, and the indoor isolation from outdoor skybox IBL. Record probe and
+  lighting setup, measurements and visual comparisons before selecting a fix.
+
 ## Non-goals
 
 - No building-room geometry redesign.
