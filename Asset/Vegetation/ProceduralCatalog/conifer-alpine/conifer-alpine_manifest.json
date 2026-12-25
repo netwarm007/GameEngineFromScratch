@@ -2,32 +2,163 @@
   "schema": "gefs.vegetation.v1",
   "species": "conifer-alpine",
   "seed": 2026,
-  "height": 3.0,
-  "radius": 1.8,
+  "height": 4.8,
+  "radius": 1.05,
   "wind": "branch",
   "engine_scene": "conifer-alpine_scene.ogex",
   "lods": [
     {
       "lod": 0,
       "file": "conifer-alpine_lod0.glb",
-      "vertices": 176,
-      "triangles": 308,
-      "distance": 0.0
+      "vertices": 12244,
+      "triangles": 8508,
+      "distance": 0
     },
     {
       "lod": 1,
       "file": "conifer-alpine_lod1.glb",
-      "vertices": 62,
-      "triangles": 96,
-      "distance": 25.0
+      "vertices": 3489,
+      "triangles": 2407,
+      "distance": 35
     },
     {
       "lod": 2,
       "file": "conifer-alpine_lod2.glb",
-      "vertices": 23,
-      "triangles": 30,
-      "distance": 60.0
+      "vertices": 1013,
+      "triangles": 723,
+      "distance": 80
     }
   ],
+  "structure_revision": 1,
+  "appearance_revision": 1,
+  "structure": {
+    "family": "conifer",
+    "morphology": "sparse alpine pine with exposed lower trunk and open irregular crown",
+    "height": 4.8,
+    "radius": 1.05,
+    "trunk": {
+      "count": 1,
+      "height_ratio": 0.97,
+      "radius_ratio": 0.02,
+      "taper_ratio": 0.07,
+      "lean_ratio": 0.0
+    },
+    "hierarchy": {
+      "levels": 2,
+      "tiers": 13,
+      "primary_count": 9,
+      "primary_angle_deg": [
+        75,
+        100
+      ],
+      "primary_length_ratio": [
+        0.8,
+        1.0
+      ],
+      "secondary_per_primary": 4,
+      "secondary_angle_deg": [
+        25,
+        45
+      ],
+      "secondary_length_ratio": [
+        0.22,
+        0.38
+      ],
+      "frond_segments": 4,
+      "frond_droop_ratio": 0.16,
+      "length_taper": 0.9
+    },
+    "canopy": {
+      "shape": "sparse-columnar",
+      "bottom_ratio": 0.3,
+      "top_ratio": 0.96,
+      "spread_ratio": 1.0
+    },
+    "lod": {
+      "distances": [
+        0,
+        35,
+        80
+      ],
+      "decimate_ratio": [
+        1.0,
+        0.9,
+        0.85
+      ],
+      "branch_density": [
+        1.0,
+        0.7,
+        0.48
+      ]
+    },
+    "placement": {
+      "anchor": "base",
+      "min_spacing_m": 1.1,
+      "bounds_radius_m": 1.05,
+      "max_slope_deg": 32
+    },
+    "wind": {
+      "mode": "branch",
+      "strength_range": [
+        0.3,
+        0.7
+      ],
+      "stiffness": "stiff"
+    },
+    "collision_boundary": {
+      "proxy": false,
+      "visual_envelope": true,
+      "envelope_height_m": 4.8,
+      "envelope_radius_m": 1.05
+    }
+  },
+  "appearance": {
+    "canopy_form": "sparse open columnar crown",
+    "leaf_size_ratio": [
+      0.04,
+      0.07
+    ],
+    "palette": {
+      "spring": [
+        0.14,
+        0.32,
+        0.13
+      ],
+      "summer": [
+        0.08,
+        0.24,
+        0.1
+      ],
+      "autumn": [
+        0.1,
+        0.22,
+        0.09
+      ],
+      "winter": [
+        0.07,
+        0.19,
+        0.11
+      ]
+    },
+    "bark_palette": [
+      0.24,
+      0.16,
+      0.08
+    ],
+    "bark_roughness": 0.9,
+    "leaf_roughness": 0.72,
+    "alpha_cutout": 0.5,
+    "spray_counts": [
+      7,
+      4,
+      2
+    ],
+    "frond_width_ratio": 0.12,
+    "needle_tip_ratio": [
+      0.04,
+      0.08
+    ],
+    "bark_tint_variation": 0.07
+  },
   "generator": "scripts/generate_vegetation.py"
 }
