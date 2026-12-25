@@ -167,11 +167,12 @@ void TestExplicitEnvironmentIncomplete(MemoryAssets& assets) {
     SceneResourceLoader resources(assets);
     Scene scene("incomplete environment");
     scene.SetEnvironment("sky", "png");
+    const int fallbackBefore = assets.fallbackReads;
     Expect(!resources.Load(scene),
            "an incomplete explicit environment fails the load");
     Expect(scene.SkyBox->GetTexture(0).GetTextureImage() == nullptr,
            "a failed selection binds no partial environment");
-    Expect(assets.fallbackReads == 0,
+    Expect(assets.fallbackReads == fallbackBefore,
            "an explicit environment never falls back to the shared texture");
 }
 }  // namespace
