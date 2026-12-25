@@ -1,4 +1,5 @@
 #include "Vulkan/VulkanRHI.hpp"
+#include "InteriorCubemap.hpp"
 
 #include <array>
 #include <cmath>
@@ -8,6 +9,9 @@
 
 namespace {
 using RHI = My::VulkanRHI;
+using My::InteriorCubemap;
+using My::InteriorCubemapCache;
+using My::kCubemapFaceCount;
 
 void Require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
@@ -150,6 +154,64 @@ void CheckSubresources(RHI& rhi) {
     }
     for (uint32_t face = 0; face < faces.size(); ++face) {
         Bytes(rhi.ReadTexture(cubes.value, 0, face), faces[face].data(), faces[face].size());
+    }
+}
+
+void CheckInteriorCubemapUpload(RHI& rhi) {
+    InteriorCubemapCache cache;
+    auto first = cache.Resolve("apartment", "apt-1");
+    auto second = cache.Resolve("shop", "shop-1");
+    Require(first && second, "interior cubemap fixture authoring failed");
+    const auto levels = first->MipLevels();
+    Require(levels == 7 && second->MipLevels() == levels,
+            "interior cubemap fixture mip chain changed");
+    {
+        Texture cubes{rhi, rhi.CreateTexture(
+            first->Width(), first->Height(), vk::Format::eR16G16B16A16Sfloat,
+            levels, 2 * 6, vk::ImageViewType::eCubeArray)};
+        const std::array<const InteriorCubemap*, 2> cubemaps{
+            first.get(), second.get()};
+        for (uint32_t cube = 0; cube < cubemaps.size(); ++cube) {
+            for (uint32_t face = 0; face < kCubemapFaceCount; ++face) {
+                const auto& image = *cubemaps[cube]->faces[face];
+                const uint32_t layer = cube * kCubemapFaceCount + face;
+                for (uint32_t mip = 0; mip < levels; ++mip) {
+                    const auto& mipInfo = image.mipmaps[mip];
+                    rhi.UpdateTexture(cubes.value,
+                                      image.data + mipInfo.offset,
+                                      mipInfo.data_size, mip, layer);
+                }
+            }
+        }
+        // Base and final mip readback preserve face order, cube slice order,
+        // linear RGBA16F values and alpha.
+        for (uint32_t cube = 0; cube < cubemaps.size(); ++cube) {
+            for (uint32_t face = 0; face < kCubemapFaceCount; ++face) {
+                const auto& image = *cubemaps[cube]->faces[face];
+                const uint32_t layer = cube * kCubemapFaceCount + face;
+                const auto& base = image.mipmaps[0];
+                Bytes(rhi.ReadTexture(cubes.value, 0, layer),
+                      image.data + base.offset, base.data_size);
+                const auto& last = image.mipmaps[levels - 1];
+                Bytes(rhi.ReadTexture(cubes.value, levels - 1, layer),
+                      image.data + last.offset, last.data_size);
+            }
+        }
+    }
+    // Lifetime: recreated cube array with the same uploaded data passes again.
+    {
+        Texture recreated{rhi, rhi.CreateTexture(
+            first->Width(), first->Height(), vk::Format::eR16G16B16A16Sfloat,
+            levels, 6, vk::ImageViewType::eCubeArray)};
+        const auto& face = *first->faces[2];
+        for (uint32_t mip = 0; mip < levels; ++mip) {
+            const auto& info = face.mipmaps[mip];
+            rhi.UpdateTexture(recreated.value, face.data + info.offset,
+                              info.data_size, mip, 2);
+        }
+        const auto& base = face.mipmaps[0];
+        Bytes(rhi.ReadTexture(recreated.value, 0, 2), face.data + base.offset,
+              base.data_size);
     }
 }
 
@@ -331,6 +393,7 @@ void Run() {
     rhi.InitializeHeadless();
     CheckBuffers(rhi);
     CheckSubresources(rhi);
+    CheckInteriorCubemapUpload(rhi);
     CheckImageUploads(rhi);
     CheckAbandonedCommands(rhi);
     rhi.destroyAll();

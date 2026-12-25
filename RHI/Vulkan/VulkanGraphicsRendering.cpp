@@ -99,7 +99,7 @@ void VulkanGraphicsManager::CopyMaterialBase(VulkanRHI::Texture& source, VulkanR
     const auto pipeline = m_pipelines->CreateMaterialCopyPipeline(*pass);
     const std::array sizes{
         vk::DescriptorPoolSize(vk::DescriptorType::eUniformBufferDynamic, 4),
-        vk::DescriptorPoolSize(vk::DescriptorType::eSampledImage, 12),
+        vk::DescriptorPoolSize(vk::DescriptorType::eSampledImage, 13),
         vk::DescriptorPoolSize(vk::DescriptorType::eSampler, 2),
         vk::DescriptorPoolSize(vk::DescriptorType::eStorageImage, 1)};
     const auto pool = device.createDescriptorPoolUnique({{}, 1, sizes});
@@ -349,13 +349,16 @@ void VulkanGraphicsManager::initializeGeometries(const Scene& scene) {
                 batch->node = node;
                 batch->modelMatrix = node->GetRenderTransform();
                 const auto materialKey = node->GetMaterialRef(array.GetMaterialIndex());
+                const auto material = scene.GetMaterial(materialKey);
+                if (!material) throw std::runtime_error("Vulkan material reference is unresolved");
+                batch->interiorCubemapMode = material->GetInteriorCubemapMode();
+                batch->interiorCubemapSlice = material->GetInteriorCubemapSlice();
+                batch->interiorCubemapIntensity = material->GetInteriorCubemapIntensity();
                 if (const auto cached = material_map.find(materialKey); cached != material_map.end()) {
                     batch->material = cached->second;
                     m_Frames.front().batchContexts.push_back(std::move(batch));
                     continue;
                 }
-                const auto material = scene.GetMaterial(materialKey);
-                if (!material) throw std::runtime_error("Vulkan material reference is unresolved");
                 const auto& color = material->GetBaseColor();
                 batch->material.diffuseMap = MaterialTexture(color.ValueMap,
                     {Channel(color.Value[0]), Channel(color.Value[1]), Channel(color.Value[2]), Channel(color.Value[3])});
@@ -617,7 +620,7 @@ void VulkanGraphicsManager::BindDraw(const Frame& frame, const material_textures
     if (resources.descriptorCount % block == 0) {
         const std::array sizes{
             vk::DescriptorPoolSize(vk::DescriptorType::eUniformBufferDynamic, 4 * block),
-            vk::DescriptorPoolSize(vk::DescriptorType::eSampledImage, 12 * block),
+            vk::DescriptorPoolSize(vk::DescriptorType::eSampledImage, 13 * block),
             vk::DescriptorPoolSize(vk::DescriptorType::eSampler, 2 * block),
             vk::DescriptorPoolSize(vk::DescriptorType::eStorageImage, block)};
         resources.descriptorPools.push_back(device.createDescriptorPoolUnique({{}, block, sizes}));
@@ -631,12 +634,13 @@ void VulkanGraphicsManager::BindDraw(const Frame& frame, const material_textures
         vk::DescriptorBufferInfo(buffer, 0, sizeof(PerBatchConstants)),
         vk::DescriptorBufferInfo(buffer, 0, sizeof(LightInfo)),
         vk::DescriptorBufferInfo(buffer, 0, sizeof(ShadowMapConstants))};
-    const std::array<const TextureBase*, 12> textures{
+    const std::array<const TextureBase*, 13> textures{
         &material.diffuseMap, &material.normalMap, &material.metallicMap,
         &material.roughnessMap, &material.aoMap, &material.heightMap,
         &frame.brdfLUT, &frame.frameContext.shadowMap, &frame.frameContext.globalShadowMap,
-        &frame.frameContext.cubeShadowMap, &frame.skybox, &frame.terrainHeightMap};
-    std::array<vk::DescriptorImageInfo, 12> images;
+        &frame.frameContext.cubeShadowMap, &frame.skybox, &frame.terrainHeightMap,
+        &frame.interiorCubemaps};
+    std::array<vk::DescriptorImageInfo, 13> images;
     std::vector<vk::WriteDescriptorSet> writes;
     for (uint32_t index = 0; index < bufferInfos.size(); ++index) {
         writes.emplace_back(set, VulkanShaderBindings::kPerFrame + index, 0, 1,
@@ -647,7 +651,7 @@ void VulkanGraphicsManager::BindDraw(const Frame& frame, const material_textures
         if (!selected->handler || (!m_renderColor && index >= 7 && index <= 10)) {
             if (index == 7 || index == 8) selected = &m_fallbackShadow;
             else if (index == 9) selected = &m_fallbackCubeShadow;
-            else if (index == 10) selected = &m_fallbackSky;
+            else if (index == 10 || index == 12) selected = &m_fallbackSky;
             else selected = &m_fallback2D[index == 1 ? 1 : index == 2 ? 2 : 0];
         }
         const auto& texture = GetTextureResource(*selected);

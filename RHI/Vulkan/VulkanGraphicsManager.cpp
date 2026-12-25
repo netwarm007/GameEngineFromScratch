@@ -107,6 +107,7 @@ void VulkanGraphicsManager::EndScene() {
     for (auto& frame : m_Frames) {
         for (auto* texture : std::initializer_list<TextureBase*>{
                  &frame.brdfLUT, &frame.skybox, &frame.terrainHeightMap,
+                 &frame.interiorCubemaps,
                  &frame.frameContext.shadowMap, &frame.frameContext.globalShadowMap,
                  &frame.frameContext.cubeShadowMap}) {
             if (texture->handler) sharedTextures.insert(texture->handler);
@@ -286,7 +287,7 @@ void VulkanGraphicsManager::Dispatch(const uint32_t width, const uint32_t height
     const auto device = m_rhi.GetDevice();
     const std::array sizes{
         vk::DescriptorPoolSize(vk::DescriptorType::eUniformBufferDynamic, 4),
-        vk::DescriptorPoolSize(vk::DescriptorType::eSampledImage, 12),
+        vk::DescriptorPoolSize(vk::DescriptorType::eSampledImage, 13),
         vk::DescriptorPoolSize(vk::DescriptorType::eSampler, 2),
         vk::DescriptorPoolSize(vk::DescriptorType::eStorageImage, 1)};
     const auto pool = device.createDescriptorPoolUnique({{}, 1, sizes});

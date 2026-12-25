@@ -317,6 +317,12 @@ void OpenGLGraphicsManagerCommonBase::initializeGeometries(const Scene& scene) {
                         pGeometryNode->GetMaterialRef(material_index);
                     const auto material = scene.GetMaterial(material_key);
                     if (material) {
+                        dbc->interiorCubemapMode =
+                            material->GetInteriorCubemapMode();
+                        dbc->interiorCubemapSlice =
+                            material->GetInteriorCubemapSlice();
+                        dbc->interiorCubemapIntensity =
+                            material->GetInteriorCubemapIntensity();
                         function<Texture2D(const string, const shared_ptr<Image>&)>
                             upload_texture = [this](
                                                  const string& texture_key,
@@ -600,6 +606,78 @@ void OpenGLGraphicsManagerCommonBase::initializeSkyBox(const Scene& scene) {
     m_SkyBoxDrawBatchContext.count =
         sizeof(SceneObjectSkyBox::skyboxIndices) /
         sizeof(SceneObjectSkyBox::skyboxIndices[0]);
+
+    // Independent interior cubemap array, uploaded with the same face order
+    // as the skybox so all backends sample identical slice indices.
+    const auto interiorCubemaps = scene.GetInteriorCubemaps();
+    if (!interiorCubemaps.empty()) {
+        const auto& firstImage = *interiorCubemaps.front()->faces[0];
+        uint32_t interiorFormat = 0, interiorInternalFormat = 0,
+                 interiorType = 0;
+        getOpenGLTextureFormat(firstImage, interiorFormat,
+                               interiorInternalFormat, interiorType);
+        const uint32_t mipLevels =
+            static_cast<uint32_t>(firstImage.mipmaps.size());
+        const uint32_t layerCount =
+            static_cast<uint32_t>(interiorCubemaps.size()) * 6u;
+        GLuint interiorId = 0;
+        glGenTextures(1, &interiorId);
+        glBindTexture(target, interiorId);
+        glTexParameteri(target, GL_TEXTURE_MIN_FILTER,
+                        GL_LINEAR_MIPMAP_LINEAR);
+        glTexParameteri(target, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(target, GL_TEXTURE_BASE_LEVEL, 0);
+        glTexParameteri(target, GL_TEXTURE_MAX_LEVEL, mipLevels - 1);
+        glTexParameteri(target, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(target, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexParameteri(target, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+        glTexStorage3D(target, static_cast<GLsizei>(mipLevels),
+                       interiorInternalFormat, firstImage.Width,
+                       firstImage.Height, static_cast<GLsizei>(layerCount));
+        for (uint32_t cube = 0; cube < interiorCubemaps.size(); ++cube) {
+            const auto& cubemap = interiorCubemaps[cube];
+            for (uint32_t face = 0; face < kCubemapFaceCount; ++face) {
+                const auto& faceImage = *cubemap->faces[face];
+                uint32_t format = 0, internalFormat = 0, type = 0;
+                getOpenGLTextureFormat(faceImage, format, internalFormat,
+                                       type);
+                if (internalFormat != interiorInternalFormat ||
+                    faceImage.Width != firstImage.Width ||
+                    faceImage.Height != firstImage.Height ||
+                    faceImage.mipmaps.size() != mipLevels) {
+                    throw std::invalid_argument(
+                        "OpenGL interior cubemap faces must share format, size and mip count");
+                }
+                const int32_t layer = static_cast<int32_t>(
+                    cube * kCubemapFaceCount + face);
+                for (uint32_t level = 0; level < mipLevels; ++level) {
+                    const auto& mip = faceImage.mipmaps[level];
+                    if (faceImage.compressed) {
+                        glCompressedTexSubImage3D(
+                            target, level, 0, 0, layer, mip.Width, mip.Height,
+                            1, internalFormat,
+                            static_cast<int32_t>(mip.data_size),
+                            faceImage.data + mip.offset);
+                    } else {
+                        glTexSubImage3D(target, level, 0, 0, layer, mip.Width,
+                                        mip.Height, 1, format, type,
+                                        faceImage.data + mip.offset);
+                    }
+                }
+            }
+        }
+        glBindTexture(target, 0);
+
+        auto& interiorArray = m_Frames[0].interiorCubemaps;
+        interiorArray.handler = static_cast<TextureHandler>(interiorId);
+        interiorArray.format = interiorInternalFormat;
+        interiorArray.pixel_format = firstImage.pixel_format;
+        interiorArray.width = firstImage.Width;
+        interiorArray.height = firstImage.Height;
+        interiorArray.mips = mipLevels;
+        interiorArray.size = static_cast<uint32_t>(interiorCubemaps.size());
+        m_Textures.push_back(interiorArray);
+    }
 }
 
 Texture2D OpenGLGraphicsManagerCommonBase::CreateTexture(Image& img) {
@@ -907,6 +985,12 @@ void OpenGLGraphicsManagerCommonBase::SetPipelineState(
     target = GL_TEXTURE_CUBE_MAP_ARRAY;
 #endif
     texture_id = frame.skybox.handler;
+    glBindTexture(target, (GLuint)texture_id);
+
+    // Interior cubemaps (independent of the exterior skybox).
+    setShaderParameter("SPIRV_Cross_CombinedinteriorCubemapsamp0", 11);
+    glActiveTexture(GL_TEXTURE11);
+    texture_id = frame.interiorCubemaps.handler;
     glBindTexture(target, (GLuint)texture_id);
 }
 

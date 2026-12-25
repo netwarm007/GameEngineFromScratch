@@ -1,5 +1,7 @@
 #include "VulkanGraphicsManager.hpp"
 
+#include <algorithm>
+#include <limits>
 #include <stdexcept>
 
 #include "PointShadowMatrices.hpp"
@@ -151,6 +153,100 @@ void VulkanGraphicsManager::initializeSkyBox(const Scene& scene) {
         m_rhi.TransitionTexture(command, target, {target.aspect, 0, target.mipLevels, 0, target.layers},
                                 vk::ImageLayout::eShaderReadOnlyOptimal);
     });
+
+    // Independent interior cubemap cube array. All faces share the authored
+    // cube-friendly RGBA16F layout; the exterior skybox stays untouched.
+    const auto interiorCubemaps = scene.GetInteriorCubemaps();
+    if (!interiorCubemaps.empty()) {
+        if (interiorCubemaps.size() > (std::numeric_limits<uint32_t>::max)() / 6) {
+            throw std::invalid_argument("Vulkan interior cubemap count overflows");
+        }
+        const auto& firstFace = *interiorCubemaps.front()->faces[0];
+        const uint32_t interiorMips =
+            static_cast<uint32_t>(interiorCubemaps.front()->MipLevels());
+        for (const auto& cubemap : interiorCubemaps) {
+            for (const auto& face : cubemap->faces) {
+                if (!face || face->Width != firstFace.Width ||
+                    face->Height != firstFace.Height ||
+                    face->pixel_format != firstFace.pixel_format ||
+                    face->is_float != firstFace.is_float ||
+                    face->mipmaps.size() != interiorMips) {
+                    throw std::invalid_argument(
+                        "Vulkan interior cubemap faces must share format, size and mip count");
+                }
+            }
+        }
+        OwnedTexture firstInterior(m_rhi);
+        firstInterior.texture = m_rhi.createTextureImage(
+            *interiorCubemaps.front()->faces[0]);
+        auto& interior = m_Frames.front().interiorCubemaps;
+        interior.width = firstFace.Width;
+        interior.height = firstFace.Height;
+        interior.mips = interiorMips;
+        interior.size = static_cast<uint32_t>(interiorCubemaps.size());
+        interior.pixel_format = firstFace.pixel_format;
+        GenerateTextureResource(
+            interior, interior.size * 6, vk::ImageViewType::eCubeArray,
+            vk::ImageUsageFlagBits::eSampled, firstInterior.texture.format);
+        auto& interiorTarget = GetTextureResource(interior);
+        if (interiorTarget.mipLevels != interiorMips) {
+            throw std::invalid_argument(
+                "Vulkan interior cubemap mip count mismatch");
+        }
+        for (uint32_t cube = 0; cube < interiorCubemaps.size(); ++cube) {
+            const auto& cubemap = interiorCubemaps[cube];
+            for (uint32_t face = 0; face < kCubemapFaceCount; ++face) {
+                OwnedTexture upload(m_rhi);
+                upload.texture = m_rhi.createTextureImage(*cubemap->faces[face]);
+                if (upload.texture.format != interiorTarget.format ||
+                    upload.texture.mipLevels != interiorTarget.mipLevels) {
+                    throw std::invalid_argument(
+                        "Vulkan interior cubemap face upload layout mismatch");
+                }
+                const uint32_t layer = cube * kCubemapFaceCount + face;
+                m_rhi.ExecuteCommands([&](vk::CommandBuffer command) {
+                    for (uint32_t level = 0; level < interiorTarget.mipLevels;
+                         ++level) {
+                        const uint32_t width = (std::max)(
+                            1u, interiorTarget.width >> level);
+                        const uint32_t height = (std::max)(
+                            1u, interiorTarget.height >> level);
+                        const vk::ImageSubresourceRange targetRange(
+                            interiorTarget.aspect, level, 1, layer, 1);
+                        const vk::ImageSubresourceRange sourceRange(
+                            upload.texture.aspect, level, 1, 0, 1);
+                        m_rhi.TransitionTexture(
+                            command, upload.texture, sourceRange,
+                            vk::ImageLayout::eTransferSrcOptimal);
+                        m_rhi.TransitionTexture(
+                            command, interiorTarget, targetRange,
+                            vk::ImageLayout::eTransferDstOptimal);
+                        command.copyImage(
+                            upload.texture.image,
+                            vk::ImageLayout::eTransferSrcOptimal,
+                            interiorTarget.image,
+                            vk::ImageLayout::eTransferDstOptimal,
+                            vk::ImageCopy(
+                                {interiorTarget.aspect, level, 0, 1},
+                                {0, 0, 0},
+                                {interiorTarget.aspect, level, layer, 1},
+                                {0, 0, 0}, {width, height, 1}));
+                        m_rhi.TransitionTexture(
+                            command, interiorTarget, targetRange,
+                            vk::ImageLayout::eShaderReadOnlyOptimal);
+                    }
+                });
+            }
+        }
+        m_rhi.ExecuteCommands([&](vk::CommandBuffer command) {
+            m_rhi.TransitionTexture(
+                command, interiorTarget,
+                {interiorTarget.aspect, 0, interiorTarget.mipLevels, 0,
+                 interiorTarget.layers},
+                vk::ImageLayout::eShaderReadOnlyOptimal);
+        });
+    }
+
     m_skyBatch.vertices.fill(UploadVertex(SceneObjectSkyBox::skyboxVertices.data(),
                                           sizeof(SceneObjectSkyBox::skyboxVertices)));
     m_skyBatch.indices = UploadIndex(SceneObjectSkyBox::skyboxIndices.data(),

@@ -393,6 +393,7 @@ void GraphicsManager::EndScene() {
         frame.batchContexts.clear();
         frame.brdfLUT = {};
         frame.skybox = {};
+        frame.interiorCubemaps = {};
         frame.frameContext.shadowMap = {};
         frame.frameContext.globalShadowMap = {};
         frame.frameContext.cubeShadowMap = {};
