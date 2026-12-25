@@ -1,8 +1,10 @@
 #include "SceneManager.hpp"
 
+#include <cstdlib>
 #include <iostream>
 #include <utility>
 
+#include "InteriorCubemap.hpp"
 #include "VegetationCatalog.hpp"
 #include "VegetationSceneLoader.hpp"
 
@@ -68,6 +70,27 @@ int SceneManager::LoadScene(const char* scene_file_name) {
     if (!scene) {
         cerr << "[SceneManager] Scene parse failed: " << scene_file_name << endl;
         return -1;
+    }
+
+    if (const char* interior = std::getenv("GEFS_INTERIOR_CUBEMAP");
+        interior && *interior) {
+        string roomType;
+        string buildingInstance;
+        if (!ParseInteriorCubemapKey(interior, roomType, buildingInstance) ||
+            !scene->SetActiveInteriorCubemap(roomType, buildingInstance)) {
+            cerr << "[SceneManager] Invalid GEFS_INTERIOR_CUBEMAP: " << interior
+                 << endl;
+            return -1;
+        }
+        cout << "[SceneManager] Active interior cubemap: "
+             << scene->ActiveInteriorCubemap << endl;
+        if (const char* source = std::getenv("GEFS_INTERIOR_CUBEMAP_SOURCE");
+            source && *source) {
+            const char* extension = std::getenv("GEFS_INTERIOR_CUBEMAP_EXT");
+            scene->RegisterInteriorCubemapSource(
+                roomType, buildingInstance, source,
+                extension && *extension ? extension : "dds");
+        }
     }
 
     if (!m_Resources.Load(*scene)) {

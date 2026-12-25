@@ -1,5 +1,8 @@
 #pragma once
+#include <algorithm>
 #include <array>
+#include <cmath>
+#include <cstdint>
 #include <string>
 
 #include "BaseSceneObject.hpp"
@@ -23,6 +26,11 @@ class SceneObjectMaterial : public BaseSceneObject {
     Color m_Transparency;
     Color m_Emission;
     Parameter m_Height;
+    // Bit 0: interior PBR IBL; bit 1: window/glass interior cubemap view.
+    uint32_t m_InteriorCubemapMode{0};
+    std::string m_InteriorCubemapName;
+    int32_t m_InteriorCubemapSlice{-1};
+    float m_InteriorCubemapIntensity{1.0f};
 
    public:
     SceneObjectMaterial()
@@ -49,6 +57,29 @@ class SceneObjectMaterial : public BaseSceneObject {
     [[nodiscard]] const Parameter& GetAO() const { return m_AmbientOcclusion; }
     [[nodiscard]] const Parameter& GetHeight() const { return m_Height; }
     [[nodiscard]] const Normal& GetNormal() const { return m_Normal; }
+    [[nodiscard]] uint32_t GetInteriorCubemapMode() const {
+        return m_InteriorCubemapMode;
+    }
+    [[nodiscard]] const std::string& GetInteriorCubemapName() const {
+        return m_InteriorCubemapName;
+    }
+    [[nodiscard]] int32_t GetInteriorCubemapSlice() const {
+        return m_InteriorCubemapSlice;
+    }
+    [[nodiscard]] float GetInteriorCubemapIntensity() const {
+        return m_InteriorCubemapIntensity;
+    }
+    void SetInteriorCubemapMode(uint32_t mode) { m_InteriorCubemapMode = mode; }
+    void SetInteriorCubemapName(const std::string& name) {
+        m_InteriorCubemapName = name;
+        m_InteriorCubemapSlice = -1;
+    }
+    void SetInteriorCubemapSlice(int32_t slice) {
+        m_InteriorCubemapSlice = slice;
+    }
+    void SetInteriorCubemapIntensity(float intensity) {
+        m_InteriorCubemapIntensity = intensity;
+    }
     std::array<std::shared_ptr<SceneObjectTexture>, 11> GetTextures() const {
         return {m_BaseColor.ValueMap, m_Specular.ValueMap,
                 m_SpecularPower.ValueMap, m_Emission.ValueMap,
@@ -100,10 +131,26 @@ class SceneObjectMaterial : public BaseSceneObject {
         else if (attrib == "height") {
             m_Height = Parameter(param);
         }
+
+        else if (attrib == "interior_cubemap_mode") {
+            const float clamped = param > 0.0f ? param : 0.0f;
+            m_InteriorCubemapMode = static_cast<uint32_t>(clamped + 0.5f);
+        }
+
+        else if (attrib == "interior_cubemap_intensity") {
+            if (std::isfinite(param) && param >= 0.0f) {
+                m_InteriorCubemapIntensity = param;
+            }
+        }
     }
 
     void SetTexture(const std::string& attrib, const std::string& textureName) {
-        if (attrib == "diffuse") {
+        if (attrib == "interior_cubemap") {
+            m_InteriorCubemapName = textureName;
+            m_InteriorCubemapSlice = -1;
+        }
+
+        else if (attrib == "diffuse") {
             m_BaseColor = std::make_shared<SceneObjectTexture>(textureName);
         }
 
@@ -151,7 +198,12 @@ class SceneObjectMaterial : public BaseSceneObject {
 
     void SetTexture(const std::string& attrib,
                     const std::shared_ptr<SceneObjectTexture>& texture) {
-        if (attrib == "diffuse") {
+        if (attrib == "interior_cubemap") {
+            m_InteriorCubemapName = texture ? texture->GetName() : std::string();
+            m_InteriorCubemapSlice = -1;
+        }
+
+        else if (attrib == "diffuse") {
             m_BaseColor = texture;
         }
 
