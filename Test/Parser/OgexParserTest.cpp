@@ -413,6 +413,47 @@ int main(int, char**) {
         }
     }  // note texture in the scene will be async loaded until process terminate
 
+    {
+        // Scene-scoped environment selection (K-40): a Metric named
+        // "environment" carries the asset prefix and an optional extension;
+        // without it the historical default stays untouched.
+        auto selected = ogexParser.Parse(
+            "Metric (key = \"environment\") "
+            "{string {\"Textures/hdr/grand_tour\", \"dds\"}}"
+            "Node $n {Name {string {\"n\"}}}");
+        if (!selected || !selected->HasExplicitEnvironment() ||
+            selected->GetEnvironmentPrefix() != "Textures/hdr/grand_tour" ||
+            selected->GetEnvironmentExtension() != "dds" ||
+            selected->SkyBox->GetTexture(0).GetName() !=
+                "Textures/hdr/grand_tour_posx.dds") {
+            cerr << "FAILED: environment metric must select the skybox set"
+                 << endl;
+            return 1;
+        }
+        auto extensionless = ogexParser.Parse(
+            "Metric (key = \"environment\") "
+            "{string {\"Textures/hdr/grand_tour\"}}");
+        if (!extensionless || !extensionless->HasExplicitEnvironment() ||
+            extensionless->GetEnvironmentExtension() != "dds") {
+            cerr << "FAILED: environment metric defaults to the dds extension"
+                 << endl;
+            return 1;
+        }
+        auto plain = ogexParser.Parse("Node $n {Name {string {\"n\"}}}");
+        if (!plain || plain->HasExplicitEnvironment() ||
+            plain->SkyBox->GetTexture(0).GetName() !=
+                "Textures/hdr/spruit_sunrise_posx.dds") {
+            cerr << "FAILED: scene without the metric keeps the default sky"
+                 << endl;
+            return 1;
+        }
+        if (ogexParser.Parse("Metric (key = \"environment\") {float {1.0}}")) {
+            cerr << "FAILED: non-string environment metric must fail parsing"
+                 << endl;
+            return 1;
+        }
+    }
+
     assetLoader.Finalize();
 
     return 0;

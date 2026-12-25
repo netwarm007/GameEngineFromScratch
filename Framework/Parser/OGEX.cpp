@@ -730,6 +730,21 @@ void OgexParser::ConvertOddlStructureToSceneNode(
                     return Fail("Metric up requires a string value");
                 }
                 m_bUpIsYAxis = std::string_view(axis->GetDataElement(0)) == "y";
+            } else if (metric->GetMetricKey() == "environment") {
+                // Scene-scoped environment selection (K-40): the value is the
+                // asset prefix, with an optional second string for the file
+                // extension (default "dds", the engine's skybox convention).
+                const auto* env = Cast<ODDL::DataStructure<ODDL::StringDataType>>(
+                    metric->GetFirstCoreSubnode());
+                if (!env || env->GetDataElementCount() < 1) {
+                    return Fail("Metric environment requires a prefix string");
+                }
+                const std::string prefix(env->GetDataElement(0));
+                const std::string extension =
+                    env->GetDataElementCount() > 1
+                        ? std::string(env->GetDataElement(1))
+                        : std::string("dds");
+                scene.SetEnvironment(prefix, extension);
             }
         }
             return;
