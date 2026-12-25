@@ -477,8 +477,10 @@ void TestDeadPumpWatchdogFailsGate() {
     Expect(controller->State() == RhiSwitchState::FirstFrame, "gate armed");
     // No frame boundary is delivered at all: the pump is parked. Wait for the
     // watchdog rather than assuming a fixed sleep outlasts the grace period.
+    // The pump-death window is deliberately longer than the settle budget
+    // (slow-but-alive pumps must reach a boundary), so poll well past it.
     bool fired = false;
-    for (int i = 0; i < 500 && !fired; ++i) {
+    for (int i = 0; i < 1500 && !fired; ++i) {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
         fired = controller->SettleWatchdogFired();
     }

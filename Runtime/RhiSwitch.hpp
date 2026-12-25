@@ -41,9 +41,11 @@ std::string_view RhiSwitchRequestResultName(RhiSwitchRequestResult result);
 // switch and an orderly exit is requested instead of waiting forever.
 // The budget is also enforced by a watchdog thread that does not depend on
 // frame boundaries, so a frame pump parked inside a present cannot hold the
-// gate open forever; during the gate the backend presents without waiting
-// for a vertical blank and restores vsync when the first usable frame
-// publishes.
+// gate open forever; its pump-death window is several multiples of the settle
+// budget so a slow-but-alive pump (software-rendered first frame) still
+// reaches a boundary where the frame-boundary checks decide. During the gate
+// the backend presents without waiting for a vertical blank and restores
+// vsync when the first usable frame publishes.
 class RhiSwitchController {
    public:
     using BackendFactory =

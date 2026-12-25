@@ -18,6 +18,13 @@ namespace {
 // decision (and keep its own diagnostic) instead of being pre-empted.
 constexpr auto kWatchdogGrace = std::chrono::milliseconds(250);
 constexpr auto kWatchdogPoll = std::chrono::milliseconds(50);
+// The watchdog is the stuck-pump backstop, not a stricter settle check: a
+// software-rendered first frame after a switch can legitimately take far
+// longer than the settle budget while the pump stays alive, so the pump-death
+// timeout is several multiples of the budget. Only a pump that produces no
+// boundary at all across that window is treated as parked in a present.
+constexpr int64_t kWatchdogPumpDeathFactor = 6;
+constexpr int64_t kWatchdogPumpDeathFloorMs = 5000;
 
 int64_t NowMs() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -197,9 +204,15 @@ void RhiSwitchController::ArmSettleWatchdog() {
     if (m_SettleMaxTime.count() <= 0) return;
     const uint64_t generation = ++m_WatchdogGeneration;
     const int64_t budgetMs = m_SettleMaxTime.count();
+    // Pump-death detection runs on its own, much longer window than the
+    // settle budget: slow-but-alive pumps (software rendering first frame)
+    // must reach a frame boundary where the settle checks own the decision.
+    const int64_t pumpDeathMs =
+        std::max(budgetMs * kWatchdogPumpDeathFactor,
+                 budgetMs + kWatchdogPumpDeathFloorMs);
     const int64_t armedMs = NowMs();
     m_WatchdogCancel.store(false, std::memory_order_relaxed);
-    m_Watchdog = std::thread([this, generation, budgetMs, armedMs] {
+    m_Watchdog = std::thread([this, generation, pumpDeathMs, armedMs] {
         while (!m_WatchdogCancel.load(std::memory_order_relaxed) &&
                m_WatchdogGeneration.load(std::memory_order_relaxed) ==
                    generation) {
@@ -210,7 +223,7 @@ void RhiSwitchController::ArmSettleWatchdog() {
             // pump dies later.
             const int64_t last =
                 std::max(armedMs, m_LastBoundaryMs.load(std::memory_order_relaxed));
-            const int64_t deadline = last + budgetMs + kWatchdogGrace.count();
+            const int64_t deadline = last + pumpDeathMs + kWatchdogGrace.count();
             if (now < deadline) {
                 const int64_t remaining = deadline - now;
                 std::this_thread::sleep_for(
