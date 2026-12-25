@@ -1,0 +1,9 @@
+add_executable(CookManifestTest CookManifestTest.cpp)
+target_link_libraries(CookManifestTest PRIVATE CookManifest)
+add_test(NAME TEST_CookManifestTest COMMAND CookManifestTest)
+set_tests_properties(TEST_CookManifestTest PROPERTIES LABELS fast TIMEOUT 30)
+
+add_executable(GefscookStatusTest GefscookStatusTest.cpp)
+target_link_libraries(GefscookStatusTest PRIVATE CookStatus)
+add_test(NAME TEST_GefscookStatusTest COMMAND GefscookStatusTest)
+set_tests_properties(TEST_GefscookStatusTest PROPERTIES LABELS fast TIMEOUT 30)
