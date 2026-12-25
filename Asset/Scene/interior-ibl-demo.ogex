@@ -1,0 +1,230 @@
+Metric (key = "distance") {float {1.0}}
+Metric (key = "angle") {float {1.0}}
+Metric (key = "time") {float {1.0}}
+Metric (key = "up") {string {"z"}}
+
+GeometryNode $floor
+{
+	Name {string {"InteriorFloor"}}
+	ObjectRef {ref {$plane}}
+	MaterialRef (index = 0) {ref {$mat_floor}}
+
+	Transform
+	{
+		float[16]
+		{
+			{1.4, 0.0, 0.0, 0.0,
+			 0.0, 4.0, 0.0, 0.0,
+			 0.0, 0.0, 1.0, 0.0,
+			 0.0, 0.0, 0.0, 1.0}
+		}
+	}
+}
+
+GeometryNode $ceiling
+{
+	Name {string {"InteriorCeiling"}}
+	ObjectRef {ref {$plane}}
+	MaterialRef (index = 0) {ref {$mat_ceiling}}
+
+	Transform
+	{
+		float[16]
+		{
+			{1.4, 0.0, 0.0, 0.0,
+			 0.0, -4.0, 0.0, 0.0,
+			 0.0, 0.0, -1.0, 0.0,
+			 0.0, 0.0, 3.0, 1.0}
+		}
+	}
+}
+
+GeometryNode $back_wall
+{
+	Name {string {"InteriorBackWall"}}
+	ObjectRef {ref {$plane}}
+	MaterialRef (index = 0) {ref {$mat_wall}}
+
+	Transform
+	{
+		float[16]
+		{
+			{1.4, 0.0, 0.0, 0.0,
+			 0.0, 0.0, 1.5, 0.0,
+			 0.0, -1.0, 0.0, 0.0,
+			 0.0, 4.0, 1.5, 1.0}
+		}
+	}
+}
+
+GeometryNode $left_wall
+{
+	Name {string {"InteriorLeftWall"}}
+	ObjectRef {ref {$plane}}
+	MaterialRef (index = 0) {ref {$mat_wall}}
+
+	Transform
+	{
+		float[16]
+		{
+			{0.0, 4.0, 0.0, 0.0,
+			 0.0, 0.0, 1.5, 0.0,
+			 1.0, 0.0, 0.0, 0.0,
+			 -1.4, 0.0, 1.5, 1.0}
+		}
+	}
+}
+
+GeometryNode $right_wall
+{
+	Name {string {"InteriorRightWall"}}
+	ObjectRef {ref {$plane}}
+	MaterialRef (index = 0) {ref {$mat_wall}}
+
+	Transform
+	{
+		float[16]
+		{
+			{0.0, -4.0, 0.0, 0.0,
+			 0.0, 0.0, 1.5, 0.0,
+			 -1.0, 0.0, 0.0, 0.0,
+			 1.4, 0.0, 1.5, 1.0}
+		}
+	}
+}
+
+LightNode $interior_lamp
+{
+	Name {string {"InteriorLamp"}}
+	ObjectRef {ref {$lamp}}
+
+	Transform
+	{
+		float[16]
+		{
+			{1.0, 0.0, 0.0, 0.0,
+			 0.0, 1.0, 0.0, 0.0,
+			 0.0, 0.0, 1.0, 0.0,
+			 0.0, 2.0, 2.6, 1.0}
+		}
+	}
+}
+
+CameraNode $interior_camera
+{
+	Name {string {"InteriorCamera"}}
+	ObjectRef {ref {$camera}}
+
+	Transform
+	{
+		float[16]
+		{
+			{1.0, 0.0, 0.0, 0.0,
+			 0.0, 1.0, 0.0, 0.0,
+			 0.0, 0.0, 1.0, 0.0,
+			 0.0, -0.1, 1.5, 1.0}
+		}
+	}
+
+	Extension (applic = "MyGameEngine", type = "camera_target")
+	{
+		float[3] {{0.0, 4.0, 1.5}}
+	}
+}
+
+GeometryObject $plane
+{
+	Mesh (primitive = "triangles")
+	{
+		VertexArray (attrib = "position")
+		{
+			float[3]
+			{
+				{-1.0, -1.0, 0.0}, {1.0, -1.0, 0.0}, {1.0, 1.0, 0.0},
+				{-1.0, -1.0, 0.0}, {1.0, 1.0, 0.0}, {-1.0, 1.0, 0.0}
+			}
+		}
+		VertexArray (attrib = "normal")
+		{
+			float[3]
+			{
+				{0.0, 0.0, 1.0}, {0.0, 0.0, 1.0}, {0.0, 0.0, 1.0},
+				{0.0, 0.0, 1.0}, {0.0, 0.0, 1.0}, {0.0, 0.0, 1.0}
+			}
+		}
+		VertexArray (attrib = "texcoord")
+		{
+			float[2]
+			{
+				{0.0, 0.0}, {1.0, 0.0}, {1.0, 1.0},
+				{0.0, 0.0}, {1.0, 1.0}, {0.0, 1.0}
+			}
+		}
+		VertexArray (attrib = "tangent")
+		{
+			float[3]
+			{
+				{1.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, {1.0, 0.0, 0.0},
+				{1.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, {1.0, 0.0, 0.0}
+			}
+		}
+		IndexArray
+		{
+			unsigned_int32[3]
+			{
+				{0, 1, 2}, {3, 4, 5}
+			}
+		}
+	}
+}
+
+LightObject $lamp (type = "point")
+{
+	Color (attrib = "light") {float[3] {{1.0, 0.92, 0.82}}}
+	Param (attrib = "intensity") {float {2.0}}
+
+	Atten (curve = "inverse_square")
+	{
+		Param (attrib = "scale") {float {4.0}}
+	}
+}
+
+CameraObject $camera
+{
+	Param (attrib = "fov") {float {1.15}}
+	Param (attrib = "near") {float {0.1}}
+	Param (attrib = "far") {float {100.0}}
+}
+
+Material $mat_wall
+{
+	Name {string {"InteriorWall"}}
+	Color (attrib = "diffuse") {float[3] {{0.72, 0.62, 0.50}}}
+	Param (attrib = "metallic") {float {0.0}}
+	Param (attrib = "roughness") {float {0.65}}
+	Param (attrib = "ao") {float {1.0}}
+	Param (attrib = "interior_cubemap_mode") {float {1.0}}
+	Param (attrib = "interior_cubemap_intensity") {float {1.2}}
+}
+
+Material $mat_floor
+{
+	Name {string {"InteriorFloorMat"}}
+	Color (attrib = "diffuse") {float[3] {{0.42, 0.28, 0.18}}}
+	Param (attrib = "metallic") {float {0.0}}
+	Param (attrib = "roughness") {float {0.55}}
+	Param (attrib = "ao") {float {1.0}}
+	Param (attrib = "interior_cubemap_mode") {float {1.0}}
+	Param (attrib = "interior_cubemap_intensity") {float {1.2}}
+}
+
+Material $mat_ceiling
+{
+	Name {string {"InteriorCeilingMat"}}
+	Color (attrib = "diffuse") {float[3] {{0.80, 0.78, 0.74}}}
+	Param (attrib = "metallic") {float {0.0}}
+	Param (attrib = "roughness") {float {0.8}}
+	Param (attrib = "ao") {float {1.0}}
+	Param (attrib = "interior_cubemap_mode") {float {1.0}}
+	Param (attrib = "interior_cubemap_intensity") {float {1.2}}
+}

@@ -172,7 +172,7 @@ bool VulkanPipelineStateManager::InitializePipelineState(
     for (const auto binding : {kPerFrame, kPerBatch, kLightInfo, kPassConstants}) {
         bindings.emplace_back(binding, vk::DescriptorType::eUniformBufferDynamic, 1, visibility);
     }
-    for (uint32_t texture = 0; texture < 12; ++texture) {
+    for (uint32_t texture = 0; texture < 13; ++texture) {
         bindings.emplace_back(kTextureBase + texture, vk::DescriptorType::eSampledImage, 1, visibility);
     }
     bindings.emplace_back(kSamplerBase, vk::DescriptorType::eSampler, 1, visibility);

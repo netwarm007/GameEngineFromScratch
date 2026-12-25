@@ -79,10 +79,19 @@ unistruct PerBatchConstants REGISTER(b11) {
     Matrix4X4f modelMatrix;          // 64 bytes
 #ifdef __cplusplus
     uint32_t vegetationWindMode = 0; // 4 bytes
+    uint32_t interiorCubemapMode = 0;      // 4 bytes
+    int32_t interiorCubemapSlice = -1;     // 4 bytes
+    float interiorCubemapIntensity = 1.0f; // 4 bytes
 #else
     uint vegetationWindMode;         // 4 bytes
+    uint interiorCubemapMode;        // 4 bytes
+    int interiorCubemapSlice;        // 4 bytes
+    float interiorCubemapIntensity;  // 4 bytes
 #endif
 };
+
+#define INTERIOR_CUBEMAP_MODE_IBL 1
+#define INTERIOR_CUBEMAP_MODE_WINDOW 2
 
 unistruct LightInfo REGISTER(b12) {
     struct Light lights[MAX_LIGHTS];  // 288 bytes * MAX_LIGHTS
@@ -231,6 +240,7 @@ struct global_textures {
     Texture2D brdfLUT;
     TextureCubeArray skybox;
     Texture2D terrainHeightMap;
+    TextureCubeArray interiorCubemaps;
 };
 
 struct frame_textures {
@@ -251,9 +261,11 @@ Texture2DArray globalShadowMap REGISTER(t8);
 #if defined(OS_WEBASSEMBLY)
 Texture2DArray cubeShadowMap REGISTER(t9);
 Texture2DArray skybox REGISTER(t10);
+Texture2DArray interiorCubemaps REGISTER(t12);
 #else
 TextureCubeArray cubeShadowMap REGISTER(t9);
 TextureCubeArray skybox REGISTER(t10);
+TextureCubeArray interiorCubemaps REGISTER(t12);
 #endif
 Texture2D terrainHeightMap REGISTER(t11);
 
@@ -269,10 +281,10 @@ SamplerState shadowSampler REGISTER(s1);
 #define MyRS1                                           \
     "RootFlags( ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT ), " \
     "CBV(b10, space = 0, flags = DATA_STATIC), "        \
-    "RootConstants(num32BitConstants=17, b11), "        \
+    "RootConstants(num32BitConstants=20, b11), "        \
     "DescriptorTable( CBV(b12, numDescriptors = 2, "    \
     "        flags = DESCRIPTORS_VOLATILE), "           \
-    "SRV(t0, numDescriptors = 12, "                     \
+    "SRV(t0, numDescriptors = 13, "                     \
     "        flags = DESCRIPTORS_VOLATILE), "           \
     "UAV(u0, numDescriptors = unbounded, "              \
     "        flags = DESCRIPTORS_VOLATILE)), "          \

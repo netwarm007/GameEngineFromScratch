@@ -36,7 +36,7 @@ using namespace My;
 using namespace std;
 
 namespace {
-constexpr uint32_t kDescriptorsPerDraw = 14;
+constexpr uint32_t kDescriptorsPerDraw = 15;
 constexpr uint32_t kMaxDrawDescriptors =
     GfxConfiguration::kMaxDrawBatchCount *
     (2 * GfxConfiguration::kMaxShadowMapCount +
@@ -566,6 +566,12 @@ void D3d12GraphicsManager::initializeGeometries(const Scene& scene) {
                     dbc->property_count = vertexPropertiesCount;
 
                     if (material) {
+                        dbc->interiorCubemapMode =
+                            material->GetInteriorCubemapMode();
+                        dbc->interiorCubemapSlice =
+                            material->GetInteriorCubemapSlice();
+                        dbc->interiorCubemapIntensity =
+                            material->GetInteriorCubemapIntensity();
                         auto loadTexture = [this](const auto& texture, Texture2D& target) {
                             if (!texture) return;
                             CreateTexture(*texture);
@@ -668,6 +674,55 @@ void D3d12GraphicsManager::initializeSkyBox(const Scene& scene) {
     skybox.mips = mipLevels;
     skybox.size = 2;
     m_Textures.push_back(skybox);
+
+    // Interior cubemaps share the face order and mip layout of the skybox
+    // but live in an independent cube array so their format and resolution
+    // stay independent from the exterior environment.
+    const auto interiorCubemaps = scene.GetInteriorCubemaps();
+    if (!interiorCubemaps.empty()) {
+        if (interiorCubemaps.size() > UINT16_MAX / 6) {
+            throw std::invalid_argument("D3D12 interior cubemap count overflows");
+        }
+        const auto& firstFace = *interiorCubemaps.front()->faces[0];
+        const auto interiorFormat = rhi.getDxgiFormat(firstFace);
+        const auto interiorMips =
+            static_cast<uint16_t>(interiorCubemaps.front()->MipLevels());
+        for (const auto& cubemap : interiorCubemaps) {
+            for (const auto& face : cubemap->faces) {
+                if (!face || rhi.getDxgiFormat(*face) != interiorFormat ||
+                    face->Width != firstFace.Width ||
+                    face->Height != firstFace.Height ||
+                    face->mipmaps.size() != interiorMips) {
+                    throw std::invalid_argument(
+                        "D3D12 interior cubemap faces must share format, size and mip count");
+                }
+            }
+        }
+        auto* interiorTexture = rhi.CreateTextureCubeArray(
+            interiorFormat, firstFace.Width, firstFace.Height,
+            static_cast<uint16_t>(interiorCubemaps.size()), interiorMips);
+        for (uint32_t cube = 0; cube < interiorCubemaps.size(); ++cube) {
+            const auto& cubemap = interiorCubemaps[cube];
+            for (uint32_t face = 0; face < kCubemapFaceCount; ++face) {
+                const auto& faceImage = *cubemap->faces[face];
+                const uint32_t layer = cube * kCubemapFaceCount + face;
+                for (uint32_t mip = 0; mip < interiorMips; ++mip) {
+                    rhi.UploadTextureSubresource(interiorTexture, faceImage,
+                                                 mip, mip + layer * interiorMips);
+                }
+            }
+        }
+        auto& interiorArray = m_Frames[0].interiorCubemaps;
+        interiorArray.buff = reinterpret_cast<TextureHandler>(interiorTexture);
+        interiorArray.handler = interiorArray.buff;
+        interiorArray.format = interiorFormat;
+        interiorArray.pixel_format = firstFace.pixel_format;
+        interiorArray.width = firstFace.Width;
+        interiorArray.height = firstFace.Height;
+        interiorArray.mips = interiorMips;
+        interiorArray.size = static_cast<uint32_t>(interiorCubemaps.size());
+        m_Textures.push_back(interiorArray);
+    }
 }
 
 void D3d12GraphicsManager::EndScene() {
@@ -693,6 +748,7 @@ void D3d12GraphicsManager::EndScene() {
     for (auto& frame : m_Frames) {
         frame.brdfLUT = {};
         frame.skybox = {};
+        frame.interiorCubemaps = {};
         frame.frameContext.shadowMap = {};
         frame.frameContext.globalShadowMap = {};
         frame.frameContext.cubeShadowMap = {};
@@ -957,7 +1013,8 @@ void D3d12GraphicsManager::BindDrawResources(const Frame& frame, const DrawBatch
         &batch.material.metallicMap, &batch.material.roughnessMap,
         &batch.material.aoMap, &batch.material.heightMap, &frame.brdfLUT,
         &frame.frameContext.shadowMap, &frame.frameContext.globalShadowMap,
-        &frame.frameContext.cubeShadowMap, &frame.skybox, &frame.terrainHeightMap
+        &frame.frameContext.cubeShadowMap, &frame.skybox, &frame.terrainHeightMap,
+        &frame.interiorCubemaps
     };
     for (uint32_t i = 0; i < _countof(textures); ++i) {
         auto* resource = reinterpret_cast<ID3D12Resource*>(textures[i]->buff);
@@ -969,7 +1026,7 @@ void D3d12GraphicsManager::BindDrawResources(const Frame& frame, const DrawBatch
             srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
             srv.Texture2DArray.MipLevels = 1;
             srv.Texture2DArray.ArraySize = resource ? resource->GetDesc().DepthOrArraySize : 1;
-        } else if (i == 9 || i == 10) {
+        } else if (i == 9 || i == 10 || i == 12) {
             if (i == 9) srv.Format = DXGI_FORMAT_R32_FLOAT;
             srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURECUBEARRAY;
             srv.TextureCubeArray.MipLevels = resource ? resource->GetDesc().MipLevels : 1;
@@ -1305,7 +1362,8 @@ void D3d12GraphicsManager::EndShadowMap(const TextureBase* pShadowmap,
 void D3d12GraphicsManager::SetShadowMaps(const Frame& frame) {
     auto* cmd = m_rhi.GetGraphicsCommandList();
     const TextureBase* textures[] = {&frame.frameContext.shadowMap, &frame.frameContext.globalShadowMap,
-                                     &frame.frameContext.cubeShadowMap, &frame.skybox};
+                                     &frame.frameContext.cubeShadowMap, &frame.skybox,
+                                     &frame.interiorCubemaps};
     for (const auto* texture : textures) {
         auto* resource = reinterpret_cast<ID3D12Resource*>(texture->buff);
         if (resource && m_RenderedShadowMaps.insert(resource).second) {
