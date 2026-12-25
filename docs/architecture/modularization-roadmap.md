@@ -570,6 +570,44 @@ Required revision work:
 **Pending decision:** K-34's first deliverable is the missing manifest plan
 plus a revision list, not a schema guessed from source-only evidence.
 
+## Asset pipeline cards
+
+### K-38. GLB (glTF 2.0 binary) direct asset loading
+
+Design: [GLB direct asset loading design](glb-direct-load-design.md).
+
+**Open design card; this change is documentation only and authorizes no
+production code.** The user's 2026-12-20 order requires assets defined in
+GLB format to load directly, without an offline conversion step. The design
+recommends vendoring `cgltf` (single-file C99, MIT, zero dependencies) as a
+pinned `External/src` submodule, keeping OpenGEX as a coexisting first-class
+format with extension-based dispatch in `SceneManager`, and converting glTF
+accessors/materials/animations/skins into the scene structures the engine
+already consumes. Coverage and explicit deferrals (external-URI `.gltf`,
+Draco, KTX2/BasisU, `COLOR_0`, morph targets, `STEP`/`CUBICSPLINE`) are
+tabulated in the design.
+
+| Stage | Scope | Gate |
+| --- | --- | --- |
+| K38.1 Direct-load core | cgltf submodule + `GlbParser` + `.glb` dispatch + static meshes/materials/embedded textures/hierarchy. | `k38:user-final-approval`, then the normal three-platform CI gate. |
+| K38.2 Animation and skinning | Channels, samplers, skins → clips/tracks/`SceneObjectSkin`. | K38.1 merged and accepted. |
+| K38.3 Deferred extensions | Any design-deferral that gains demand (Draco, KTX2, `COLOR_0`, …). | Separate authorization; never implicit. |
+
+Start: only after the user's final review of the design passes
+(`k38:user-final-approval`); sequenced around in-flight K-35 cards and the
+K-39/K-40 plan deliverables (earliest practical window 2026-12-24).
+
+#### Known limitations and follow-ups (K-38)
+
+- No source implementation exists yet: dispatch, `GlbParser`, and the cgltf
+  submodule are open until `k38:user-final-approval` and the K38.1 change.
+- The design's pending decisions (external-URI scope, metallic-roughness
+  packing, multi-scene selection, interpolation handling, dispatch
+  mechanism, vendoring form) must be resolved in the design before the
+  segment that needs them, and recorded back into the design.
+- The `.ogex` path must remain byte-for-byte unaffected; any regression
+  fails K38.1 acceptance.
+
 ### K-43. Visibility Buffer rendering
 
 Design: [Visibility Buffer rendering design](visibility-buffer-rendering-design.md).
