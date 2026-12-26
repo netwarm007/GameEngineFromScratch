@@ -114,6 +114,9 @@ class StubBackend : _implements_ IRenderBackend {
         return 0;
     }
     void FinalizeGuiPlatform() override { m_Events.push_back("gui-stop"); }
+    void SetSwapInterval(int interval) override {
+        m_Events.push_back("swap " + std::to_string(interval));
+    }
     bool RequiresWindowRecreation() const override { return m_RecreateWindow; }
 
    private:
@@ -439,6 +442,82 @@ void TestSessionFailureRecovers() {
     Expect(controller->ActiveBackend() == CompiledInitialBackend(),
            "previous backend active after session failure");
 }
+
+// The settle gate must present without waiting for a vertical blank (a
+// recreated window whose composition surface is not realized can otherwise
+// park SwapBuffers on a vblank that never arrives) and restore vsync once the
+// first usable frame publishes.
+void TestSettleSwapIntervalLifecycle() {
+    Fixture f;
+    auto controller = f.MakeController();
+    controller->Request(RhiBackend::OpenGL);
+    controller->ProcessFrameBoundary();
+    Expect(controller->State() == RhiSwitchState::FirstFrame, "gate armed");
+    const auto armed = std::find(f.events.begin(), f.events.end(), "swap 0");
+    Expect(armed != f.events.end(),
+           "gate presents without waiting for a vertical blank");
+    controller->ProcessFrameBoundary();
+    Expect(controller->State() == RhiSwitchState::Running, "gate publishes");
+    const auto restored = std::find(f.events.begin(), f.events.end(), "swap 1");
+    Expect(restored != f.events.end(), "vsync restored after the gate");
+    Expect(armed != f.events.end() && restored != f.events.end() &&
+               armed < restored,
+           "vsync is restored only after the first usable frame");
+}
+
+// A frame pump parked inside a present produces no further boundary, so the
+// frame-boundary settle checks never run. The watchdog must fail the gate on
+// its own and keep the "never a hang" promise (issue #96) in that case.
+void TestDeadPumpWatchdogFailsGate() {
+    Fixture f;
+    auto controller = f.MakeController();
+    controller->SetSettleBound(1000, std::chrono::milliseconds(5));
+    controller->Request(RhiBackend::OpenGL);
+    controller->ProcessFrameBoundary();
+    Expect(controller->State() == RhiSwitchState::FirstFrame, "gate armed");
+    // No frame boundary is delivered at all: the pump is parked. Wait for the
+    // watchdog rather than assuming a fixed sleep outlasts the grace period.
+    // The pump-death window is deliberately longer than the settle budget
+    // (slow-but-alive pumps must reach a boundary), so poll well past it.
+    bool fired = false;
+    for (int i = 0; i < 1500 && !fired; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        fired = controller->SettleWatchdogFired();
+    }
+    Expect(fired, "watchdog fails a gate whose frame pump never produces a boundary");
+    // ActivateBackend rebinds the root host to the composition's application,
+    // which is the object the watchdog asks to leave.
+    Expect(f.composition->application && f.composition->application->IsQuit(),
+           "watchdog asks the host application to leave");
+    controller->ProcessFrameBoundary();
+    Expect(controller->ExitRequested(), "watchdog failure fails the gate");
+    Expect(controller->LastError().find("frame pump produced no frame boundary") !=
+               std::string::npos,
+           "watchdog diagnostic recorded");
+    std::string msg;
+    Expect(controller->ConsumeSwitchFailure(msg) && msg == controller->LastError(),
+           "dead pump publishes a switch-failure event");
+    controller->ProcessFrameBoundary();
+    Expect(controller->ExitRequested(), "exit state is terminal");
+}
+
+// A pump that is merely late still settles through the frame-boundary checks
+// with its own diagnostic; the watchdog must not pre-empt it.
+void TestLatePumpKeepsBoundaryDiagnostic() {
+    Fixture f;
+    auto controller = f.MakeController();
+    controller->SetSettleBound(1200, std::chrono::milliseconds(5));
+    controller->Request(RhiBackend::OpenGL);
+    controller->ProcessFrameBoundary();
+    f.app.fbWidth = 0;
+    f.app.fbHeight = 0;
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    controller->ProcessFrameBoundary();
+    Expect(controller->ExitRequested(), "late boundary settles the gate");
+    Expect(controller->LastError().find("switch not settled: framebuffer 0x0") ==
+               0,
+           "late boundary keeps the frame-boundary diagnostic");
+}
 }  // namespace
 
 int main() {
@@ -452,6 +531,9 @@ int main() {
     TestRecoveryAfterRetirement();
     TestRecoveryFailureExits();
     TestSessionFailureRecovers();
+    TestSettleSwapIntervalLifecycle();
+    TestDeadPumpWatchdogFailsGate();
+    TestLatePumpKeepsBoundaryDiagnostic();
     if (failures) return 1;
     std::cout << "RHI switch controller tests passed without windows or GPU\n";
     return 0;

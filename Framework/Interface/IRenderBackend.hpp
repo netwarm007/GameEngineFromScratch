@@ -47,6 +47,14 @@ _Interface_ IRenderBackend {
     // keep the default no-op.
     virtual void PresentFrame() {}
 
+    // Select the presentation swap interval for backends with an explicit
+    // vertical-blank wait (WGL/SDL GL). The switch settle gate presents with
+    // interval 0 so a recreated window whose composition surface is not
+    // realized yet cannot park SwapBuffers on a vblank that never arrives;
+    // the controller restores vsync once the first usable frame publishes.
+    // Backends without swap control keep the default no-op.
+    virtual void SetSwapInterval(int interval) { (void)interval; }
+
     // Called at the start of each frame before the module frame plan runs.
     // Backends whose render context can be displaced by multi-viewport GUI
     // rendering re-bind it here so scene passes (e.g. shadow-map FBO) always

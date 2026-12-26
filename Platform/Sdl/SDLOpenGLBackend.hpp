@@ -30,6 +30,7 @@ class SDLOpenGLBackend : _implements_ IRenderBackend {
     void WaitForGraphicsIdle() override {}
     void FinalizeGraphicsResources() override;
     void PresentFrame() override;
+    void SetSwapInterval(int interval) override;
     void BeginFrame() override;
     bool RequiresWindowRecreation() const override { return true; }
 
@@ -39,5 +40,6 @@ class SDLOpenGLBackend : _implements_ IRenderBackend {
     std::function<SDL_Window*()> m_WindowProvider;
     std::function<void(Uint32)> m_WindowFlagsSetter;
     SDL_GLContext m_hContext = nullptr;
+    int m_SwapInterval = 1;
 };
 }  // namespace My

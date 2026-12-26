@@ -22,6 +22,7 @@ class Win32OpenGLBackend : _implements_ IRenderBackend {
     int InitializeGuiPlatform() override;
     void FinalizeGuiPlatform() override;
     void PresentFrame() override;
+    void SetSwapInterval(int interval) override;
     void BeginFrame() override;
     void OnSessionActivated() override;
     bool RequiresWindowRecreation() const override { return true; }
@@ -32,6 +33,7 @@ class Win32OpenGLBackend : _implements_ IRenderBackend {
     HDC m_hDC = nullptr;
     HGLRC m_RenderContext = nullptr;
     int m_nPixelFormat = 0;
+    int m_SwapInterval = 1;
     PIXELFORMATDESCRIPTOR m_pfd{};
 };
 }  // namespace My
