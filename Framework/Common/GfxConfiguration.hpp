@@ -37,6 +37,9 @@ struct GfxConfiguration {
     uint32_t depthBits{24};   ///< depth buffer depth in bits
     uint32_t stencilBits{8};  ///< stencil buffer depth in bits
     uint32_t msaaSamples{4};  ///< MSAA samples
+    // K-33: opt-in deferred (G-buffer) rendering; enables G-buffer target
+    // allocation and the DEFERRED_GBUFFER pipeline registration.
+    bool deferredRendering{false};
     uint32_t screenWidth{1920};
     uint32_t screenHeight{1080};
     static const uint32_t kMaxInFlightFrameCount{2};

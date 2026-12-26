@@ -41,6 +41,9 @@ struct Frame : global_textures {
     Vector3f clearColor {0.2f, 0.3f, 0.4f};
     // Borrowed from GraphicsManager; depth and MSAA targets are shared by frames.
     std::vector<Texture2D> colorTextures;
+    // K-33 deferred mode: G0/G1 targets bound when the pass sets bGBuffer.
+    std::vector<Texture2D> gbufferTextures;
+    bool bGBuffer = false;
     Texture2D depthTexture;
     intptr_t frameBuffer{0};
     bool renderToTexture = false;

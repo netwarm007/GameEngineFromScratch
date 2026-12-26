@@ -11,6 +11,7 @@ using namespace std;
 #define PS_BASIC_SOURCE_FILE "basic.frag"
 #define VS_PBR_SOURCE_FILE "pbr.vert"
 #define PS_PBR_SOURCE_FILE "pbr.frag"
+#define PS_GBUFFER_SOURCE_FILE "gbuffer.frag"
 #define CS_PBR_BRDF_SOURCE_FILE "integrateBRDF.comp"
 #define VS_SHADOWMAP_SOURCE_FILE "shadowmap.vert"
 #define PS_SHADOWMAP_SOURCE_FILE "shadowmap.frag"
@@ -100,7 +101,25 @@ int PipelineStateManager::Initialize() {
     pipelineState.pipelineStateName = "PBR";
     pipelineState.vertexShaderName = VS_PBR_SOURCE_FILE;
     pipelineState.pixelShaderName = PS_PBR_SOURCE_FILE;
+    pipelineState.colorAttachmentCount = 1;
     RegisterPipelineState(pipelineState);
+
+    // K-33 deferred geometry stage: writes the two G-buffer attachments.
+    // Registration is gated on the configuration switch so backends that
+    // have not built two-color render-target support cannot fail at startup;
+    // the deferred pass set enables it together with GraphicsManager
+    // m_bDeferredTargets. sampleCount stays 1: the G-buffer targets are
+    // single-sample.
+    if (m_pApp->GetConfiguration().deferredRendering) {
+        pipelineState.pipelineStateName = "DEFERRED_GBUFFER";
+        pipelineState.vertexShaderName = VS_PBR_SOURCE_FILE;
+        pipelineState.pixelShaderName = PS_GBUFFER_SOURCE_FILE;
+        pipelineState.colorAttachmentCount = 2;
+        pipelineState.sampleCount = 1;
+        RegisterPipelineState(pipelineState);
+        // Back to single-attachment defaults for the pipelines below.
+        pipelineState.colorAttachmentCount = 1;
+    }
 
     pipelineState.pipelineStateName = "PBR BRDF CS";
     pipelineState.pipelineType = PIPELINE_TYPE::COMPUTE;

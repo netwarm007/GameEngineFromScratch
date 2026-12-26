@@ -133,6 +133,7 @@ void GraphicsManager::Tick() {
 void GraphicsManager::createFramebuffers() {
     assert(m_pApp);
     auto conf = m_pApp->GetConfiguration();
+    m_bDeferredTargets = conf.deferredRendering;
 
     releaseFramebuffers();
 
@@ -147,6 +148,22 @@ void GraphicsManager::createFramebuffers() {
         GenerateTexture(color_texture);
 
         m_Frames[i].colorTextures.push_back(color_texture);
+
+        if (m_bDeferredTargets) {
+            // K-33: G0 (albedo+alpha) and G1 (normal/rough/metal), fixed
+            // single-sample RGBA8; the final composited scene stays at
+            // colorTextures[0] so overlay and capture paths are unaffected.
+            auto& gbuffer = m_GBufferTextures[i];
+            for (auto& gbuffer_texture : gbuffer) {
+                gbuffer_texture.width = m_canvasWidth;
+                gbuffer_texture.height = m_canvasHeight;
+                gbuffer_texture.mips = 1;
+                gbuffer_texture.pixel_format = PIXEL_FORMAT::RGBA8;
+                gbuffer_texture.samples = 1;
+                GenerateTexture(gbuffer_texture);
+                m_Frames[i].gbufferTextures.push_back(gbuffer_texture);
+            }
+        }
 
         if (i == 0) {
             // Generate msaa intermediate RT
@@ -180,6 +197,8 @@ void GraphicsManager::createFramebuffers() {
 void GraphicsManager::releaseFramebuffers() {
     for (auto& frame : m_Frames) {
         frame.colorTextures.clear();
+        frame.gbufferTextures.clear();
+        frame.bGBuffer = false;
         frame.depthTexture = {};
         frame.enableMSAA = false;
     }
@@ -192,6 +211,11 @@ void GraphicsManager::releaseFramebuffers() {
     };
     for (auto& texture : m_ColorTextures) {
         release(texture);
+    }
+    for (auto& gbuffer : m_GBufferTextures) {
+        for (auto& texture : gbuffer) {
+            release(texture);
+        }
     }
     release(m_MsaaColorTexture);
     release(m_DepthTexture);

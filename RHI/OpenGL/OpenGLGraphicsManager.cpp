@@ -361,7 +361,17 @@ void OpenGLGraphicsManager::BeginPass(Frame& frame) {
 
         glBindFramebuffer(GL_FRAMEBUFFER, frame_buffer);
 
-        if (frame.enableMSAA) {
+        if (frame.bGBuffer && frame.gbufferTextures.size() == 2) {
+            // K-33: the deferred geometry pass attaches both G-buffer targets
+            // and routes fragment outputs 0/1 to them; the final color target
+            // is written later by the lighting resolve pass.
+            glFramebufferTexture(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                                 (GLuint)frame.gbufferTextures[0].handler, 0);
+            glFramebufferTexture(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1,
+                                 (GLuint)frame.gbufferTextures[1].handler, 0);
+            const GLenum draws[2] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1};
+            glDrawBuffers(2, draws);
+        } else if (frame.enableMSAA) {
             if (frame.colorTextures[1].handler) {
                 //glFramebufferTexture(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
                 //                    (GLuint)frame.colorTextures[1].handler, 0);
@@ -409,6 +419,11 @@ void OpenGLGraphicsManager::BeginPass(Frame& frame) {
 void OpenGLGraphicsManager::EndPass(Frame& frame) {
     if (frame.renderToTexture) {
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        if (frame.bGBuffer) {
+            // Restore the default single draw buffer for later passes.
+            const GLenum single = GL_BACK;
+            glDrawBuffers(1, &single);
+        }
 
         GLuint frame_buffer = (GLuint)frame.frameBuffer;
         glDeleteFramebuffers(1, &frame_buffer);
