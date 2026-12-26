@@ -172,10 +172,15 @@ void BuildCsmCasterLight(Light& caster, const Light& sun,
     const float halfY = (maxY - minY) * 0.5f + pad;
     // The sun frame looks along -zAxis and the caster view matrix subtracts
     // dot(zAxis, anchor), so content depth is anchorZ - dot(zAxis, corner).
+    // The depth range is padded beyond the sub-frustum so casters straddling
+    // a split plane still write full-depth into this cascade's slice, which
+    // is what the seam blend in pbr.frag samples from the neighboring tier.
     float anchorZ;
     DotProduct(anchorZ, zAxis, anchor);
-    const float nearPlane = (std::max)(0.1f, anchorZ - maxZ - pad);
-    const float farPlane = anchorZ - minZ + pad;
+    const float depthMargin = (maxZ - minZ) * 0.10f + 2.0f;
+    const float nearPlane =
+        (std::max)(0.1f, anchorZ - maxZ - pad - depthMargin);
+    const float farPlane = anchorZ - minZ + pad + depthMargin;
 
     BuildViewRHMatrix(caster.lightViewMatrix, anchor, anchorLookAt, sunUp);
     if (openGLProjection) {
