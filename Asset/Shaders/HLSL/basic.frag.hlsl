@@ -114,6 +114,7 @@ float4 basic_frag_main(basic_vert_output _entryPointOutput) : SV_Target
     float3 linearColor = 0.0f.xxx;
     for (int i = 0; i < numLights; i++)
     {
+        if (lights[i].lightShadowOnly != 0) continue; // CSM caster entry (K-41 round 5)
         if (lights[i].lightType == 3) // area light
         {
             linearColor += apply_areaLight(lights[i], _entryPointOutput); 

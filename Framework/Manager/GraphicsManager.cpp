@@ -324,9 +324,17 @@ bool GraphicsManager::CalculateCameraMatrix() {
 bool GraphicsManager::CalculateLights() {
     auto& frame = m_Frames[m_nFrameIndex];
     const bool openGL = m_pApp->GetConfiguration().fixOpenGLPerspectiveMatrix;
+    ShadowQuality quality;
+    quality.csmCascades = static_cast<int>(
+        m_pApp->GetConfiguration().csmCascadeCount);
+    quality.canvasAspect =
+        m_canvasHeight > 0
+            ? static_cast<float>(m_canvasWidth) / float(m_canvasHeight)
+            : 1.0f;
     LightingFrame lighting;
     lighting.clipSpaceType = openGL ? 0 : 1;
-    if (frame.scene && !PrepareSceneLights(*frame.scene, openGL, lighting)) {
+    if (frame.scene && !PrepareSceneLights(*frame.scene, openGL, lighting,
+                                           quality)) {
         return false;
     }
     frame.lightInfo = lighting.lightInfo;

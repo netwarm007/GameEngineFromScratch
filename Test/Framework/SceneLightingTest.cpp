@@ -363,6 +363,82 @@ void TestCapacityAndInvalidReferences() {
            "reject invalid directional shadow clipping range");
     expectUnchanged();
 }
+
+void TestCascadedSunShadow() {
+    Scene scene("csm");
+    auto cameraNode = std::make_shared<SceneCameraNode>("shadow camera");
+    cameraNode->AddSceneObjectRef("camera");
+    cameraNode->AppendTransform(
+        "position", std::make_shared<SceneObjectTranslation>(0.0f, 0.0f, 5.0f));
+    scene.SceneGraph->AppendChild(cameraNode);
+    scene.CameraNodes.emplace("camera", cameraNode);
+    auto camera = std::make_shared<SceneObjectPerspectiveCamera>(float(PI / 3));
+    std::string nearParam = "near", farParam = "far";
+    camera->SetParam(nearParam, 1);
+    camera->SetParam(farParam, 100);
+    scene.Cameras.emplace("camera", camera);
+    auto sun = std::make_shared<SceneObjectInfiniteLight>();
+    sun->SetIfCastShadow(true);
+    AddLight(scene, sun, "sun");
+
+    LightingFrame frame;
+    ShadowQuality quality;
+    quality.csmCascades = 4;
+    quality.canvasAspect = 1.0f;
+    for (bool openGL : {false, true}) {
+        Expect(PrepareSceneLights(scene, openGL, frame, quality),
+               "prepare cascaded sun shadow casters");
+        Expect(frame.numLights == 5,
+               "one lighting sun plus four caster-only light entries");
+        const auto& base = frame.lightInfo.lights[0];
+        Expect(base.lightType == LightType::Infinity &&
+                   base.lightCastShadow == 0 && base.csmCascadeCount == 4 &&
+                   base.csmFirstCasterEntry == 1 && base.lightShadowOnly == 0,
+               "base sun delegates depth rendering to its caster entries");
+        std::set<int> layers;
+        bool ordered = true;
+        float previous = 0.0f;
+        for (int c = 0; c < 4; ++c) {
+            const auto& caster = frame.lightInfo.lights[1 + c];
+            Expect(caster.lightShadowOnly == 1 &&
+                       caster.lightCastShadow == 1 &&
+                       caster.lightType == LightType::Infinity &&
+                       Near(caster.lightIntensity, 0) &&
+                       Near(caster.lightDirection[2], -1) &&
+                       caster.lightPosition[3] == 0.0f &&
+                       caster.csmCascadeCount == 0,
+                   "caster entry is a zero-radiance directional depth renderer");
+            Expect(std::isfinite(caster.lightViewMatrix[3][0]) &&
+                       std::isfinite(caster.lightProjectionMatrix[0][0]),
+                   "caster cascade matrices are finite");
+            ordered = ordered && caster.csmParams[0] > previous;
+            previous = caster.csmParams[0];
+            layers.insert(caster.lightShadowMapIndex);
+        }
+        Expect(ordered && previous <= 100.0f,
+               "cascade split distances increase inside the camera range");
+        std::set<int> expectedLayers{0, 1, 2, 3};
+        Expect(layers == expectedLayers,
+               "casters own consecutive global shadow map layers");
+    }
+
+    ShadowQuality legacy;
+    Expect(PrepareSceneLights(scene, false, frame, legacy),
+           "prepare legacy single-caster sun");
+    Expect(frame.numLights == 1 &&
+               frame.lightInfo.lights[0].lightCastShadow == 1 &&
+               frame.lightInfo.lights[0].csmCascadeCount == 0,
+           "quality default keeps the single global shadow map unchanged");
+
+    // Cascades require a usable perspective camera; without one the sun
+    // keeps the legacy single-map behavior instead of failing the frame.
+    Scene noCamera("csm fallback");
+    AddLight(noCamera, sun, "sun");
+    Expect(PrepareSceneLights(noCamera, false, frame, quality) &&
+               frame.numLights == 1 &&
+               frame.lightInfo.lights[0].lightCastShadow == 1,
+           "missing shadow camera falls back to the legacy single map");
+}
 }  // namespace
 
 int main() {
@@ -371,6 +447,7 @@ int main() {
     TestDirectionalShadows();
     TestPreparedShadowLayers();
     TestShadowCapacity();
+    TestCascadedSunShadow();
     TestCapacityAndInvalidReferences();
     return failures == 0 ? 0 : 1;
 }

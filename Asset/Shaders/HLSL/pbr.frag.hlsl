@@ -47,6 +47,9 @@ MYGE_ROOT_SIGNATURE(MyRS1) float4 pbr_frag_main(pbr_vert_output _entryPointOutpu
   float3 Lo = 0.0f.xxx;
   for (int i = 0; i < numLights; i++) {
     Light light = lights[i];
+    // Cascaded sun shadows (K-41 round 5): caster entries only render depth
+    // into their global shadow map slice and never contribute radiance.
+    if (light.lightShadowOnly != 0) continue;
 
     // calculate per-light radiance
     float3 L =
@@ -64,7 +67,26 @@ MYGE_ROOT_SIGNATURE(MyRS1) float4 pbr_frag_main(pbr_vert_output _entryPointOutpu
                    normalize(camPos.xyz - _entryPointOutput.v_world.xyz) *
                        0.02f,
                1.0f);
-    float visibility = shadow_test(shadowLookup, light, NdotL, clip_space_type);
+    // Cascaded shadow maps (GPU Gems 3, section 4.3.2): a sun configured
+    // with cascades delegates depth to its caster entries; select the
+    // cascade covering this fragment's camera view depth. With
+    // csmCascadeCount = 0 the original single global shadow map is used.
+    Light shadowCaster = light;
+    if (light.csmCascadeCount > 0) {
+        const float viewDepth =
+            -mul(float4(_entryPointOutput.v_world.xyz, 1.0f), viewMatrix).z;
+        int cascade = light.csmCascadeCount - 1;
+        for (int c = 0; c < light.csmCascadeCount; c++) {
+            if (viewDepth <=
+                lights[light.csmFirstCasterEntry + c].csmParams.x) {
+                cascade = c;
+                break;
+            }
+        }
+        shadowCaster = lights[light.csmFirstCasterEntry + cascade];
+    }
+    float visibility =
+        shadow_test(shadowLookup, shadowCaster, NdotL, clip_space_type);
 
     float lightToSurfDist = length(L);
     float lightToSurfAngle = acos(dot(-L, light.lightDirection.xyz));
