@@ -1,7 +1,8 @@
 # K-47 p01 概念方向与 S1 试点验证记录（草稿）
 
 - 分支：`agents/k47-ai-character-s1`（基线 master@20fb24d5，方案 PR#135 已合入）
-- 状态：**停在 `k47:concept-approve` 前置人审 gate**（方案 §2 闸口 1，派工单 P-01 硬约束：概念图 3 选 1 必须人审，不得自选）。
+- 状态：S1 段完成；**`k47:concept-approve` 人审已放行（圈定 A，见 §4bis）**，现执行 S2
+  （A 定稿→原画集/风格卡→建模实作线）。
 - 日期：2026-12-26（核验日期见各节）。执行机：窗机（小窗，AMD 核显 3GB，无 CUDA；见 §6 环境注记）。
 
 ## 1. NPR shader 立项（S1 范围③，纯代码）
@@ -124,6 +125,24 @@ terms.alicdn.com）；《阿里云百炼体验功能特别说明》（生效 202
 再分发，**有条件可行**：输入权利自查 + 不用输出训练竞争模型 + 不转售服务 +
 标识合规 + 逐图权利评估；体验入口内容一律不得入库。§6.2 行 16 的裁决文字建议
 按本节修订（提交 S1 PR 时不直接改方案文档，留待评审）。
+
+## 4bis. 人审 gate 裁决（2026-12-26 20:0x +08:00，经窗执政转达）
+
+**放行：用户圈定 A（学院风），无附加修改。** 裁决要点与后续衔接：
+
+- `k47:concept-approve` 通过对象 = `Asset/Characters/p01/concept/p01-concept-A.png`
+  （自 `out/…/concept-candidates/` 冻结入树，SHA-256 同 §3，API 出处记录
+  `p01-concept-A-record.json` 随件归档；通道=百炼 PAYG 标准 API，非体验入口）。
+- 被选方向的落地注记（人审附带观察，转 S3 建模检查项）：**袖口白色内衬与黑色
+  外套交接处略显生硬**——建模时以内衬独立部件（独立 UV 区/明确拓扑边界）表达，
+  纹理接缝置于袖口暗面；不得用贴图糊边掩盖结构。
+- 未选 B/C 移入 `out/char/p01/rejected/`（§2.1 规则 4：拒绝产物隔离、不覆盖批准
+  目录），保留原始 SHA-256 备查：
+  B `678ec0e2…a102`；C `f8fbfb5c…2cf8c`。
+- S2 范围（人审放行后的续段）：A 定稿 → 原画集（turnaround 三视图+face sheet+
+  colour key，方案 §1.2）→ 风格卡 `_style/anime-default/style-card.md` 结构锁
+  （silhouette/proportion/costume topology 锁定，palette 可调）→ Blender
+  网格/骨架/蒙皮实作线开工 → NPR 迭代（outline ramp 细化，效果段后续）。
 
 ## 5. 验证与 CI 状态（随段滚动）
 

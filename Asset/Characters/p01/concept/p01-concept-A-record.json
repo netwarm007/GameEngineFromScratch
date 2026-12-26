@@ -1,0 +1,17 @@
+{
+  "channel": "bailian-standard-API",
+  "model": "wan2.2-t2i-flash",
+  "http_submit": 200,
+  "task_id": "ef697587-36c5-47a5-8b16-6ed715f475e5",
+  "request_id": "a9b3651f-7760-94f6-a98e-2392ed1f43b8",
+  "submitted_at": "2026-12-26T19:32:09+0800",
+  "prompt_chars": 105,
+  "status": "SUCCEEDED",
+  "usage": {
+    "image_count": 1
+  },
+  "image_urls": [
+    "https://dashscope-5859.oss-cn-wulanchabu-acdr-1.aliyuncs.com/1d/55/20261226/6514ac22/ef697587-36c5-47a5-8b16-6ed715f475e5-1.png?Expires=1798371133&OSSAccessKeyId=LTAI5tPxpiCM2hjmWrFXrym1&Signature=MkULBlcl%2FCBF9PFJhIzVR0WqTRk%3D"
+  ],
+  "finished_at": "2026-12-26T19:32:17+0800"
+}
