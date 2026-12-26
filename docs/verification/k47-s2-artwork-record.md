@@ -55,16 +55,20 @@
   （≤4 influences、Σw=1@1e-4、对称 1e-3）；运行时载体=GLB 节点名（方案 §1.4）。
 - p01 实例 rig/mesh/skin（S3）在 `k47:art-approve` 之后开工，闸口 3/4/5 不变。
 
-## 4. CI 与闸口状态
+## 4. CI 与闸口状态（已回填 2026-12-26 21:2x）
 
-- S1 记录（含本段引用）所在 revision 链：526df6d3 → 3fdaae33 → d27e70de → 本 commit。
-  pipeline `bf2eed2e…`（3fdaae33）状态以回填为准；本 commit 推送另触发新 pipeline。
-- 待办衔接：`k47:art-approve` 人审通过 → 冻结三面板入 `Asset/Characters/p01/turnaround/`
-  → S3 建模（mesh-approve）→ rig/skin 实例（gate 4/5）。
+- 分支 auto-cancel-pending 生效：旧 4 条 pipeline 被 push 取代；验证门=tip
+  **`f92b4562`**：pipeline `fc33eec1-5f8f-4bb7-b57e-bfa12e21c5ac`，
+  workflow `build-and-test` 17/17 succeeded（Windows/Linux/macOS 全绿，
+  21:18 +08 结束）。
+- 闸口 2 已闭环（§1bis）；S3 建模进行中（worker 迭代 v3，产物暂存
+  build-nprcheck/s3/，批准后才入树）。
 
 ## 5. 人审材料（gate 2）
 
-窗机路径：`D:\GameEngineFromScratch.worktrees\k47-ai-character\out\char\p01\artworks\`。
+窗机路径：批准集已冻结入树 `Asset/Characters/p01/turnaround/`（T-pose 三视、
+3/4+表情板、palette.json）；退档件（AI color key r1/r2/r3、非 T-pose 两版、
+未选概念 B/C）统一在 `out/char/p01/rejected/`。
 建议：接受三视+表情板（预检达标）、colour-key 以 §2 确定性色板为准（AI 版退档），
 注意三点：①三视手指略僵（建模期以拓扑重铸消解）②表情板瞳色与基准 `#6582A4` 的
 轻微漂移③色板表若批准，后续 NPR band 乘数在 S6 回归时不再改基准色值。

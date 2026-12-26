@@ -144,12 +144,21 @@ terms.alicdn.com）；《阿里云百炼体验功能特别说明》（生效 202
   （silhouette/proportion/costume topology 锁定，palette 可调）→ Blender
   网格/骨架/蒙皮实作线开工 → NPR 迭代（outline ramp 细化，效果段后续）。
 
-## 5. 验证与 CI 状态（随段滚动）
+## 5. 验证与 CI 状态（已回填 2026-12-26 21:2x）
 
-- CircleCI 运行（revision 见分支 tip）：待本记录推送后回填。
-- 三平台 CI 是 §7.4 条 3（Metal 语义）/条 4（b14 延后无涉）之最终判定；窗机仅
-  GL/D3D12 可运行，Vulkan 本机必回退（驱动缺 surface），如实记录为“本机未验”。
-- `ctest -L fast`（ShaderAbi 等）由 CI 覆盖。
+- 分支启用了 auto-cancel-pending：`526df6d3/3fdaae33/d27e70de/61f8d1fb` 四条
+  pipeline 被后续 push 自动取消（superseded），验证门按 tip revision 判定。
+- **tip `f92b4562`（含本记录全部代码改动）三平台全绿**：pipeline
+  `fc33eec1-5f8f-4bb7-b57e-bfa12e21c5ac`，workflow `build-and-test`
+  `f9d2085a-e006-4ec8-ae87-685eb12055a2`，17/17 jobs succeeded
+  （build_windows / build_linux / build_macos、windows_matrix_* 全矩阵、
+  windows_regression、windows_unit_debug），2026-12-26 21:18 +08:00 结束。
+  链接：https://app.circleci.com/pipelines/github/netwarm007/GameEngineFromScratch
+- 由此 §7.4 条 3 的跨编译器判定落地：npr 两阶段在 macOS Metal 转换链
+  （SPIRV-Cross MSL）编译通过，且 `TEST_VulkanShaderAbi`（含新增
+  `npr.vert|npr.frag` 配对与描述符校验）在 CI 通过。
+- 本机 Vulkan 运行时仍如实记未验（驱动缺 surface，§6）；GL/D3D12 编译链
+  本机已绿。
 
 ## 6. 环境诚实注记（窗机）
 
