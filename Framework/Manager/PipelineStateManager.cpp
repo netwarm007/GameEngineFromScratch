@@ -11,6 +11,8 @@ using namespace std;
 #define PS_BASIC_SOURCE_FILE "basic.frag"
 #define VS_PBR_SOURCE_FILE "pbr.vert"
 #define PS_PBR_SOURCE_FILE "pbr.frag"
+#define PS_GBUFFER_SOURCE_FILE "gbuffer.frag"
+#define PS_DEFERRED_LIGHT_SOURCE_FILE "deferredlight.frag"
 #define CS_PBR_BRDF_SOURCE_FILE "integrateBRDF.comp"
 #define VS_SHADOWMAP_SOURCE_FILE "shadowmap.vert"
 #define PS_SHADOWMAP_SOURCE_FILE "shadowmap.frag"
@@ -92,7 +94,7 @@ int PipelineStateManager::Initialize() {
     pipelineState.bDepthWrite = true;
     pipelineState.stencilTestMode = STENCIL_TEST_MODE::NONE;
     pipelineState.cullFaceMode = CULL_FACE_MODE::BACK;
-    pipelineState.sampleCount = m_pApp->GetConfiguration().msaaSamples;
+    pipelineState.sampleCount = m_pApp->GetConfiguration().EffectiveSampleCount();
     pipelineState.a2vType = A2V_TYPES::A2V_TYPES_FULL;
     pipelineState.flag = PIPELINE_FLAG::NONE;
     RegisterPipelineState(pipelineState);
@@ -100,7 +102,40 @@ int PipelineStateManager::Initialize() {
     pipelineState.pipelineStateName = "PBR";
     pipelineState.vertexShaderName = VS_PBR_SOURCE_FILE;
     pipelineState.pixelShaderName = PS_PBR_SOURCE_FILE;
+    pipelineState.colorAttachmentCount = 1;
     RegisterPipelineState(pipelineState);
+
+    // K-33 deferred geometry stage: writes the two G-buffer attachments.
+    // Registration is gated on the configuration switch so backends that
+    // have not built two-color render-target support cannot fail at startup;
+    // the deferred pass set enables it together with GraphicsManager
+    // m_bDeferredTargets. sampleCount stays 1: the G-buffer targets are
+    // single-sample.
+    if (m_pApp->GetConfiguration().deferredRendering) {
+        // Separate definitions rather than mutating the shared local: each
+        // backend registers by value-copy here, and the two deferred pipelines
+        // differ in attachment count, sample count and depth state.
+        PipelineState gbuffer = pipelineState;
+        gbuffer.pipelineStateName = "DEFERRED_GBUFFER";
+        gbuffer.vertexShaderName = VS_PBR_SOURCE_FILE;
+        gbuffer.pixelShaderName = PS_GBUFFER_SOURCE_FILE;
+        gbuffer.colorAttachmentCount = 2;
+        gbuffer.sampleCount = 1;
+        RegisterPipelineState(gbuffer);
+
+        // The lighting resolve writes the single final color target; its EQUAL
+        // depth test keeps only the fragments the G-buffer pass wrote, which is
+        // what excludes the background and the alpha-cutout holes.
+        PipelineState lighting = pipelineState;
+        lighting.pipelineStateName = "DEFERRED_LIGHTING";
+        lighting.vertexShaderName = VS_PBR_SOURCE_FILE;
+        lighting.pixelShaderName = PS_DEFERRED_LIGHT_SOURCE_FILE;
+        lighting.depthTestMode = DEPTH_TEST_MODE::EQUAL;
+        lighting.bDepthWrite = false;
+        lighting.colorAttachmentCount = 1;
+        lighting.sampleCount = 1;
+        RegisterPipelineState(lighting);
+    }
 
     pipelineState.pipelineStateName = "PBR BRDF CS";
     pipelineState.pipelineType = PIPELINE_TYPE::COMPUTE;
@@ -154,7 +189,7 @@ int PipelineStateManager::Initialize() {
     pipelineState.depthTestMode = DEPTH_TEST_MODE::ALWAYS;
     pipelineState.bDepthWrite = true;
     pipelineState.pixelFormat = PIXEL_FORMAT::RGBA8;
-    pipelineState.sampleCount = m_pApp->GetConfiguration().msaaSamples;
+    pipelineState.sampleCount = m_pApp->GetConfiguration().EffectiveSampleCount();
     pipelineState.flag = PIPELINE_FLAG::DEBUG_DRAW;
     RegisterPipelineState(pipelineState);
 
@@ -179,7 +214,7 @@ int PipelineStateManager::Initialize() {
     pipelineState.pixelShaderName = PS_SKYBOX_SOURCE_FILE;
     pipelineState.depthTestMode = DEPTH_TEST_MODE::LESS_EQUAL;
     pipelineState.bDepthWrite = false;
-    pipelineState.sampleCount = m_pApp->GetConfiguration().msaaSamples;
+    pipelineState.sampleCount = m_pApp->GetConfiguration().EffectiveSampleCount();
     pipelineState.flag = PIPELINE_FLAG::NONE;
     RegisterPipelineState(pipelineState);
 

@@ -37,8 +37,19 @@ struct GfxConfiguration {
     uint32_t depthBits{24};   ///< depth buffer depth in bits
     uint32_t stencilBits{8};  ///< stencil buffer depth in bits
     uint32_t msaaSamples{4};  ///< MSAA samples
+    // K-33: opt-in deferred (G-buffer) rendering; enables G-buffer target
+    // allocation and the DEFERRED_GBUFFER pipeline registration.
+    bool deferredRendering{false};
     uint32_t screenWidth{1920};
     uint32_t screenHeight{1080};
+
+    // K-33: the G-buffer targets are single-sample and an API may only bind
+    // attachments with matching sample counts, so deferred mode renders without
+    // MSAA. Anything that picks a sample count takes it from here so the
+    // pipelines and the framebuffers stay compatible.
+    uint32_t EffectiveSampleCount() const {
+        return deferredRendering ? 1u : msaaSamples;
+    }
     static const uint32_t kMaxInFlightFrameCount{2};
     static const uint32_t kMaxSceneObjectCount{2048};
     static const uint32_t kMaxMeshLODCount{3};

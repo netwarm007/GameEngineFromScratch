@@ -296,6 +296,17 @@ inline int EngineMain(int argc, char** argv, const AppDescriptor& descriptor) {
     config.fixOpenGLPerspectiveMatrix = true;
 #endif
 #endif
+    // K-33: --deferred opts into the G-buffer path for verification runs
+    // (pass set, pipeline registration and target allocation all key off
+    // GfxConfiguration::deferredRendering). Without the flag the forward path
+    // runs exactly as before. A run-time Forward<->Deferred switch is a later
+    // increment; this one makes the mode selectable at start-up on every backend.
+    for (int i = 1; i < argc; ++i) {
+        if (std::string(argv[i]) == "--deferred") {
+            config.deferredRendering = true;
+            break;
+        }
+    }
 #if !defined(MYGE_RUNTIME_RHI)
 #if defined(MYGE_USE_VULKAN)
     VulkanApplication app(config);

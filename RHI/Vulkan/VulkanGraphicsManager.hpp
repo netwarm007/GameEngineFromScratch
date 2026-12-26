@@ -144,7 +144,13 @@ class VulkanGraphicsManager : public GraphicsManager {
 
     vk::CommandBuffer Command() const;
     void BeginRenderTarget(VulkanRHI::Texture* color, VulkanRHI::Texture& depth,
-                           bool clear, uint32_t firstLayer = 0, uint32_t layers = 1);
+                           bool clear, uint32_t firstLayer = 0,
+                           uint32_t layers = 1, bool clearDepth = true);
+    // K-33: two-color variant for the deferred G-buffer pass.
+    void BeginRenderTarget(VulkanRHI::Texture* color, VulkanRHI::Texture* color2,
+                           VulkanRHI::Texture& depth, bool clear,
+                           uint32_t firstLayer = 0, uint32_t layers = 1,
+                           bool clearDepth = true);
     void FinishRenderTarget();
     uint32_t UploadConstants(const void* data, size_t size);
     void BindDraw(const Frame& frame, const material_textures& material, uint32_t batchOffset);
@@ -188,6 +194,10 @@ class VulkanGraphicsManager : public GraphicsManager {
     vk::RenderPass m_renderPass;
     VulkanRHI::Texture* m_renderColor = nullptr;
     VulkanRHI::Texture* m_renderDepth = nullptr;
+    // K-33: color attachment count of the active render pass. A Vulkan pipeline's
+    // blend-attachment array has to match its subpass, so the mismatch is
+    // reported at bind time instead of surfacing as a driver validation error.
+    uint32_t m_renderColorAttachments = 0;
     std::shared_ptr<VulkanPipelineState> m_graphicsPipeline;
     VulkanDrawBatchContext m_skyBatch;
     ShadowMapConstants m_shadowConstants{};

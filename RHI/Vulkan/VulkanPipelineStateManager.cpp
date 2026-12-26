@@ -300,8 +300,16 @@ void VulkanPipelineStateManager::CreateGraphicsPipeline(VulkanPipelineState& sta
                                          vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA;
     vk::PipelineColorBlendAttachmentState color;
     color.colorWriteMask = rgba;
+    // K-33: Vulkan requires one blend state per color attachment of the subpass,
+    // so the two-attachment G-buffer pipeline declares both (still unblended, so
+    // the stored albedo/normal stay exact).
+    const std::array<vk::PipelineColorBlendAttachmentState, 2> colors{color, color};
+    const uint32_t blendAttachments = state.colorAttachmentCount > 1u
+        ? (std::min)(state.colorAttachmentCount, 2u) : 1u;
     const vk::PipelineColorBlendStateCreateInfo blend(
-        {}, VK_FALSE, vk::LogicOp::eCopy, state.pixelFormat == PIXEL_FORMAT::UNKNOWN ? 0u : 1u, &color);
+        {}, VK_FALSE, vk::LogicOp::eCopy,
+        state.pixelFormat == PIXEL_FORMAT::UNKNOWN ? 0u : blendAttachments,
+        colors.data());
     const std::array dynamicStates{vk::DynamicState::eViewport, vk::DynamicState::eScissor};
     const vk::PipelineDynamicStateCreateInfo dynamic({}, dynamicStates);
     const auto stages = ShaderStages(state);
