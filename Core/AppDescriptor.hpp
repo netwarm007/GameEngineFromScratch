@@ -112,6 +112,10 @@ struct AppDescriptor {
     // configuration on legacy builds; a nonzero result is the process exit
     // code.
     std::function<int(int, char**)> prepareCommandLine;
+    // Default sun shadow cascade budget for the graphics configuration
+    // (K-41 round 5). 0 or 1 keeps the legacy single global shadow map;
+    // "-csm <n>" overrides it per run.
+    uint32_t defaultCsmCascades = 0;
     // Optional frame hook, invoked before the first frame (frameIndex -1)
     // and then once per frame after the tick on desktop builds. A nonzero
     // result is the process exit code and quits the application.

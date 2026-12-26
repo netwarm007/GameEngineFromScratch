@@ -50,8 +50,13 @@ void ShadowMapPass::Draw(Frame& frame) {
                     ++shadowmap_index;
                     break;
                 case LightType::Infinity:
+                    // Cascaded sun shadow casters (K-41 round 5) are extra
+                    // Infinity entries of the same sun and share the global
+                    // shadow map pool; one sun uses at most
+                    // kMaxGlobalShadowMapCount * kMaxCsmCascades slices.
                     if (global_shadowmap_index >=
-                        GfxConfiguration::kMaxGlobalShadowMapCount) {
+                        GfxConfiguration::kMaxGlobalShadowMapCount *
+                            GfxConfiguration::kMaxCsmCascades) {
                         continue;
                     }
                     pipelineStateName = "Sun Light Shadow Map";
