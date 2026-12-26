@@ -430,6 +430,12 @@ modeling work:
     300-1200 / 80-300);
   - flowers 648-1084 / 192-296 / 54-67 (budget 400-1200 / 120-400 /
     40-120).
+- `scripts/report_vegetation_budgets.py` re-derives this table from the
+  installed OGEX catalog for reproducible records (quality-phase round 4).
+  The sub-budget grass (280/93/19) and conifer (308/96/30) counts carried in
+  the quality-phase round 2/3 limitations belong to the round-1-era package;
+  the structure-first regeneration restored the in-budget counts listed above
+  (verified again at `6f16ae7a`, `lod_budgets=PASS`).
 - Seasonal palettes are authored and parameterized in the appearance block;
   runtime seasonal texture/shader variants are not implemented yet.
 
@@ -492,10 +498,17 @@ not imply runtime or cross-platform acceptance:
   (`screenshots/vegetation-q3-*.png`) and full-scope CI jobs on Windows,
   Linux and macOS now run `Viewer -vegetation` and store vegetation
   screenshot artifacts (the macOS job is the first Metal vegetation
-  capture). That Metal capture renders the bark branches only — leaf
-  cards do not draw on Metal yet (first exposed here; catalog/texture load
-  fine and no Metal validation errors, so the gap is in the second-submesh
-  texture binding or the alpha-cutout/A2C path — tracked as open). Wind
+  capture). That round-3 Metal capture rendered the bark branches only:
+  `Metal2GraphicsManager::initializeGeometries` created one draw batch per
+  mesh LOD from the first index array, so the leaf-card index group of the
+  multi-material catalog meshes never reached any pass (silent, no validation
+  errors). Resolved in quality-phase round 4: Metal now submits one batch per
+  material index group like the other backends, the macOS job gates the
+  capture with a leaf-card pixel assertion (>= 2 % green canopy pixels;
+  calibrated against the missing-leaf captures at <= 0.8 %), and the round-4
+  Metal capture matches the Windows/Linux foliage (qianwen-vision crop review:
+  leaf-shape cutout edges and background gaps present). See
+  `docs/verification/6f16ae7af11ccf298d8a307e066bb2a8d7e6607b.md`. Wind
   motion, LOD transitions and native Vulkan vegetation captures remain
   unverified: this machine's AMD Vulkan driver cannot run the Viewer
   natively.
