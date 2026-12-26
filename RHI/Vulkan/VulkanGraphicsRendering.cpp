@@ -518,8 +518,17 @@ void VulkanGraphicsManager::Draw() {
 
 void VulkanGraphicsManager::BeginRenderTarget(VulkanRHI::Texture* color,
     VulkanRHI::Texture& depth, bool clear, uint32_t firstLayer, uint32_t layers) {
+    BeginRenderTarget(color, nullptr, depth, clear, firstLayer, layers);
+}
+
+void VulkanGraphicsManager::BeginRenderTarget(VulkanRHI::Texture* color,
+    VulkanRHI::Texture* color2, VulkanRHI::Texture& depth, bool clear,
+    uint32_t firstLayer, uint32_t layers) {
     if (m_rendering || (color && (color->width != depth.width || color->height != depth.height ||
                                   color->samples != depth.samples)) ||
+        (color2 && (!color || color2->width != color->width ||
+                    color2->height != color->height ||
+                    color2->samples != color->samples)) ||
         firstLayer >= depth.layers || !layers || layers > depth.layers - firstLayer) {
         throw std::invalid_argument("Invalid Vulkan render target or layer range");
     }
@@ -527,7 +536,7 @@ void VulkanGraphicsManager::BeginRenderTarget(VulkanRHI::Texture* color,
     auto& resources = m_renderResources.at(m_nFrameIndex);
     std::vector<vk::AttachmentDescription> attachments;
     std::vector<vk::ImageView> views;
-    vk::AttachmentReference colorReference(0, vk::ImageLayout::eColorAttachmentOptimal);
+    std::vector<vk::AttachmentReference> colorReferences;
     if (color) {
         m_rhi.TransitionTexture(command, *color, Whole(*color), vk::ImageLayout::eColorAttachmentOptimal);
         attachments.emplace_back(vk::AttachmentDescriptionFlags{}, color->format, color->samples,
@@ -535,6 +544,18 @@ void VulkanGraphicsManager::BeginRenderTarget(VulkanRHI::Texture* color,
             vk::AttachmentLoadOp::eDontCare, vk::AttachmentStoreOp::eDontCare,
             vk::ImageLayout::eColorAttachmentOptimal, vk::ImageLayout::eColorAttachmentOptimal);
         views.push_back(color->descriptor);
+        colorReferences.emplace_back(0u, vk::ImageLayout::eColorAttachmentOptimal);
+    }
+    if (color2) {
+        // K-33: second G-buffer attachment (G1), same single-sample RGBA8
+        // contract as G0; pipelines bind against this two-color subpass.
+        m_rhi.TransitionTexture(command, *color2, Whole(*color2), vk::ImageLayout::eColorAttachmentOptimal);
+        attachments.emplace_back(vk::AttachmentDescriptionFlags{}, color2->format, color2->samples,
+            clear ? vk::AttachmentLoadOp::eClear : vk::AttachmentLoadOp::eLoad, vk::AttachmentStoreOp::eStore,
+            vk::AttachmentLoadOp::eDontCare, vk::AttachmentStoreOp::eDontCare,
+            vk::ImageLayout::eColorAttachmentOptimal, vk::ImageLayout::eColorAttachmentOptimal);
+        views.push_back(color2->descriptor);
+        colorReferences.emplace_back(1u, vk::ImageLayout::eColorAttachmentOptimal);
     }
     const vk::ImageSubresourceRange depthRange(depth.aspect, 0, 1, firstLayer, layers);
     m_rhi.TransitionTexture(command, depth, depthRange, vk::ImageLayout::eDepthStencilAttachmentOptimal);
@@ -546,11 +567,12 @@ void VulkanGraphicsManager::BeginRenderTarget(VulkanRHI::Texture* color,
         {{}, depth.image, layers == 1 ? vk::ImageViewType::e2D : vk::ImageViewType::e2DArray,
          depth.format, {}, depthRange}));
     views.push_back(*resources.views.back());
-    const vk::AttachmentReference depthReference(color ? 1u : 0u,
-                                                  vk::ImageLayout::eDepthStencilAttachmentOptimal);
+    const vk::AttachmentReference depthReference(
+        static_cast<uint32_t>(attachments.size() - 1),
+        vk::ImageLayout::eDepthStencilAttachmentOptimal);
     vk::SubpassDescription subpass;
     subpass.pipelineBindPoint = vk::PipelineBindPoint::eGraphics;
-    if (color) subpass.setColorAttachments(colorReference);
+    if (!colorReferences.empty()) subpass.setColorAttachments(colorReferences);
     subpass.setPDepthStencilAttachment(&depthReference);
     const auto stages = vk::PipelineStageFlagBits::eColorAttachmentOutput |
                         vk::PipelineStageFlagBits::eEarlyFragmentTests | vk::PipelineStageFlagBits::eLateFragmentTests;
@@ -567,6 +589,10 @@ void VulkanGraphicsManager::BeginRenderTarget(VulkanRHI::Texture* color,
     if (color) values.emplace_back(vk::ClearColorValue(std::array<float, 4>{
         m_Frames.at(m_nFrameIndex).clearColor[0], m_Frames.at(m_nFrameIndex).clearColor[1],
         m_Frames.at(m_nFrameIndex).clearColor[2], 1.0f}));
+    if (color2) {
+        // Neutral G1: straight-up octahedral center, zero rough/metal.
+        values.emplace_back(vk::ClearColorValue(std::array<float, 4>{0.5f, 0.5f, 0.0f, 0.0f}));
+    }
     values.emplace_back(vk::ClearDepthStencilValue(1.0f, 0));
     command.beginRenderPass({m_renderPass, *resources.framebuffers.back(),
         {{0, 0}, {depth.width, depth.height}}, values}, vk::SubpassContents::eInline);
@@ -590,6 +616,15 @@ void VulkanGraphicsManager::FinishRenderTarget() {
 void VulkanGraphicsManager::BeginPass(Frame& frame) {
     if (!m_frameRecording) throw std::logic_error("Vulkan pass requires a recording frame");
     if (frame.renderToTexture) {
+        if (frame.bGBuffer) {
+            if (frame.gbufferTextures.size() != 2) {
+                throw std::invalid_argument("Vulkan G-buffer targets are incomplete");
+            }
+            BeginRenderTarget(&GetTextureResource(frame.gbufferTextures[0]),
+                              &GetTextureResource(frame.gbufferTextures[1]),
+                              GetTextureResource(frame.depthTexture), frame.clearRT);
+            return;
+        }
         if (frame.colorTextures.size() != (frame.enableMSAA ? 2u : 1u)) {
             throw std::invalid_argument("Vulkan offscreen targets are incomplete");
         }
@@ -601,6 +636,14 @@ void VulkanGraphicsManager::BeginPass(Frame& frame) {
 void VulkanGraphicsManager::EndPass(Frame& frame) {
     if (!frame.renderToTexture) return;
     FinishRenderTarget();
+    if (frame.bGBuffer) {
+        for (auto& gbuffer : frame.gbufferTextures) {
+            auto& texture = GetTextureResource(gbuffer);
+            m_rhi.TransitionTexture(Command(), texture, Whole(texture),
+                                    vk::ImageLayout::eShaderReadOnlyOptimal);
+        }
+        return;
+    }
     if (!frame.enableMSAA) {
         auto& color = GetTextureResource(frame.colorTextures[0]);
         m_rhi.TransitionTexture(Command(), color, Whole(color), vk::ImageLayout::eShaderReadOnlyOptimal);
