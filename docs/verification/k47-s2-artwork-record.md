@@ -19,6 +19,21 @@
 交付改由确定性色板表承担（§2）。水印按合规要求保留未去除（标识义务注记见 S1 记录
 §4.2-4）。
 
+### 1bis. 闸口 2 裁决与 T-pose 返工（司需 seq815，用户 2026-12-26 20:24）
+
+`k47:art-approve` = **接受 + 条件项：三视必须严格 T-pose**。执行结果：
+
+- 原三视（自然站姿，`fe8304f6…c360`）与首版“T-pose 尝试”（视觉复核=实为 A-pose，
+  request_id `d181a7d7…4fadf`）均按裁决移入 `out/char/p01/rejected/` 存档。
+- **T-pose 终版**：`p01-turnaround-tpose2-0.png`
+  （SHA-256 `f2b0eaf14ab90276f27b6a8ed259b76b026f31183a41bc4ecf26f172e2403ca6`；
+  通道=百炼 PAYG 同步 `qwen-image-2.0-pro`，request_id `03683532-34e0-9b9e-be54-21ca370b892c`，
+  record json 同名）。视觉复核：双臂水平 90°、三视齐全、身高对齐、背景干净；
+  手部为简化尖状无指详但无畸形（与已备案的“手指僵→S3 拓扑重铸消解”同一处置）。
+- 其余全项接受：四表情板+3/4 通过；`p01-palette.json` 批准为准；风格卡结构锁+
+  模板骨架通过；袖口交接按执行方案入 S3 检查项。瞳色轻漂移→S6 回归校色；
+  band 乘数 S6 定值后不改基准。
+
 ## 2. 确定性色板（入树，批准前为草案）
 
 - `Asset/Characters/p01/concept/p01-colorkey-swatches.png`
