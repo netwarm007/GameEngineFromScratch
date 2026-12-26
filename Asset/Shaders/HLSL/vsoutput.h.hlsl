@@ -23,6 +23,18 @@ struct pbr_vert_output
     float3x3 TBN            : MATRIX0;
 };
 
+// K-47 NPR line: keeps exactly the semantic block proven across D3D12/GL/
+// Metal; no tangent matrix (see ai-character-workflow-plan.md §3.2 item 2).
+struct npr_vert_output
+{
+    float4 pos              : SV_Position;
+    float4 normal           : NORMAL0;
+    float4 normal_world     : NORMAL1;
+    float4 v                : POSITION1;
+    float4 v_world          : POSITION2;
+    float2 uv               : TEXCOORD0;
+};
+
 struct pos_only_vert_output
 {
     float4 pos              : SV_Position;

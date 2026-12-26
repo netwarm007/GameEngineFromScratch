@@ -164,7 +164,8 @@ foreach(shader IN LISTS SHADERS)
 endforeach()
 
 foreach(pair IN ITEMS "simple.vert|simple.frag" "basic.vert|basic.frag"
-    "debug.vert|debug.frag" "pbr.vert|pbr.frag" "skybox.vert|skybox.frag"
+    "debug.vert|debug.frag" "pbr.vert|pbr.frag" "npr.vert|npr.frag"
+    "skybox.vert|skybox.frag"
     "shadowmap.vert|shadowmap.frag" "shadowmap_omni.geom|shadowmap_omni.frag"
     "shadowmap_omni_metal.vert|shadowmap_omni.frag"
     "shadowmap_omni_single.vert|shadowmap_omni.frag"
