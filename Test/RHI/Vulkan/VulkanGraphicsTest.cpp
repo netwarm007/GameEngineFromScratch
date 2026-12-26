@@ -150,23 +150,24 @@ void RegisterRendering(VulkanPipelineStateManager& pipelines, uint32_t samples,
     if (deferred) {
         // K-33: the same registrations PipelineStateManager performs for a
         // deferred session, built here because the test registers pipelines by
-        // hand instead of running the shared manager.
-        state.pipelineStateName = "DEFERRED_GBUFFER";
-        state.pixelShaderName = "gbuffer.frag";
-        state.colorAttachmentCount = 2;
-        state.sampleCount = 1;
-        Require(pipelines.RegisterPipelineState(state),
+        // hand instead of running the shared manager. The G-buffer pair writes
+        // two attachments and always single-sample; the resolve writes one and
+        // depth-tests against the G-buffer's own depth.
+        PipelineState gbuffer = state;
+        gbuffer.pipelineStateName = "DEFERRED_GBUFFER";
+        gbuffer.pixelShaderName = "gbuffer.frag";
+        gbuffer.colorAttachmentCount = 2;
+        gbuffer.sampleCount = 1;
+        Require(pipelines.RegisterPipelineState(gbuffer),
                 "Deferred G-buffer scene registration failed");
-        state.pipelineStateName = "DEFERRED_LIGHTING";
-        state.pixelShaderName = "deferredlight.frag";
-        state.depthTestMode = DEPTH_TEST_MODE::EQUAL;
-        state.bDepthWrite = false;
-        Require(pipelines.RegisterPipelineState(state),
+        PipelineState lighting = state;
+        lighting.pipelineStateName = "DEFERRED_LIGHTING";
+        lighting.pixelShaderName = "deferredlight.frag";
+        lighting.depthTestMode = DEPTH_TEST_MODE::EQUAL;
+        lighting.bDepthWrite = false;
+        lighting.sampleCount = 1;
+        Require(pipelines.RegisterPipelineState(lighting),
                 "Deferred lighting scene registration failed");
-        state.depthTestMode = DEPTH_TEST_MODE::LESS_EQUAL;
-        state.bDepthWrite = true;
-        state.colorAttachmentCount = 1;
-        state.sampleCount = samples;
     }
     state.pipelineStateName = "SkyBox";
     state.vertexShaderName = "skybox.vert";

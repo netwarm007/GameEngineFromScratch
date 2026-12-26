@@ -194,6 +194,10 @@ class VulkanGraphicsManager : public GraphicsManager {
     vk::RenderPass m_renderPass;
     VulkanRHI::Texture* m_renderColor = nullptr;
     VulkanRHI::Texture* m_renderDepth = nullptr;
+    // K-33: color attachment count of the active render pass. A Vulkan pipeline's
+    // blend-attachment array has to match its subpass, so the mismatch is
+    // reported at bind time instead of surfacing as a driver validation error.
+    uint32_t m_renderColorAttachments = 0;
     std::shared_ptr<VulkanPipelineState> m_graphicsPipeline;
     VulkanDrawBatchContext m_skyBatch;
     ShadowMapConstants m_shadowConstants{};

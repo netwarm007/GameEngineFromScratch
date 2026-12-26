@@ -112,26 +112,29 @@ int PipelineStateManager::Initialize() {
     // m_bDeferredTargets. sampleCount stays 1: the G-buffer targets are
     // single-sample.
     if (m_pApp->GetConfiguration().deferredRendering) {
-        pipelineState.pipelineStateName = "DEFERRED_GBUFFER";
-        pipelineState.vertexShaderName = VS_PBR_SOURCE_FILE;
-        pipelineState.pixelShaderName = PS_GBUFFER_SOURCE_FILE;
-        pipelineState.colorAttachmentCount = 2;
-        pipelineState.sampleCount = 1;
-        RegisterPipelineState(pipelineState);
-        // Back to single-attachment defaults for the pipelines below.
-        pipelineState.colorAttachmentCount = 1;
-        // K-33 deferred stage 4: the lighting resolve. It re-renders the scene
-        // batches into the final color target, so it needs the same vertex
-        // layout and a single attachment; the EQUAL depth test against the
-        // G-buffer's own depth keeps only the fragments that pass wrote, which
-        // is what excludes the background and the alpha-cutout holes.
-        pipelineState.pipelineStateName = "DEFERRED_LIGHTING";
-        pipelineState.pixelShaderName = PS_DEFERRED_LIGHT_SOURCE_FILE;
-        pipelineState.depthTestMode = DEPTH_TEST_MODE::EQUAL;
-        pipelineState.bDepthWrite = false;
-        RegisterPipelineState(pipelineState);
-        pipelineState.depthTestMode = DEPTH_TEST_MODE::LESS_EQUAL;
-        pipelineState.bDepthWrite = true;
+        // Separate definitions rather than mutating the shared local: each
+        // backend registers by value-copy here, and the two deferred pipelines
+        // differ in attachment count, sample count and depth state.
+        PipelineState gbuffer = pipelineState;
+        gbuffer.pipelineStateName = "DEFERRED_GBUFFER";
+        gbuffer.vertexShaderName = VS_PBR_SOURCE_FILE;
+        gbuffer.pixelShaderName = PS_GBUFFER_SOURCE_FILE;
+        gbuffer.colorAttachmentCount = 2;
+        gbuffer.sampleCount = 1;
+        RegisterPipelineState(gbuffer);
+
+        // The lighting resolve writes the single final color target; its EQUAL
+        // depth test keeps only the fragments the G-buffer pass wrote, which is
+        // what excludes the background and the alpha-cutout holes.
+        PipelineState lighting = pipelineState;
+        lighting.pipelineStateName = "DEFERRED_LIGHTING";
+        lighting.vertexShaderName = VS_PBR_SOURCE_FILE;
+        lighting.pixelShaderName = PS_DEFERRED_LIGHT_SOURCE_FILE;
+        lighting.depthTestMode = DEPTH_TEST_MODE::EQUAL;
+        lighting.bDepthWrite = false;
+        lighting.colorAttachmentCount = 1;
+        lighting.sampleCount = 1;
+        RegisterPipelineState(lighting);
     }
 
     pipelineState.pipelineStateName = "PBR BRDF CS";

@@ -605,6 +605,7 @@ void VulkanGraphicsManager::BeginRenderTarget(VulkanRHI::Texture* color,
     command.setScissor(0, vk::Rect2D({0, 0}, {depth.width, depth.height}));
     m_renderColor = color;
     m_renderDepth = &depth;
+    m_renderColorAttachments = static_cast<uint32_t>(colorReferences.size());
     m_rendering = true;
     m_graphicsPipeline.reset();
 }
@@ -613,6 +614,7 @@ void VulkanGraphicsManager::FinishRenderTarget() {
     if (!m_rendering) throw std::logic_error("No Vulkan render target is active");
     Command().endRenderPass();
     m_rendering = false;
+    m_renderColorAttachments = 0;
     m_graphicsPipeline.reset();
 }
 
