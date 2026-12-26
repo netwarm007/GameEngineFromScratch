@@ -306,7 +306,7 @@ it never captures the shared desktop.
 
 ## Dependencies
 Requires a C++20 compiler and CMake 4.0 or newer. Third-party libraries live in
-`External/src` as Git submodules; Git LFS is also used by CI.
+`External/src` as vendored source and Git submodules; Git LFS is also used by CI.
 See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party software
 copyright and license notices.
 

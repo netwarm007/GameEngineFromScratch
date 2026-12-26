@@ -6,9 +6,8 @@
   shaders, and asset processing are shared across multiple platforms.
 - Follow the existing code style and platform guards. For rendering changes,
   check the affected backends and preserve their coordinate and shader semantics.
-- Dependencies under `External/src` are Git submodules. Preserve existing local
-  changes and ensure any new pinned commits are available from their configured
-  remotes before proposing them.
+- Preserve existing local changes and ensure any new pinned commits are available
+  from their configured remotes before proposing them.
 
 ## Workspace isolation
 
