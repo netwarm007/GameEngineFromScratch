@@ -517,13 +517,15 @@ void VulkanGraphicsManager::Draw() {
 }
 
 void VulkanGraphicsManager::BeginRenderTarget(VulkanRHI::Texture* color,
-    VulkanRHI::Texture& depth, bool clear, uint32_t firstLayer, uint32_t layers) {
-    BeginRenderTarget(color, nullptr, depth, clear, firstLayer, layers);
+    VulkanRHI::Texture& depth, bool clear, uint32_t firstLayer, uint32_t layers,
+    bool clearDepth) {
+    BeginRenderTarget(color, nullptr, depth, clear, firstLayer, layers,
+                      clearDepth);
 }
 
 void VulkanGraphicsManager::BeginRenderTarget(VulkanRHI::Texture* color,
     VulkanRHI::Texture* color2, VulkanRHI::Texture& depth, bool clear,
-    uint32_t firstLayer, uint32_t layers) {
+    uint32_t firstLayer, uint32_t layers, bool clearDepth) {
     if (m_rendering || (color && (color->width != depth.width || color->height != depth.height ||
                                   color->samples != depth.samples)) ||
         (color2 && (!color || color2->width != color->width ||
@@ -560,7 +562,8 @@ void VulkanGraphicsManager::BeginRenderTarget(VulkanRHI::Texture* color,
     const vk::ImageSubresourceRange depthRange(depth.aspect, 0, 1, firstLayer, layers);
     m_rhi.TransitionTexture(command, depth, depthRange, vk::ImageLayout::eDepthStencilAttachmentOptimal);
     attachments.emplace_back(vk::AttachmentDescriptionFlags{}, depth.format, depth.samples,
-        clear ? vk::AttachmentLoadOp::eClear : vk::AttachmentLoadOp::eLoad, vk::AttachmentStoreOp::eStore,
+        clear && clearDepth ? vk::AttachmentLoadOp::eClear
+                            : vk::AttachmentLoadOp::eLoad, vk::AttachmentStoreOp::eStore,
         vk::AttachmentLoadOp::eDontCare, vk::AttachmentStoreOp::eDontCare,
         vk::ImageLayout::eDepthStencilAttachmentOptimal, vk::ImageLayout::eDepthStencilAttachmentOptimal);
     resources.views.push_back(m_rhi.GetDevice().createImageViewUnique(
@@ -622,14 +625,16 @@ void VulkanGraphicsManager::BeginPass(Frame& frame) {
             }
             BeginRenderTarget(&GetTextureResource(frame.gbufferTextures[0]),
                               &GetTextureResource(frame.gbufferTextures[1]),
-                              GetTextureResource(frame.depthTexture), frame.clearRT);
+                              GetTextureResource(frame.depthTexture),
+                              frame.clearRT, 0, 1, frame.clearDepth);
             return;
         }
         if (frame.colorTextures.size() != (frame.enableMSAA ? 2u : 1u)) {
             throw std::invalid_argument("Vulkan offscreen targets are incomplete");
         }
         BeginRenderTarget(&GetTextureResource(frame.colorTextures[frame.enableMSAA ? 1 : 0]),
-                           GetTextureResource(frame.depthTexture), frame.clearRT);
+                           GetTextureResource(frame.depthTexture), frame.clearRT,
+                           0, 1, frame.clearDepth);
     }
 }
 
@@ -674,11 +679,17 @@ void VulkanGraphicsManager::BindDraw(const Frame& frame, const material_textures
         vk::DescriptorBufferInfo(buffer, 0, sizeof(PerBatchConstants)),
         vk::DescriptorBufferInfo(buffer, 0, sizeof(LightInfo)),
         vk::DescriptorBufferInfo(buffer, 0, sizeof(ShadowMapConstants))};
-    const std::array<const TextureBase*, 12> textures{
+    std::array<const TextureBase*, 12> textures{
         &material.diffuseMap, &material.normalMap, &material.metallicMap,
         &material.roughnessMap, &material.aoMap, &material.heightMap,
         &frame.brdfLUT, &frame.frameContext.shadowMap, &frame.frameContext.globalShadowMap,
         &frame.frameContext.cubeShadowMap, &frame.skybox, &frame.terrainHeightMap};
+    if (frame.resolveGBuffer && frame.gbufferTextures.size() == 2) {
+        // K-33: the deferred lighting resolve reads G0/G1 from the aoMap and
+        // heightMap bindings (cbuffer.h gbuffer0/gbuffer1).
+        textures[4] = &frame.gbufferTextures[0];
+        textures[5] = &frame.gbufferTextures[1];
+    }
     std::array<vk::DescriptorImageInfo, 12> images;
     std::vector<vk::WriteDescriptorSet> writes;
     for (uint32_t index = 0; index < bufferInfos.size(); ++index) {

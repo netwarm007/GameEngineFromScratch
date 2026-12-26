@@ -457,7 +457,10 @@ HRESULT D3d12GraphicsManager::CreatePSO(D3d12PipelineState& pipelineState) {
         } else {
             psod.NumRenderTargets = 1;
             psod.RTVFormats[0] = ::DXGI_FORMAT_R8G8B8A8_UNORM;
-            psod.SampleDesc.Count = m_pApp->GetConfiguration().msaaSamples;
+            // K-33: single-sample in deferred mode, matching the offscreen
+            // targets (see GfxConfiguration::EffectiveSampleCount).
+            psod.SampleDesc.Count =
+                m_pApp->GetConfiguration().EffectiveSampleCount();
             psod.SampleDesc.Quality = psod.SampleDesc.Count > 1
                 ? DXGI_STANDARD_MULTISAMPLE_QUALITY_PATTERN : 0;
         }
@@ -846,7 +849,12 @@ void D3d12GraphicsManager::BeginPass(Frame& frame) {
     if (frame.clearRT) {
         const float clear[] = {frame.clearColor[0], frame.clearColor[1], frame.clearColor[2], 1.0f};
         cmd->ClearRenderTargetView(rtv, clear, 0, nullptr);
-        cmd->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
+        // K-33: the deferred lighting resolve clears its color target but keeps
+        // the depth the G-buffer pass wrote, which its EQUAL test reads.
+        if (frame.clearDepth) {
+            cmd->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0,
+                                       nullptr);
+        }
     }
 }
 
@@ -1003,6 +1011,13 @@ void D3d12GraphicsManager::BindDrawResources(const Frame& frame, const DrawBatch
         &frame.frameContext.shadowMap, &frame.frameContext.globalShadowMap,
         &frame.frameContext.cubeShadowMap, &frame.skybox, &frame.terrainHeightMap
     };
+    if (frame.resolveGBuffer && frame.gbufferTextures.size() == 2) {
+        // K-33: the deferred lighting resolve reads G0/G1 from the aoMap and
+        // heightMap slots (cbuffer.h gbuffer0/gbuffer1), which no compiled
+        // shader samples for their original purpose.
+        textures[4] = &frame.gbufferTextures[0];
+        textures[5] = &frame.gbufferTextures[1];
+    }
     for (uint32_t i = 0; i < _countof(textures); ++i) {
         auto* resource = reinterpret_cast<ID3D12Resource*>(textures[i]->buff);
         D3D12_SHADER_RESOURCE_VIEW_DESC srv{};

@@ -996,13 +996,23 @@ void OpenGLGraphicsManagerCommonBase::DrawBatch(const Frame& frame) {
         glActiveTexture(GL_TEXTURE3);
         glBindTexture(GL_TEXTURE_2D, dbc.material.roughnessMap.handler);
 
+        // K-33: during the deferred lighting resolve, slots 4 and 5 carry the
+        // G-buffer instead of the material's ao/height textures (the resolve
+        // shader reads them as gbuffer0/gbuffer1).
+        const bool gbufferSlot =
+            frame.resolveGBuffer && frame.gbufferTextures.size() == 2;
+
         setShaderParameter("SPIRV_Cross_CombinedaoMapsamp0", 4);
         glActiveTexture(GL_TEXTURE4);
-        glBindTexture(GL_TEXTURE_2D, dbc.material.aoMap.handler);
+        glBindTexture(GL_TEXTURE_2D, gbufferSlot
+            ? (GLuint)frame.gbufferTextures[0].handler
+            : dbc.material.aoMap.handler);
 
         setShaderParameter("SPIRV_Cross_CombinedheightMapsamp0", 5);
         glActiveTexture(GL_TEXTURE5);
-        glBindTexture(GL_TEXTURE_2D, dbc.material.heightMap.handler);
+        glBindTexture(GL_TEXTURE_2D, gbufferSlot
+            ? (GLuint)frame.gbufferTextures[1].handler
+            : dbc.material.heightMap.handler);
 
         glBindVertexArray(dbc.vao);
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, dbc.indexBuffer);

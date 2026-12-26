@@ -816,7 +816,17 @@ static const NSUInteger GEFSMaxBuffersInFlight = GfxConfiguration::kMaxInFlightF
 
     if (frame.renderToTexture) {
         renderPassDescriptor = [MTLRenderPassDescriptor new];
-        if (frame.enableMSAA) {
+        if (frame.bGBuffer && frame.gbufferTextures.size() == 2) {
+            // K-33 deferred geometry pass: both G-buffer attachments are filled
+            // in one subpass and resolved later; the depth stays attached so the
+            // lighting pass can depth-test against it.
+            renderPassDescriptor.colorAttachments[0].texture =
+                (id<MTLTexture>)frame.gbufferTextures[0].handler;
+            renderPassDescriptor.colorAttachments[1].texture =
+                (id<MTLTexture>)frame.gbufferTextures[1].handler;
+            renderPassDescriptor.depthAttachment.texture =
+                (id<MTLTexture>)frame.depthTexture.handler;
+        } else if (frame.enableMSAA) {
             renderPassDescriptor.colorAttachments[0].texture =
                 (id<MTLTexture>)frame.colorTextures[1].handler;
             renderPassDescriptor.colorAttachments[0].resolveTexture =
@@ -837,9 +847,24 @@ static const NSUInteger GEFSMaxBuffersInFlight = GfxConfiguration::kMaxInFlightF
     if (renderPassDescriptor != nil) {
         renderPassDescriptor.colorAttachments[0].clearColor = MTLClearColorMake(
             frame.clearColor[0], frame.clearColor[1], frame.clearColor[2], 1.0f);
+        if (frame.bGBuffer) {
+            // Neutral clears matching the other backends: no albedo, and
+            // straight-up octahedral normal with zero rough/metal.
+            renderPassDescriptor.colorAttachments[0].clearColor =
+                MTLClearColorMake(0.0, 0.0, 0.0, 0.0);
+            renderPassDescriptor.colorAttachments[1].clearColor =
+                MTLClearColorMake(0.5, 0.5, 0.0, 0.0);
+            renderPassDescriptor.colorAttachments[1].loadAction =
+                frame.clearRT ? MTLLoadActionClear : MTLLoadActionLoad;
+            renderPassDescriptor.colorAttachments[1].storeAction =
+                MTLStoreActionStore;
+        }
         if (frame.clearRT) {
             renderPassDescriptor.colorAttachments[0].loadAction = MTLLoadActionClear;
-            renderPassDescriptor.depthAttachment.loadAction = MTLLoadActionClear;
+            // K-33: the deferred lighting resolve clears color but reads the
+            // depth the G-buffer pass wrote, so it loads instead of clearing.
+            renderPassDescriptor.depthAttachment.loadAction =
+                frame.clearDepth ? MTLLoadActionClear : MTLLoadActionLoad;
         } else {
             renderPassDescriptor.colorAttachments[0].loadAction = MTLLoadActionLoad;
             renderPassDescriptor.depthAttachment.loadAction = MTLLoadActionDontCare;
@@ -849,7 +874,10 @@ static const NSUInteger GEFSMaxBuffersInFlight = GfxConfiguration::kMaxInFlightF
         } else {
             renderPassDescriptor.colorAttachments[0].storeAction = MTLStoreActionStore;
         }
-        renderPassDescriptor.depthAttachment.storeAction = MTLStoreActionDontCare;
+        // K-33: the G-buffer pass has to keep its depth for the resolve pass;
+        // every other pass may discard it.
+        renderPassDescriptor.depthAttachment.storeAction =
+            frame.bGBuffer ? MTLStoreActionStore : MTLStoreActionDontCare;
 
         _renderEncoder = [_commandBuffers[frame.frameIndex]
             renderCommandEncoderWithDescriptor:renderPassDescriptor];
@@ -1064,9 +1092,29 @@ static const NSUInteger GEFSMaxBuffersInFlight = GfxConfiguration::kMaxInFlightF
                                        atIndex:3];
         }
 
-        if (dbc.material.aoMap.handler) {
-            [_renderEncoder setFragmentTexture:(id<MTLTexture>)dbc.material.aoMap.handler
-                                       atIndex:4];
+        // K-33: during the deferred lighting resolve, indices 4 and 5 carry the
+        // G-buffer instead of the material's ao/height textures (the resolve
+        // shader reads them as gbuffer0/gbuffer1).
+        const bool gbufferSlot =
+            frame.resolveGBuffer && frame.gbufferTextures.size() == 2;
+
+        if (gbufferSlot) {
+            [_renderEncoder setFragmentTexture:
+                (id<MTLTexture>)frame.gbufferTextures[0].handler atIndex:4];
+            [_renderEncoder setFragmentTexture:
+                (id<MTLTexture>)frame.gbufferTextures[1].handler atIndex:5];
+        } else {
+            if (dbc.material.aoMap.handler) {
+                [_renderEncoder setFragmentTexture:(id<MTLTexture>)dbc.material.aoMap.handler
+                                           atIndex:4];
+            }
+
+            // K-33: index 5 completes the material texture set the other backends
+            // bind, so the pipeline's binding is always populated.
+            if (dbc.material.heightMap.handler) {
+                [_renderEncoder setFragmentTexture:(id<MTLTexture>)dbc.material.heightMap.handler
+                                           atIndex:5];
+            }
         }
 
         [_renderEncoder setFragmentSamplerState:_sampler0 atIndex:0];

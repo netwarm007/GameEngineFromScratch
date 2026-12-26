@@ -12,6 +12,7 @@ endif()
 add_library(DrawSubPass
     GeometrySubPass.cpp
     DeferredGeometrySubPass.cpp
+    DeferredLightingSubPass.cpp
     GuiSubPass.cpp
     GuiIconLoader.cpp
     DebugOverlaySubPass.cpp

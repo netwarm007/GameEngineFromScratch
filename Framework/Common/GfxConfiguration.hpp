@@ -42,6 +42,14 @@ struct GfxConfiguration {
     bool deferredRendering{false};
     uint32_t screenWidth{1920};
     uint32_t screenHeight{1080};
+
+    // K-33: the G-buffer targets are single-sample and an API may only bind
+    // attachments with matching sample counts, so deferred mode renders without
+    // MSAA. Anything that picks a sample count takes it from here so the
+    // pipelines and the framebuffers stay compatible.
+    uint32_t EffectiveSampleCount() const {
+        return deferredRendering ? 1u : msaaSamples;
+    }
     static const uint32_t kMaxInFlightFrameCount{2};
     static const uint32_t kMaxSceneObjectCount{2048};
     static const uint32_t kMaxMeshLODCount{3};

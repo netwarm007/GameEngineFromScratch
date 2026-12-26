@@ -12,6 +12,7 @@ using namespace std;
 #define VS_PBR_SOURCE_FILE "pbr.vert"
 #define PS_PBR_SOURCE_FILE "pbr.frag"
 #define PS_GBUFFER_SOURCE_FILE "gbuffer.frag"
+#define PS_DEFERRED_LIGHT_SOURCE_FILE "deferredlight.frag"
 #define CS_PBR_BRDF_SOURCE_FILE "integrateBRDF.comp"
 #define VS_SHADOWMAP_SOURCE_FILE "shadowmap.vert"
 #define PS_SHADOWMAP_SOURCE_FILE "shadowmap.frag"
@@ -93,7 +94,7 @@ int PipelineStateManager::Initialize() {
     pipelineState.bDepthWrite = true;
     pipelineState.stencilTestMode = STENCIL_TEST_MODE::NONE;
     pipelineState.cullFaceMode = CULL_FACE_MODE::BACK;
-    pipelineState.sampleCount = m_pApp->GetConfiguration().msaaSamples;
+    pipelineState.sampleCount = m_pApp->GetConfiguration().EffectiveSampleCount();
     pipelineState.a2vType = A2V_TYPES::A2V_TYPES_FULL;
     pipelineState.flag = PIPELINE_FLAG::NONE;
     RegisterPipelineState(pipelineState);
@@ -119,6 +120,18 @@ int PipelineStateManager::Initialize() {
         RegisterPipelineState(pipelineState);
         // Back to single-attachment defaults for the pipelines below.
         pipelineState.colorAttachmentCount = 1;
+        // K-33 deferred stage 4: the lighting resolve. It re-renders the scene
+        // batches into the final color target, so it needs the same vertex
+        // layout and a single attachment; the EQUAL depth test against the
+        // G-buffer's own depth keeps only the fragments that pass wrote, which
+        // is what excludes the background and the alpha-cutout holes.
+        pipelineState.pipelineStateName = "DEFERRED_LIGHTING";
+        pipelineState.pixelShaderName = PS_DEFERRED_LIGHT_SOURCE_FILE;
+        pipelineState.depthTestMode = DEPTH_TEST_MODE::EQUAL;
+        pipelineState.bDepthWrite = false;
+        RegisterPipelineState(pipelineState);
+        pipelineState.depthTestMode = DEPTH_TEST_MODE::LESS_EQUAL;
+        pipelineState.bDepthWrite = true;
     }
 
     pipelineState.pipelineStateName = "PBR BRDF CS";
@@ -173,7 +186,7 @@ int PipelineStateManager::Initialize() {
     pipelineState.depthTestMode = DEPTH_TEST_MODE::ALWAYS;
     pipelineState.bDepthWrite = true;
     pipelineState.pixelFormat = PIXEL_FORMAT::RGBA8;
-    pipelineState.sampleCount = m_pApp->GetConfiguration().msaaSamples;
+    pipelineState.sampleCount = m_pApp->GetConfiguration().EffectiveSampleCount();
     pipelineState.flag = PIPELINE_FLAG::DEBUG_DRAW;
     RegisterPipelineState(pipelineState);
 
@@ -198,7 +211,7 @@ int PipelineStateManager::Initialize() {
     pipelineState.pixelShaderName = PS_SKYBOX_SOURCE_FILE;
     pipelineState.depthTestMode = DEPTH_TEST_MODE::LESS_EQUAL;
     pipelineState.bDepthWrite = false;
-    pipelineState.sampleCount = m_pApp->GetConfiguration().msaaSamples;
+    pipelineState.sampleCount = m_pApp->GetConfiguration().EffectiveSampleCount();
     pipelineState.flag = PIPELINE_FLAG::NONE;
     RegisterPipelineState(pipelineState);
 

@@ -406,13 +406,25 @@ void OpenGLGraphicsManager::BeginPass(Frame& frame) {
     glViewport(0, 0, m_canvasWidth, m_canvasHeight);
 
     if (frame.clearRT) {
-        // Set the color to clear the screen to.
-        glClearColor(frame.clearColor[0], frame.clearColor[1], frame.clearColor[2],
-                    1.0f);
-
-        // Clear the screen and depth buffer.
-        glDepthMask(GL_TRUE);
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        if (frame.bGBuffer && frame.gbufferTextures.size() == 2) {
+            // K-33: per-attachment neutral clears, matching D3D12/Vulkan/Metal:
+            // no albedo, straight-up octahedral normal, zero rough/metal.
+            const float g0[] = {0.0f, 0.0f, 0.0f, 0.0f};
+            const float g1[] = {0.5f, 0.5f, 0.0f, 0.0f};
+            glClearBufferfv(GL_COLOR, 0, g0);
+            glClearBufferfv(GL_COLOR, 1, g1);
+        } else {
+            // Set the color to clear the screen to.
+            glClearColor(frame.clearColor[0], frame.clearColor[1],
+                         frame.clearColor[2], 1.0f);
+            glClear(GL_COLOR_BUFFER_BIT);
+        }
+        // K-33: a pass that reads the depth another pass wrote (the deferred
+        // lighting resolve) only clears color.
+        if (frame.clearDepth) {
+            glDepthMask(GL_TRUE);
+            glClear(GL_DEPTH_BUFFER_BIT);
+        }
     }
 }
 
