@@ -15,9 +15,9 @@ class SceneResourceLoader : public ISceneResourceLoader {
     // The reader must support concurrent binary reads during Load().
     explicit SceneResourceLoader(IAssetReader& assets) : m_Assets(assets) {}
     bool Load(Scene& scene) override;
+    std::shared_ptr<Image> LoadTextureImage(const std::string& name);
 
    private:
-    std::shared_ptr<Image> LoadImage(const std::string& name);
     std::shared_ptr<Image> GetFallbackImage();
 
     IAssetReader& m_Assets;

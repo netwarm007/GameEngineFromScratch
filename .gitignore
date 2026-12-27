@@ -73,6 +73,7 @@ External/*/astcenc
 CMakeFiles/
 
 Proprietary
+__pycache__/
 # CircleCI Smarter Testing local selection/impact state (never commit)
 .circleci/state*.json
 .circleci/impact*.json

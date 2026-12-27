@@ -262,6 +262,12 @@ ENDIF()
 add_dependencies(Viewer Engine_Asset)
 target_link_libraries(Viewer SplashSequence EngineEntry)
 
+if(WIN32 AND NOT CMAKE_CROSSCOMPILING AND TARGET CityBuildingStream)
+    target_sources(Viewer PRIVATE CityBuildingPreview.cpp)
+    target_compile_definitions(Viewer PRIVATE MYGE_CITY_BUILDING_PREVIEW)
+    target_link_libraries(Viewer CityBuildingStream)
+endif()
+
 if(VIEWER_RUNTIME_RHI)
     target_compile_definitions(Viewer PRIVATE MYGE_RUNTIME_RHI)
     target_link_libraries(Viewer RuntimeComposition)

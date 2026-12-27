@@ -286,7 +286,9 @@ void VulkanGraphicsManager::initializeGeometries(const Scene& scene) {
                 const auto found = std::find(names.begin(), names.end(), array.GetAttributeName());
                 if (found == names.end()) throw std::invalid_argument("Unsupported Vulkan scene vertex attribute");
                 const auto slot = static_cast<size_t>(found - names.begin());
-                if (vertices[slot] || array.GetDataType() != types[slot] ||
+                const bool packedLightingUV = slot == 2 &&
+                    array.GetDataType() == VertexDataType::kVertexDataTypeFloat4;
+                if (vertices[slot] || (!packedLightingUV && array.GetDataType() != types[slot]) ||
                     array.GetVertexCount() != mesh->GetVertexCount()) {
                     throw std::invalid_argument("Invalid Vulkan shared vertex stream layout");
                 }
@@ -303,6 +305,11 @@ void VulkanGraphicsManager::initializeGeometries(const Scene& scene) {
                     skinBuffers->memories[slot] = buffer.heap;
                     skinBuffers->sizes[slot] = size;
                     skinBuffers->propertySlots[index] = static_cast<int>(slot);
+                } else if (packedLightingUV) {
+                    std::vector<Vector2f> uv(array.GetVertexCount());
+                    const auto* src = static_cast<const float*>(array.GetData());
+                    for (size_t i = 0; i < uv.size(); ++i) uv[i] = {src[i * 4], src[i * 4 + 1]};
+                    vertices[slot] = UploadVertex(uv.data(), uv.size() * sizeof(Vector2f));
                 } else {
                     vertices[slot] = UploadVertex(array.GetData(), array.GetDataSize());
                 }
@@ -348,14 +355,17 @@ void VulkanGraphicsManager::initializeGeometries(const Scene& scene) {
                 batch->meshLOD = static_cast<uint32_t>(meshLod);
                 batch->node = node;
                 batch->modelMatrix = node->GetRenderTransform();
+                batch->ambientLightScale = node->AmbientLightScale();
+                batch->directionalLightScale = node->DirectionalLightScale();
                 const auto materialKey = node->GetMaterialRef(array.GetMaterialIndex());
+                const auto material = scene.GetMaterial(materialKey);
+                if (!material) throw std::runtime_error("Vulkan material reference is unresolved");
+                batch->emissionScale = material->EmissionScale();
                 if (const auto cached = material_map.find(materialKey); cached != material_map.end()) {
                     batch->material = cached->second;
                     m_Frames.front().batchContexts.push_back(std::move(batch));
                     continue;
                 }
-                const auto material = scene.GetMaterial(materialKey);
-                if (!material) throw std::runtime_error("Vulkan material reference is unresolved");
                 const auto& color = material->GetBaseColor();
                 batch->material.diffuseMap = MaterialTexture(color.ValueMap,
                     {Channel(color.Value[0]), Channel(color.Value[1]), Channel(color.Value[2]), Channel(color.Value[3])});

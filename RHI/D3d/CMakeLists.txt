@@ -7,6 +7,7 @@ add_library(D3dRHI
 
 target_link_libraries(D3dRHI
     Manager
+    Memory
     d3d12
     dxgi
     windowscodecs

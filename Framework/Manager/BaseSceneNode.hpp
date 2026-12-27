@@ -117,6 +117,10 @@ class BaseSceneNode : public TreeNode {
         MoveBy(distance[0], distance[1], distance[2]);
     }
 
+    void SetRuntimeTransform(const Matrix4X4f& transform) {
+        m_RuntimeTransform = transform;
+    }
+
     virtual Matrix3X3f GetLocalAxis() {
         return {{{1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}}};
     }

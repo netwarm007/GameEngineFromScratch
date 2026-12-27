@@ -14,7 +14,8 @@ void ShadowMapPass::Draw(Frame& frame) {
     uint32_t cube_shadowmap_index = 0;
 
     for (int32_t i = 0; i < frame.frameContext.numLights; i++) {
-        const auto& light = frame.lightInfo.lights[i];
+        auto& light = frame.lightInfo.lights[i];
+        if (!m_pGraphicsManager->SupportsGlazingShadows()) light.directionalGlazing[0] = 0.f;
 
         if (light.lightCastShadow) {
             TextureBase* pShadowmap;
@@ -75,6 +76,14 @@ void ShadowMapPass::Draw(Frame& frame) {
 
             m_pGraphicsManager->EndShadowMap(pShadowmap,
                                              light.lightShadowMapIndex, frame);
+            if (light.lightType == LightType::Infinity && light.directionalGlazing[0] > 0.f) {
+                const int32_t glazingLayer = light.lightShadowMapIndex + GfxConfiguration::kMaxGlobalShadowMapCount;
+                m_pGraphicsManager->BeginShadowMap(i, pShadowmap, glazingLayer, frame);
+                m_pGraphicsManager->SetPipelineState(pPipelineState, frame);
+                m_pGraphicsManager->DrawGlazingShadowBatch(frame);
+                m_pGraphicsManager->EndShadowMap(pShadowmap, glazingLayer, frame);
+                ++global_shadowmap_index;
+            }
         }
     }
 

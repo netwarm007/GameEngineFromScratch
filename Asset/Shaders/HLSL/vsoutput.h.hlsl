@@ -21,6 +21,7 @@ struct pbr_vert_output
     float3 v_tangent        : POSITION3;
     float3 camPos_tangent   : POSITION4;
     float3x3 TBN            : MATRIX0;
+    float2 bakedUV          : TEXCOORD1;
 };
 
 struct pos_only_vert_output

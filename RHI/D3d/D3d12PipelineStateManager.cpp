@@ -65,6 +65,7 @@ void D3d12PipelineStateManager::DestroyPipelineState(
         dynamic_cast<D3d12PipelineState*>(&pipelineState);
 
     SafeRelease(&pPipelineState->pipelineState);
+    pPipelineState->transparentPipelineState.Reset();
     SafeRelease(&pPipelineState->rootSignature);
     delete[] static_cast<const uint8_t*>(pPipelineState->vertexShaderByteCode.pShaderBytecode);
     delete[] static_cast<const uint8_t*>(pPipelineState->pixelShaderByteCode.pShaderBytecode);

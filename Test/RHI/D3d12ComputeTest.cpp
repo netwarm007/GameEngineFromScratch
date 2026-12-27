@@ -48,8 +48,8 @@ bool TestPointShadowDirections() {
 
 int main(int argc, char** argv) {
     if (!TestPointShadowDirections()) return 1;
-    if (argc != 4) {
-        std::cerr << "Expected the compiled BRDF, mipmap and shadow coordinate shader paths\n";
+    if (argc != 5) {
+        std::cerr << "Expected the compiled BRDF, mipmap, shadow coordinate and LTC shader paths\n";
         return 1;
     }
 
@@ -421,6 +421,64 @@ int main(int argc, char** argv) {
         std::cerr << "Compressed mipmap readback failed\n";
         valid = false;
     }
+
+    std::ifstream ltcInput(argv[4], std::ios::binary);
+    std::vector<char> ltcShaderData((std::istreambuf_iterator<char>(ltcInput)),
+                                    std::istreambuf_iterator<char>());
+    if (ltcShaderData.empty()) {
+        std::cerr << "Could not read the LTC integration test shader\n";
+        return 1;
+    }
+    D3D12_SHADER_BYTECODE ltcShader{ltcShaderData.data(),
+                                   ltcShaderData.size()};
+    auto* ltcRoot = rhi.CreateRootSignature(ltcShader);
+    D3D12_COMPUTE_PIPELINE_STATE_DESC ltcPipelineDesc{};
+    ltcPipelineDesc.pRootSignature = ltcRoot;
+    ltcPipelineDesc.CS = ltcShader;
+    auto* ltcPipeline = rhi.CreateComputePipeline(ltcPipelineDesc);
+    rhi.BeginCompute();
+    rhi.SetComputePipelineState(ltcPipeline, ltcRoot);
+    rhi.BindComputeTexture(texture, descriptors);
+    rhi.Dispatch(1, 1, 1);
+    rhi.EndCompute(texture);
+
+    device->GetCopyableFootprints(&desc, 0, 1, 0, &layout, &rows, &rowSize,
+                                  &readbackSize);
+    if (FAILED(allocator->Reset()) || FAILED(list->Reset(allocator, nullptr))) {
+        return 1;
+    }
+    src.pResource = texture;
+    src.SubresourceIndex = 0;
+    dst.PlacedFootprint = layout;
+    list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+    if (FAILED(list->Close())) return 1;
+    queue->ExecuteCommandLists(1, lists);
+    if (FAILED(queue->Signal(fence, 10)) ||
+        FAILED(fence->SetEventOnCompletion(10, event)) ||
+        WaitForSingleObject(event, INFINITE) != WAIT_OBJECT_0) {
+        std::cerr << "LTC integration readback synchronization failed\n";
+        return 1;
+    }
+    if (FAILED(readback->Map(0, nullptr, &data))) return 1;
+    const auto* degenerateRow = reinterpret_cast<const float*>(
+        static_cast<const uint8_t*>(data) + layout.Offset);
+    valid = valid && std::isfinite(degenerateRow[0]) &&
+            std::abs(degenerateRow[0]) < 1e-7f &&
+            std::isfinite(degenerateRow[1]) && degenerateRow[1] > 0.0f &&
+            std::isfinite(degenerateRow[2]) && degenerateRow[2] > 0.0f &&
+            std::isfinite(degenerateRow[3]) &&
+            std::abs(degenerateRow[2] - degenerateRow[3]) < 1e-4f;
+    const auto* clippingRow = reinterpret_cast<const float*>(
+        static_cast<const uint8_t*>(data) + layout.Offset +
+        layout.Footprint.RowPitch);
+    valid = valid && std::isfinite(clippingRow[0]) &&
+            std::abs(clippingRow[0]) > 1e-7f &&
+            std::isfinite(clippingRow[1]) &&
+            std::abs(clippingRow[1]) < 1e-7f;
+    valid = valid && clippingRow[2] == 1.0f && clippingRow[3] == 1.0f;
+    readback->Unmap(0, nullptr);
+    SafeRelease(&ltcPipeline);
+    SafeRelease(&ltcRoot);
 
     SafeRelease(&mipPipeline);
     SafeRelease(&mipRoot);

@@ -4,7 +4,11 @@
 namespace My {
 class GeometrySubPass : public BaseSubPass {
    public:
-    using BaseSubPass::BaseSubPass;
+    GeometrySubPass(IGraphicsManager* graphics, IPipelineStateManager* pipelines, bool transparent = false)
+        : BaseSubPass(graphics, pipelines), m_Transparent(transparent) {}
     void Draw(Frame& frame) final;
+
+   private:
+    bool m_Transparent;
 };
 }  // namespace My

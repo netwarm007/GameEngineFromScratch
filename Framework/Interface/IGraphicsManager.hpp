@@ -22,12 +22,17 @@ _Interface_ IGraphicsManager : _inherits_ IFrameModule {
     virtual IRhiSelectionProvider* GetRhiSelectionProvider() { return nullptr; }
 
     virtual void ResizeCanvas(int32_t width, int32_t height) = 0;
+    virtual double GetCanvasAspectRatio() const { return 0; }
 
     virtual void SetPipelineState(
         const std::shared_ptr<PipelineState>& pipelineState,
         const Frame& frame) = 0;
 
     virtual void DrawBatch(const Frame& frame) = 0;
+    virtual void DrawTransparentBatch(const Frame&, const std::shared_ptr<PipelineState>&) {}
+    virtual bool SupportsGlazingShadows() const { return false; }
+    virtual bool SupportsAreaLightShadows() const { return false; }
+    virtual void DrawGlazingShadowBatch(const Frame&) {}
 
     virtual void BeginPass(Frame& frame) = 0;
     virtual void EndPass(Frame& frame) = 0;

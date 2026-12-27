@@ -239,22 +239,24 @@ class DdsParser : _implements_ ImageParser {
                     img.compressed = false;
                     img.is_float = true;
                     img.pixel_format = PIXEL_FORMAT::RGBA16;
-                    if (img.bitcount != 64) {
+                    if (rgb_bit_count != 0 && rgb_bit_count != 64) {
                         std::cerr << "Invalid DDS bit count: "
                                   << rgb_bit_count << std::endl;
                         return img;
                     }
+                    img.bitcount = 64;
                     break;
                 case MY_D3DFMT::D3DFMT_A32B32G32R32F:
                     std::cerr << "D3DFMT_A32B32G32R32F" << std::endl;
                     img.compressed = false;
                     img.is_float = true;
                     img.pixel_format = PIXEL_FORMAT::RGBA32;
-                    if (img.bitcount != 128) {
+                    if (rgb_bit_count != 0 && rgb_bit_count != 128) {
                         std::cerr << "Invalid DDS bit count: "
                                   << rgb_bit_count << std::endl;
                         return img;
                     }
+                    img.bitcount = 128;
                     break;
                 default:
                     std::cerr << "Compressed: ";

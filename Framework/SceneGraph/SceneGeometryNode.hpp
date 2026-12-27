@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <optional>
 #include <string>
 #include <utility>
@@ -6,6 +7,7 @@
 #include "BaseSceneNode.hpp"
 
 namespace My {
+class SceneObjectTexture;
 class SceneGeometryNode : public SceneNode<SceneObjectGeometry> {
     using SceneNodeType = SceneNode<SceneObjectGeometry>;
    protected:
@@ -16,6 +18,12 @@ class SceneGeometryNode : public SceneNode<SceneObjectGeometry> {
     std::string m_VegetationSpeciesId;
     std::optional<Matrix4X4f> m_SimulationTransform;
     bool m_PhysicsEnabled{true};
+    float m_AmbientLightScale{1.f};
+    float m_DirectionalLightScale{1.f};
+    std::array<std::shared_ptr<SceneObjectTexture>, 4> m_BakedLightMaps;
+    std::array<float, 4> m_BakedLightScales{};
+    std::shared_ptr<SceneObjectTexture> m_DoorWindowMap;
+    float m_DoorWindowScale{};
 
    protected:
     void dump(std::ostream& out) const override {
@@ -44,6 +52,23 @@ class SceneGeometryNode : public SceneNode<SceneObjectGeometry> {
     bool MotionBlur() const { return m_bMotionBlur; };
     void SetPhysicsEnabled(bool enabled) { m_PhysicsEnabled = enabled; }
     bool PhysicsEnabled() const { return m_PhysicsEnabled; }
+    void SetEnvironmentLightScale(float ambient, float directional) {
+        m_AmbientLightScale = ambient;
+        m_DirectionalLightScale = directional;
+    }
+    [[nodiscard]] float AmbientLightScale() const { return m_AmbientLightScale; }
+    [[nodiscard]] float DirectionalLightScale() const { return m_DirectionalLightScale; }
+    void SetBakedLighting(const std::array<std::shared_ptr<SceneObjectTexture>, 4>& maps,
+                          const std::array<float, 4>& scales) {
+        m_BakedLightMaps = maps;
+        m_BakedLightScales = scales;
+    }
+    [[nodiscard]] const auto& BakedLightMaps() const { return m_BakedLightMaps; }
+    [[nodiscard]] const auto& BakedLightScales() const { return m_BakedLightScales; }
+    void SetDoorWindowMap(const std::shared_ptr<SceneObjectTexture>& map) { m_DoorWindowMap = map; }
+    void SetDoorWindowScale(float scale) { m_DoorWindowScale = scale; }
+    [[nodiscard]] const auto& DoorWindowMap() const { return m_DoorWindowMap; }
+    [[nodiscard]] float DoorWindowScale() const { return m_DoorWindowScale; }
     using SceneNodeType::AddSceneObjectRef;
     void AddMaterialRef(const std::string& key) { m_Materials.push_back(key); };
     void AddMaterialRef(const std::string&& key) {

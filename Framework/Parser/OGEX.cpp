@@ -2,6 +2,7 @@
 
 #include "OGEX.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <iostream>
@@ -277,18 +278,73 @@ bool ParseAtten(const OGEX::AttenStructure& atten, SceneObjectLight& light) {
 
 bool ParseLightExtension(const OGEX::ExtensionStructure& extension,
                          SceneObjectLight& light) {
-    if (extension.GetApplicationString() != "MyGameEngine" ||
-        extension.GetTypeString() != "area_light") {
-        return true;
-    }
-    auto* area = dynamic_cast<SceneObjectAreaLight*>(&light);
+    if (extension.GetApplicationString() != "MyGameEngine") return true;
+
     const auto* data = Cast<ODDL::DataStructure<ODDL::FloatDataType>>(
         extension.GetFirstCoreSubnode());
-    if (!area || !data || data->GetDataElementCount() != 2 ||
-        !AllFinite(&data->GetDataElement(0), 2)) {
+    if (extension.GetTypeString() == "area_light") {
+        auto* area = dynamic_cast<SceneObjectAreaLight*>(&light);
+        if (!area || !data) return false;
+        const auto count = data->GetDataElementCount();
+        if ((count != 2 && count != 3) ||
+            !AllFinite(&data->GetDataElement(0), count)) {
+            return false;
+        }
+        area->SetDimension({data->GetDataElement(0), data->GetDataElement(1)});
+        if (count == 3) {
+            const auto scale = data->GetDataElement(2);
+            if (scale < 0.f) return false;
+            area->SetRadianceScale(scale);
+        }
+        return true;
+    }
+
+    if (extension.GetTypeString() != "area_light_bezier") return true;
+    auto* area = dynamic_cast<SceneObjectAreaLight*>(&light);
+    if (!area || !data) return false;
+
+    constexpr int32_t kValuesPerCurve = 8;
+    constexpr int32_t kMaxCurvesPerContour = 256;
+    const int32_t count = data->GetDataElementCount();
+    if (count <= 0 || count % kValuesPerCurve != 0 ||
+        count / kValuesPerCurve > kMaxCurvesPerContour ||
+        !AllFinite(&data->GetDataElement(0), static_cast<size_t>(count))) {
         return false;
     }
-    area->SetDimension({data->GetDataElement(0), data->GetDataElement(1)});
+
+    std::vector<AreaLightBezierSegment2D> contour(
+        static_cast<size_t>(count / kValuesPerCurve));
+    float coordinateScale = 1.0f;
+    for (int32_t i = 0; i < count; ++i) {
+        coordinateScale =
+            (std::max)(coordinateScale, std::abs(data->GetDataElement(i)));
+    }
+    const float continuityTolerance = coordinateScale * 1.0e-4f;
+    const auto endpointsMatch = [continuityTolerance](const Vector2f& a,
+                                                       const Vector2f& b) {
+        return std::hypot(a[0] - b[0], a[1] - b[1]) <= continuityTolerance;
+    };
+    for (size_t curve = 0; curve < contour.size(); ++curve) {
+        for (size_t point = 0; point < 4; ++point) {
+            const size_t element = curve * kValuesPerCurve + point * 2;
+            contour[curve].controlPoints[point] = {
+                data->GetDataElement(static_cast<int32_t>(element)),
+                data->GetDataElement(static_cast<int32_t>(element + 1))};
+        }
+        if (curve > 0 &&
+            !endpointsMatch(contour[curve - 1].controlPoints[3],
+                            contour[curve].controlPoints[0])) {
+            return false;
+        }
+    }
+    if (!endpointsMatch(contour.back().controlPoints[3],
+                        contour.front().controlPoints[0])) {
+        return false;
+    }
+
+    // Curve order carries contour orientation; reversing a hole makes its
+    // signed LTC integral subtract from the outer contour.
+    area->AddBezierContour(std::move(contour));
     return true;
 }
 

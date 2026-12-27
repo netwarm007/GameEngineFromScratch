@@ -21,6 +21,8 @@ class SceneManager : _implements_ ISceneManager {
     int LoadScene(const char* scene_file_name) override;
     int LoadVegetationSpecies(const char* catalog_file_name,
                               const char* species_id) override;
+    // The caller supplies a fully prepared scene; publication does not load assets.
+    void PublishScene(std::shared_ptr<Scene> scene);
 
     uint64_t GetSceneRevision() const override { return m_nSceneRevision; }
 

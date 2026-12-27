@@ -14,6 +14,16 @@ namespace My {
 struct SkinnedVertexStreams;
 struct DrawFrameContext : PerFrameConstants, frame_textures {};
 
+struct FrameCpuTimings {
+    double sceneResourcesMs = 0;
+    double sceneSetupMs = 0;
+    double lightingSetupMs = 0;
+    double materialTextureUploadMs = 0;
+    double drawRecordMs = 0;
+    double endFrameMs = 0;
+    double beforePresentMs = 0;
+};
+
 struct DrawBatchContext : PerBatchConstants {
     int32_t batchIndex{0};
     uint32_t meshLOD{0};
@@ -23,6 +33,7 @@ struct DrawBatchContext : PerBatchConstants {
     std::shared_ptr<const std::vector<std::array<float, 16>>>
         vegetationInstanceTransforms;
 
+    [[nodiscard]] virtual bool SupportsBakedLight() const { return false; }
     virtual ~DrawBatchContext() = default;
 };
 
@@ -38,6 +49,7 @@ struct Frame : global_textures {
     DrawFrameContext frameContext;
     std::vector<std::shared_ptr<DrawBatchContext>> batchContexts;
     LightInfo lightInfo;
+    std::vector<AreaLightBezierSegment> areaLightBezierSegments;
     Vector3f clearColor {0.2f, 0.3f, 0.4f};
     // Borrowed from GraphicsManager; depth and MSAA targets are shared by frames.
     std::vector<Texture2D> colorTextures;
@@ -52,6 +64,8 @@ struct Frame : global_textures {
     std::vector<InstanceTransformRange> instanceTransformRanges;
     std::vector<std::shared_ptr<const std::vector<std::array<float, 16>>>>
         batchInstanceTransforms;
+    bool sceneTransitionFrame = false;
+    FrameCpuTimings cpuTimings;
 };
 
 inline bool PrepareFrameInstanceTransformData(Frame& frame,

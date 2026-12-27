@@ -1,9 +1,13 @@
 #include "GraphicsManager.hpp"
 
+#include <chrono>
+#include <cstdlib>
 #include <cstring>
 #include <cmath>
 #include <iostream>
 #include <string>
+#include <utility>
+
 
 #include "BRDFIntegrator.hpp"
 #include "ISceneManager.hpp"
@@ -77,6 +81,18 @@ void GraphicsManager::Finalize() {
 }
 
 void GraphicsManager::Tick() {
+    const bool traceCityTiming = std::getenv("GEFS_TRACE_CITY_TIMING") != nullptr;
+    const auto tickStarted = traceCityTiming ? std::chrono::steady_clock::now()
+                                             : std::chrono::steady_clock::time_point{};
+    const auto elapsedMs = [](auto started) {
+        return std::chrono::duration<double, std::milli>(
+                   std::chrono::steady_clock::now() - started)
+            .count();
+    };
+    auto& frame = m_Frames[m_nFrameIndex];
+    frame.sceneTransitionFrame = false;
+    frame.cpuTimings = {};
+
     auto* pSceneManager = m_pSceneManager;
     if (pSceneManager) {
         auto rev = pSceneManager->GetSceneRevision();
@@ -89,12 +105,18 @@ void GraphicsManager::Tick() {
         }
         assert(m_nSceneRevision <= rev);
         if (m_nSceneRevision < rev) {
-            EndScene();
-            cerr << "[GraphicsManager] Detected Scene Change, reinitialize "
-                    "buffers "
-                    "..."
-                 << endl;
-            BeginScene(*scene);
+            const auto resourcesStarted = traceCityTiming ? std::chrono::steady_clock::now()
+                                                          : std::chrono::steady_clock::time_point{};
+            if (!UpdateSceneResources(*scene)) {
+                EndScene();
+                cerr << "[GraphicsManager] Detected Scene Change, reinitialize buffers ..."
+                     << endl;
+                BeginScene(*scene);
+            }
+            if (traceCityTiming) {
+                frame.cpuTimings.sceneResourcesMs = elapsedMs(resourcesStarted);
+            }
+            frame.sceneTransitionFrame = scene->TransitionMetrics.has_value();
             m_nSceneRevision = rev;
             for (auto& frame : m_Frames) {
                 frame.sceneResourceRevision = rev;
@@ -116,10 +138,17 @@ void GraphicsManager::Tick() {
         ImGui::GetIO().DeltaTime = 1.0f / 60.0f;
     }
     ImGui::NewFrame();
+    const auto drawStarted = traceCityTiming ? std::chrono::steady_clock::now()
+                                             : std::chrono::steady_clock::time_point{};
     Draw();
+    if (traceCityTiming) frame.cpuTimings.drawRecordMs = elapsedMs(drawStarted);
     ImGui::EndFrame();
     ImGui::Render();
+    const auto endFrameStarted = traceCityTiming ? std::chrono::steady_clock::now()
+                                                  : std::chrono::steady_clock::time_point{};
     EndFrame(m_Frames[m_nFrameIndex]);
+    if (traceCityTiming) frame.cpuTimings.endFrameMs = elapsedMs(endFrameStarted);
+    if (traceCityTiming) frame.cpuTimings.beforePresentMs = elapsedMs(tickStarted);
 
     Present();
 
@@ -214,6 +243,15 @@ void GraphicsManager::ResizeCanvas(int32_t width, int32_t height) {
 bool GraphicsManager::UpdateConstants() {
     // update scene object position
     auto& frame = m_Frames[m_nFrameIndex];
+    const bool traceCityTiming = std::getenv("GEFS_TRACE_CITY_TIMING") != nullptr;
+    const auto setupStarted = traceCityTiming ? std::chrono::steady_clock::now()
+                                              : std::chrono::steady_clock::time_point{};
+    const auto elapsedMs = [](auto started) {
+        return std::chrono::duration<double, std::milli>(
+                   std::chrono::steady_clock::now() - started)
+            .count();
+    };
+
     std::unordered_map<
         const SceneGeometryNode*,
         std::unordered_map<uint32_t, std::shared_ptr<SkinnedVertexStreams>>>
@@ -238,6 +276,16 @@ bool GraphicsManager::UpdateConstants() {
             pDbc->vegetationWindMode =
                 static_cast<uint32_t>(species->second.wind);
         }
+        const float ambient = pDbc->node->AmbientLightScale();
+        pDbc->ambientLightScale = pDbc->SupportsBakedLight() ? std::min(.025f, ambient) : ambient;
+        pDbc->directionalLightScale = pDbc->node->DirectionalLightScale();
+        const auto& bake = pDbc->node->BakedLightScales();
+        pDbc->bakedSkyScale = pDbc->SupportsBakedLight() ? bake[0] : 0.f;
+        pDbc->bakedDayBounceScale = pDbc->SupportsBakedLight() ? bake[1] : 0.f;
+        pDbc->bakedFixtureBounceScale = pDbc->SupportsBakedLight() ? bake[2] : 0.f;
+        pDbc->bakedSunBounceScale = pDbc->SupportsBakedLight() ? bake[3] : 0.f;
+        pDbc->doorWindowScale = pDbc->material.doorWindowDelta.buff && pDbc->bakedSkyScale > 0.f
+            ? pDbc->node->DoorWindowScale() : 0.f;
         if (!frame.scene) continue;
         const auto geometry = frame.scene->GetGeometry(pDbc->node->GetSceneObjectRef());
         const auto mesh =
@@ -259,7 +307,9 @@ bool GraphicsManager::UpdateConstants() {
     }
 
     // Generate the view matrix based on the camera's position.
-    if (!CalculateCameraMatrix()) return false;
+    const bool cameraReady = CalculateCameraMatrix();
+    if (traceCityTiming) frame.cpuTimings.sceneSetupMs = elapsedMs(setupStarted);
+    if (!cameraReady) return false;
     const std::chrono::duration<float> windElapsed =
         std::chrono::steady_clock::now() - m_WindStartPoint;
     frame.frameContext.vegetationWindPhase =
@@ -286,7 +336,11 @@ bool GraphicsManager::UpdateConstants() {
                   << instanceTransformError << '\n';
         return false;
     }
-    return CalculateLights();
+    const auto lightingStarted = traceCityTiming ? std::chrono::steady_clock::now()
+                                                 : std::chrono::steady_clock::time_point{};
+    const bool lightsReady = CalculateLights();
+    if (traceCityTiming) frame.cpuTimings.lightingSetupMs = elapsedMs(lightingStarted);
+    return lightsReady;
 }
 
 void GraphicsManager::Draw() {
@@ -330,6 +384,7 @@ bool GraphicsManager::CalculateLights() {
         return false;
     }
     frame.lightInfo = lighting.lightInfo;
+    frame.areaLightBezierSegments = std::move(lighting.areaLightBezierSegments);
     frame.frameContext.numLights = lighting.numLights;
     frame.frameContext.clip_space_type = lighting.clipSpaceType;
     return true;
@@ -354,9 +409,10 @@ void GraphicsManager::BeginScene(const Scene& scene) {
 
     // generate global shadow map array
     if (!m_Frames[0].frameContext.globalShadowMap.handler) {
-        m_Frames[0].frameContext.globalShadowMap.width = GfxConfiguration::kShadowMapWidth;
-        m_Frames[0].frameContext.globalShadowMap.height = GfxConfiguration::kShadowMapHeight;
-        m_Frames[0].frameContext.globalShadowMap.size = GfxConfiguration::kMaxShadowMapCount;
+        const bool glazing = SupportsGlazingShadows();
+        m_Frames[0].frameContext.globalShadowMap.width = glazing ? 1536 : GfxConfiguration::kShadowMapWidth;
+        m_Frames[0].frameContext.globalShadowMap.height = glazing ? 1536 : GfxConfiguration::kShadowMapHeight;
+        m_Frames[0].frameContext.globalShadowMap.size = GfxConfiguration::kMaxGlobalShadowMapCount * (glazing ? 2 : 1);
         m_Frames[0].frameContext.globalShadowMap.pixel_format = PIXEL_FORMAT::D32;
         GenerateTextureArray(m_Frames[0].frameContext.globalShadowMap);
     }

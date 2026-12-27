@@ -23,6 +23,8 @@ class SceneObjectMaterial : public BaseSceneObject {
     Color m_Transparency;
     Color m_Emission;
     Parameter m_Height;
+    bool m_AlphaBlended = false;
+    float m_EmissionScale = 0.f;
 
    public:
     SceneObjectMaterial()
@@ -49,6 +51,10 @@ class SceneObjectMaterial : public BaseSceneObject {
     [[nodiscard]] const Parameter& GetAO() const { return m_AmbientOcclusion; }
     [[nodiscard]] const Parameter& GetHeight() const { return m_Height; }
     [[nodiscard]] const Normal& GetNormal() const { return m_Normal; }
+    [[nodiscard]] bool AlphaBlended() const { return m_AlphaBlended; }
+    void SetAlphaBlended(bool blend) { m_AlphaBlended = blend; }
+    [[nodiscard]] float EmissionScale() const { return m_EmissionScale; }
+    void SetEmissionScale(float scale) { m_EmissionScale = scale; }
     std::array<std::shared_ptr<SceneObjectTexture>, 11> GetTextures() const {
         return {m_BaseColor.ValueMap, m_Specular.ValueMap,
                 m_SpecularPower.ValueMap, m_Emission.ValueMap,
