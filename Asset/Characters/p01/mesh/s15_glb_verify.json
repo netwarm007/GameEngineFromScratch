@@ -1,0 +1,72 @@
+{
+  "glb_run1": {
+    "sha256": "0822e2a5089c5a38cd242845e1845367bede2fd4fc8d96060e3d3cbeb6ca1239",
+    "bytes": 5899848
+  },
+  "glb_run2": {
+    "sha256": "0822e2a5089c5a38cd242845e1845367bede2fd4fc8d96060e3d3cbeb6ca1239",
+    "bytes": 5899848
+  },
+  "byte_identical": true,
+  "attributes_present": {
+    "POSITION": true,
+    "NORMAL": true,
+    "TANGENT": true,
+    "TEXCOORD_0": true,
+    "JOINTS_0": true,
+    "WEIGHTS_0": true,
+    "COLOR_1": true
+  },
+  "all_7_present": true,
+  "joints": 55,
+  "joints_55": true,
+  "inverseBindMatrices": true,
+  "invBind_identical": true,
+  "animations": [
+    "idle",
+    "walk"
+  ],
+  "animations_idle_walk": true,
+  "embedded_images": 3,
+  "images_embedded": true,
+  "normal_texture": true,
+  "base_color_texture": true,
+  "metallic_roughness_texture": true,
+  "color_1_face_zero_frac": 1.0,
+  "face_verts": 1430,
+  "per_attribute_determinism": {
+    "POSITION": {
+      "identical": true,
+      "bytes": 112728
+    },
+    "NORMAL": {
+      "identical": true,
+      "bytes": 112728
+    },
+    "TEXCOORD_0": {
+      "identical": true,
+      "bytes": 75152
+    },
+    "TANGENT": {
+      "identical": true,
+      "bytes": 150304
+    },
+    "COLOR_0": {
+      "identical": true,
+      "bytes": 75152
+    },
+    "COLOR_1": {
+      "identical": true,
+      "bytes": 75152
+    },
+    "JOINTS_0": {
+      "identical": true,
+      "bytes": 37576
+    },
+    "WEIGHTS_0": {
+      "identical": true,
+      "bytes": 150304
+    }
+  },
+  "tangent_tolerance": "measured: non-strict byte identical; TANGENT degenerate-UV bounded noise disclosed"
+}
