@@ -119,3 +119,49 @@
 - **v31 定案（用户 12-27 批准）**：生产路由 `R2v2b→H3.1 原生 quad(35)→AutoRig(25)→S4`；**影响骨门 ≤2→≤4**（工业标准，批准人=用户，2026-12-27）；**门诚实性条款**：数值门必附证据图（IoU 红绿叠加/臂角标注线/pose 热区特写/白模突量），不得只报数字。PBR 直出 H3.1(45)=中（脸 3/10 需 decal、服装 6/10 可用 PBR、金属度伪影确认 metallic 贴图 max0.89 肤区渗漏→肤材质 metallic=0+roughness↑）；贴花管线不可全砍，脸 decal 保留。AutoRig 输出三角化、41 骨含 twist、rest-pose A-pose ~11–14°；rig-map v2 草案 24 直映+18 twist 砍（`s12/autorig_h31_analysis.json`）。
 - **原生 Tripo3D API 备选（key 已接入，冒烟通过）**：Base openapi.tripo3d.com/v3，**P2-20260801 原生 quad≤25k 面**（百炼缺的 Smart Mesh），7 天产物保留（百炼 2h），rig v3.0-20260909 支持 **vrm/unity/unreal/actorcore** 引擎规范（免手工 rig-map）。价目：P2 多视图+quad=100 积分（H3.1 的 2.85×）、auto-rig 25、retopo 30/10、convert 5/10（两边 1 积分=¥0.07 同值直比）。**API 无免费额度**（Studio 网页 tier 的月 300 积分不适用 API），当前原生余额 0，P2 试验待充值裁定。客户端 `s12/native_tripo.py` + 端点速查 `s12/native_tripo_endpoints.md`。
 - **v33 混合路由定案（用户批准，实测最优）**：`R2v2b→百炼 H3.1+quad+smart(35)→上传原生 /files→原生 rig v3.0 vrm(25)→S4`。P2 几何不转产（非流形 50/边界 1138/剪影 0.850 劣于 H3.1 0/56/0.908，价 2.85×）；原生 rig v3.0 vrm 同价 25 更优（VRM 标准 55 骨含手指、保 quad、臂 pose 热区 0.42–0.54%/stretch1.82 胜百炼 AutoRig 2.8%/7.9 与 P2-VRM 0.72%/3.18）。混合件 quad 保 6761、零权 0/Σw≈1/max4。VRM→21 骨映射定稿 `s12/vrmskeleton_rig_map.json`；S4 入口清单 `s12/S4_entry_checklist.md`。钱包分账（订阅 Studio/API 独立充值 ¥42=600）+商用许可见 S3 §5.1/§14.2。
+
+## 8. 最终生产路线定案（v39–s15，用户 12-27 22:05 终裁通过）
+
+**§7 的混合路由（v33）与部件平涂管线（v41–v46）均被用户终裁取代。最终路线 = Tripo 原厂整套。**
+
+### 8.1 最终路线（p01 交付件 s15）
+
+`R2v2b 三视 → Tripo H3.1 多图+quad+smart_low_poly+texture+pbr 一次直出（原厂 PBR 单 mesh）→ 肤 metallic 修（唯一贴图调整）→ 原生 rig v3.0 spec=vrm（VRM 55 骨全量保留）→ idle/walk 程序化动画 → COLOR_1 勾线顶点色 → p01.glb 确定性导出`
+
+- **几何+贴图原厂原样**：不做平涂/贴花/转移/重展 UV。原厂 PBR（baseColor/normal/metallicRoughness）质量远胜自研平涂+贴花管线（用户目视裁定"质量差异太大，采用原厂贴图"）。
+- **VRM 55 骨标准**（用户 21:32 改 B 取代 S2 冻结的 21 骨模板）：保留 Tripo rig v3.0 输出的 55 骨全量（30 手指+2 眼+twist），引擎侧 VRM humanoid 自动映射，S5/S6 契约随之按 VRM-55 写。`skeleton_spec=VRM-1.0-55bones`。
+- **肤材质修**：metallic 贴图肤区渗漏（max 0.357）→0、roughness≥0.85（教程面部金属反光案）；其余原厂贴图不动。
+- **勾线顶点色 COLOR_1**：crease≥40°=1、脸/眼=0（干净脸罩）、软体 0.5；S6 npr.vert inverted-hull 线宽契约输入。
+- **顶点冻结**：原厂 sculpt 零编辑；局部几何编辑需用户授权（修 19 内部非流形时授权，位移 0/+35 原位复制顶点）。
+- **交付件**：`build-nprcheck/s15/p01.glb`（七属性+55 joints+invBind+三嵌 PBR+idle/walk+COLOR_1），两跑严格字节 identical（TANGENT 自算确定性算法）。
+
+### 8.2 废弃路线留档（不复现不续迭代）
+
+- **自研壳迭代收敛**（v26–v28）：marching-cubes voxel 壳向图生3D 收敛，白模验收暴露 relief 丢失/阶梯毛刺，废弃。
+- **H3.1 单网格+AutoRig 混合路由**（v33–v39）：剪影 IoU 0.908<0.95 门、跨件贴图转移错位（chk_tex 教训），被原厂整套取代。
+- **部件平涂管线**（v41–v46+S4 纠正）：H3.5 generate_parts 分件→语义缝合→腿袜靴三段切→按部件平涂+贴花。用户目视"越改越糟糕"，整体废弃留档 `s14/`。
+
+### 8.3 方法论教训（今日核心收获）
+
+1. **简单事情简单做**：Tripo 原厂图生3D+PBR+rig 一条龙质量够好时，**直接采用原厂整套**，不在下游叠加自研平涂/贴花/收敛管线（每层都在补上一层的漏，越改越糟）。
+2. **有独立几何部件就直接按部件定位涂色**，不靠 planar 投影猜位（眼/眉/睫/纽扣/徽章都有独立 mesh，投影到凹陷/突起必然糊）。部件平涂管线虽废弃，此原则若将来需局部补色仍适用。
+3. **UV 以部件为单位展开**（组内 seam、组间不共享岛），禁 merge 后整体 Smart UV（18789 碎岛=脸碎岛/黑三角/定位乱总根因）。
+4. **跨件贴图转移=错位隐患**（不同 seed/拓扑的件之间搬贴图，chk_tex 教训）；要么同件自烘，要么原厂整套。
+5. **顶点冻结令**：建模定稿后任何工序不许改顶点坐标（只许 rig 权重/UV/贴图像素/顶点色/动画关键帧）；局部修复需显式授权+位移量化。
+6. **门诚实性+账面无乐观**：数值门必附证据图；披露口径按实测（TANGENT 1-ULP 乐观标→实测 6711 ULP 纠正）；known-issue 显式挂账 must_not_evaporate，不在终稿蒸发。
+7. **Blender 预览≠引擎最终**：Freestyle 勾线伪影（靴黑碎片）是预览独有，引擎 inverted-hull 机制不同，S6 同源验收确认。
+8. **看图验收优先**：白模三视（形）→特写（面）→IoU（护栏）；IoU 过了不代表能用（对台阶/小起伏不敏感）。
+
+### 8.4 流程纪律（用户 12-27 立）
+
+- **闸口纪律恢复**：放行/路线改道/预算/口径四类指令一律停点报司需候呈报，仅已批路线内参数级返工可自跑。
+- **用户预审**：本任务送司需裁定/呈报前，先报用户审查，用户点头后才发司需。
+- **终放 wait_user**：闸口5 终放前证据包+人审包 v6 呈用户，用户点头才算收口；此前不写"整体完成/试点收口"。
+
+### 8.5 已知残余（S4.5/S6，显式挂账）
+
+- 脸 UV 39 岛非单岛（原厂单 mesh，全 mesh 118 岛远优旧 18789）；
+- 靴勾线伪影（preview-only/defer-S6，Blender Freestyle 独有，引擎 inverted-hull 待 S6 实测）；
+- 裙摆 stride 撕裂（walk-vs-腰转绑定冲突，实际动画 spine±2° 不受影响，需正式服装绑定）；
+- 21 骨 LBS 热区（肩帽/腋窝/袖手/颈根，twist 骨/矫正形根治）；
+- 法线高模源 Ultra 烘焙（原厂 normal 已用，Ultra 备选谱系调用法已验证：须基于 generation task_id 非 raw upload）。
