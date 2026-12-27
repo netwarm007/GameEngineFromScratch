@@ -1638,9 +1638,13 @@ class Building:
         self.box("shell", *self.walkup_street_planter, "basalt")
         self.box("shell", (13.09, -1.21, .46), (13.96, -.29, .47), "soil")
         # K-41 shrub-rounded sits on the planter soil, inside the planter
-        # footprint and clear of the outside walking sweep.
+        # footprint and clear of the outside walking sweep.  The catalog mesh
+        # keeps its authored origin above the lowest twigs, so ground the
+        # visible bounds (origin - scale * mesh-min-z) on the soil top.
+        from .vegetation import load_species
+        mesh_min_z = load_species("shrub-rounded").bounds[0][2]
         self.vegetation.append(VegetationPlacement(
-            "shrub-rounded", (13.525, -.75, .47), scale=.29))
+            "shrub-rounded", (13.525, -.75, .47 - .29 * mesh_min_z), scale=.29))
 
     def _walkup_hip_roof(self, eave_z):
         overhang, rise = .45, 2.24
