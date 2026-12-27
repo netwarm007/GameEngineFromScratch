@@ -38,7 +38,7 @@ struct Descriptors {
     Descriptors(vk::Device device, const VulkanPipelineState& state) {
         const std::array sizes{
             vk::DescriptorPoolSize(vk::DescriptorType::eUniformBufferDynamic, 4),
-            vk::DescriptorPoolSize(vk::DescriptorType::eSampledImage, 12),
+            vk::DescriptorPoolSize(vk::DescriptorType::eSampledImage, 18),
             vk::DescriptorPoolSize(vk::DescriptorType::eSampler, 2),
             vk::DescriptorPoolSize(vk::DescriptorType::eStorageImage, 1)};
         pool = device.createDescriptorPoolUnique({{}, 1, sizes});
@@ -199,7 +199,7 @@ std::shared_ptr<VulkanPipelineState> CheckCompute(VulkanRHI& rhi,
         rhi.TransitionTexture(command, resources.target,
             {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1}, vk::ImageLayout::eGeneral);
         command.bindPipeline(vk::PipelineBindPoint::eCompute, *state->pipelineState);
-        const std::array<uint32_t, 4> offsets{};
+        const vk::ArrayProxy<const uint32_t> offsets;
         command.bindDescriptorSets(vk::PipelineBindPoint::eCompute, *state->pipelineLayout,
                                    0, descriptors.set, offsets);
         command.dispatch(512, 512, 1);
@@ -302,7 +302,7 @@ void CheckOffscreen(VulkanRHI& rhi, VulkanPipelineStateManager& manager) {
             command.setViewport(0, vk::Viewport(0, 16, 16, -16, 0, 1));
             command.setScissor(0, vk::Rect2D({0, 0}, {16, 16}));
             command.bindPipeline(vk::PipelineBindPoint::eGraphics, *state->pipelineState);
-            const std::array<uint32_t, 4> offsets{};
+            const vk::ArrayProxy<const uint32_t> offsets;
             command.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, *state->pipelineLayout,
                                        0, descriptors.set, offsets);
             const std::array buffers{resources.vertices[0].buffer, resources.vertices[1].buffer};
@@ -338,6 +338,111 @@ void CheckOffscreen(VulkanRHI& rhi, VulkanPipelineStateManager& manager) {
         Require(retired.expired(), "Retired pipeline state remained owned after its final reference was released");
     }
 }
+void CheckLayoutStageLimits(VulkanRHI& rhi, AssetLoader& assets) {
+    // Reconstruct the pre-fix layout: all 18 sampled images visible to every
+    // stage, even when interior mapping is disabled.  It must fail a 16 or 17
+    // per-stage sampled-image budget.
+    const auto allStages = vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment |
+                           vk::ShaderStageFlagBits::eCompute;
+    std::vector<vk::DescriptorSetLayoutBinding> legacy;
+    for (uint32_t texture = 0; texture < 18; ++texture) {
+        legacy.emplace_back(VulkanShaderBindings::kTextureBase + texture,
+            vk::DescriptorType::eSampledImage, 1, allStages);
+    }
+    std::vector<vk::DescriptorSetLayoutBinding> baseline;
+    for (uint32_t texture = 0; texture < 12; ++texture) {
+        baseline.emplace_back(VulkanShaderBindings::kTextureBase + texture,
+            vk::DescriptorType::eSampledImage, 1, allStages);
+    }
+    std::string error;
+    Require(ValidateVulkanStageLimits(baseline, {{vk::DescriptorType::eSampledImage, 16}}, &error),
+            "Baseline 12-sampled-image layout unexpectedly failed a 16 stage budget");
+    Require(!ValidateVulkanStageLimits(legacy, {{vk::DescriptorType::eSampledImage, 16}}, &error) &&
+                error.find("18") != std::string::npos,
+            "Legacy all-stage layout was not rejected by a 16-sampled-image stage budget");
+    Require(!ValidateVulkanStageLimits(legacy, {{vk::DescriptorType::eSampledImage, 17}}, &error),
+            "Legacy all-stage layout was not rejected by a 17-sampled-image stage budget");
+
+    TestApplication app;
+    VulkanPipelineStateManager registry(rhi, assets);
+    registry.SetAppPointer(&app);
+    Require(registry.Initialize() == 0, "Production registry initialization failed");
+    const std::vector<VulkanStageLimit> budget{
+        {vk::DescriptorType::eSampledImage, 16},
+        {vk::DescriptorType::eSampler, 16},
+        {vk::DescriptorType::eUniformBufferDynamic, 12},
+        {vk::DescriptorType::eStorageImage, 4}};
+    for (const std::string& name : {"BASIC", "PBR", "PBR BRDF CS", "RAYTRACE",
+             "Omni Light Shadow Map", "Spot Light Shadow Map", "Area Light Shadow Map",
+             "Sun Light Shadow Map", "Texture Debug Output", "Texture Array Debug Output",
+             "CubeMap Debug Output", "CubeMap Array Debug Output", "SkyBox"}) {
+        const auto state = std::dynamic_pointer_cast<VulkanPipelineState>(
+            registry.GetPipelineState(name));
+        Require(state != nullptr, "Production pipeline registration is missing");
+        Require(ValidateVulkanStageLimits(state->descriptorBindings, budget, &error),
+                ("Production pipeline exceeds a 16-sampled-image stage budget: " + name + ": " +
+                 error).c_str());
+    }
+    const auto pbr = std::dynamic_pointer_cast<VulkanPipelineState>(registry.GetPipelineState("PBR"));
+    Require(pbr->CountStageBindings(vk::DescriptorType::eSampledImage,
+                                    vk::ShaderStageFlagBits::eFragment) == 12,
+            "PBR fragment stage must expose exactly its 12 statically used sampled images");
+    Require(pbr->CountStageBindings(vk::DescriptorType::eSampledImage,
+                                    vk::ShaderStageFlagBits::eVertex) == 0 &&
+            pbr->CountStageBindings(vk::DescriptorType::eSampledImage,
+                                    vk::ShaderStageFlagBits::eCompute) == 0 &&
+            pbr->CountStageBindings(vk::DescriptorType::eSampledImage,
+                                    vk::ShaderStageFlagBits::eGeometry) == 0,
+            "PBR sampled images leaked into stages that do not sample them");
+    Require(pbr->CountStageBindings(vk::DescriptorType::eUniformBufferDynamic,
+                                    vk::ShaderStageFlagBits::eVertex) == 2 &&
+            pbr->CountStageBindings(vk::DescriptorType::eUniformBufferDynamic,
+                                    vk::ShaderStageFlagBits::eFragment) == 3,
+            "PBR uniform stages must expose only PerFrame/PerBatch and LightInfo as used");
+    Require(pbr->HasDescriptorBinding(VulkanShaderBindings::kTextureBase + 17) &&
+            !pbr->HasDescriptorBinding(VulkanShaderBindings::kTextureBase + 11),
+            "PBR layout must include interiorMap (slot 17) and omit unused terrainHeightMap (slot 11)");
+    for (const auto& binding : pbr->descriptorBindings) {
+        if (binding.binding == VulkanShaderBindings::kTextureBase + 17) {
+            Require(binding.stageFlags == vk::ShaderStageFlagBits::eFragment,
+                    "interiorMap must be visible only to the fragment stage");
+        }
+    }
+    const auto basic = std::dynamic_pointer_cast<VulkanPipelineState>(registry.GetPipelineState("BASIC"));
+    Require(basic->CountStageBindings(vk::DescriptorType::eSampledImage,
+                                      vk::ShaderStageFlagBits::eFragment) == 2 &&
+            basic->CountStageBindings(vk::DescriptorType::eSampledImage,
+                                      vk::ShaderStageFlagBits::eVertex) == 0,
+            "BASIC fragment stage must expose exactly its two statically used sampled images");
+    const auto compute = std::dynamic_pointer_cast<VulkanPipelineState>(
+        registry.GetPipelineState("PBR BRDF CS"));
+    Require(compute->CountStageBindings(vk::DescriptorType::eSampledImage,
+                                        vk::ShaderStageFlagBits::eCompute) == 0 &&
+            compute->CountStageBindings(vk::DescriptorType::eStorageImage,
+                                        vk::ShaderStageFlagBits::eCompute) == 1 &&
+            !compute->HasDescriptorBinding(VulkanShaderBindings::kPerFrame),
+            "BRDF compute layout must expose only its storage output");
+    std::cout << "Vulkan descriptor stage limits: device_maxPerStageDescriptorSampledImages="
+              << rhi.GetPhysicalDevice().getProperties().limits.maxPerStageDescriptorSampledImages
+              << " baseline_allstage_12_passes_16=1 p0_allstage_18_rejected_at_16_and_17=1"
+              << " pbr_fragment_sampled="
+              << pbr->CountStageBindings(vk::DescriptorType::eSampledImage,
+                                         vk::ShaderStageFlagBits::eFragment)
+              << " pbr_vertex_sampled="
+              << pbr->CountStageBindings(vk::DescriptorType::eSampledImage,
+                                         vk::ShaderStageFlagBits::eVertex)
+              << " pbr_compute_sampled="
+              << pbr->CountStageBindings(vk::DescriptorType::eSampledImage,
+                                         vk::ShaderStageFlagBits::eCompute)
+              << " basic_fragment_sampled="
+              << basic->CountStageBindings(vk::DescriptorType::eSampledImage,
+                                           vk::ShaderStageFlagBits::eFragment)
+              << " compute_sampled="
+              << compute->CountStageBindings(vk::DescriptorType::eSampledImage,
+                                             vk::ShaderStageFlagBits::eCompute)
+              << '\n';
+    registry.Finalize();
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -353,6 +458,7 @@ int main(int argc, char** argv) {
             CheckFailures(rhi, manager);
             const auto retained = CheckCompute(rhi, manager);
             CheckOffscreen(rhi, manager);
+            CheckLayoutStageLimits(rhi, assets);
             auto recording = rhi.BeginCommands();
             bool rejected = false;
             try {
@@ -371,7 +477,7 @@ int main(int argc, char** argv) {
         rhi.destroyAll();
         Require(rhi.GetValidationErrorCount() == 0, "Production pipeline regression reported validation errors");
         std::cout << "Production shared-shader loading, BRDF dispatch, offscreen orientation/culling, "
-                     "failure cleanup, and retained-state teardown passed\n";
+                     "stage-minimized low-limit descriptor layouts, failure cleanup, and retained-state teardown passed\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << "Vulkan production pipeline regression failed: " << error.what() << '\n';

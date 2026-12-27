@@ -58,6 +58,10 @@ void PrintAbi() {
     FIELD(PerBatchConstants, bakedSunBounceScale);
     FIELD(PerBatchConstants, emissionScale);
     FIELD(PerBatchConstants, doorWindowScale);
+    FIELD(PerBatchConstants, interiorOrigin);
+    FIELD(PerBatchConstants, interiorYaw);
+    FIELD(PerBatchConstants, interiorBoxMin);
+    FIELD(PerBatchConstants, interiorBoxMax);
     FIELD(PerBatchConstants, vegetationWindMode);
     SIZE(LightInfo);
     FIELD(LightInfo, lights);

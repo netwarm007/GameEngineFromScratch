@@ -286,7 +286,7 @@ void VulkanGraphicsManager::Dispatch(const uint32_t width, const uint32_t height
     const auto device = m_rhi.GetDevice();
     const std::array sizes{
         vk::DescriptorPoolSize(vk::DescriptorType::eUniformBufferDynamic, 4),
-        vk::DescriptorPoolSize(vk::DescriptorType::eSampledImage, 12),
+        vk::DescriptorPoolSize(vk::DescriptorType::eSampledImage, 18),
         vk::DescriptorPoolSize(vk::DescriptorType::eSampler, 2),
         vk::DescriptorPoolSize(vk::DescriptorType::eStorageImage, 1)};
     const auto pool = device.createDescriptorPoolUnique({{}, 1, sizes});
@@ -300,7 +300,7 @@ void VulkanGraphicsManager::Dispatch(const uint32_t width, const uint32_t height
         const vk::ImageSubresourceRange range(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1);
         m_rhi.TransitionTexture(command, output, range, vk::ImageLayout::eGeneral);
         command.bindPipeline(vk::PipelineBindPoint::eCompute, *m_computePipeline->pipelineState);
-        const std::array<uint32_t, 4> offsets{};
+        const vk::ArrayProxy<const uint32_t> offsets;
         command.bindDescriptorSets(vk::PipelineBindPoint::eCompute,
             *m_computePipeline->pipelineLayout, 0, set, offsets);
         command.dispatch(width, height, depth);
