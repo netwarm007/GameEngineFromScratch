@@ -15,7 +15,7 @@ def main():
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--building-type", choices=("mixed-use", "walkup", "market-hall", "library-hall"),
+    parser.add_argument("--building-type", choices=("mixed-use", "walkup", "market-hall", "library-hall", "school"),
                         default="mixed-use")
     parser.add_argument("--profile", choices=PROFILES, default=None,
                         help="Default: concrete for independent public halls, masonry otherwise")
@@ -43,7 +43,7 @@ def main():
     parser.add_argument("--lightmap-size", type=int, choices=(512, 1024, 2048), default=1024)
     parser.add_argument("--lightmap-samples", type=int, choices=range(4, 129), default=128,
                         metavar="4..128")
-    args = parser.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
+    args = parser.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:])
     if args.bake_door_window and (not args.bake_lighting or args.street_doors != "closed" or
                                  args.building_type != "mixed-use"):
         parser.error("--bake-door-window requires a baked mixed-use building with --street-doors closed")
@@ -58,10 +58,21 @@ def main():
     except ValueError as error:
         parser.error(str(error))
 
-    from city_building.export import export
-
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
+    try:
+        import bpy  # noqa: F401
+        have_blender = True
+    except ImportError:
+        have_blender = False
+    if args.building_type == "school" and not have_blender:
+        if args.bake_lighting or args.bake_door_window:
+            parser.error("school headless export cannot bake lighting without Blender")
+        from city_building.school_export import export_school_package
+        result = export_school_package(building, out, street_doors=args.street_doors)
+        print(f"Exported school package (headless OpenGEX) to {result['out']}")
+        return
+    from city_building.export import export
     export(building, out, (args.lightmap_size, args.lightmap_samples) if args.bake_lighting else None,
            bake_door_window=args.bake_door_window, texture_repeat_m=repeats)
 

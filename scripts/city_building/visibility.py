@@ -27,8 +27,13 @@ class Visibility:
         self.batches = []
         self.size = (building.w, getattr(building, "depth", DEPTH), building.h * building.floors)
         for i in range(building.floors):
-            zones = [(f"landing{i}", building.common_bounds(i))]
-            zones.extend((room["id"], room["xy"]) for room in building.rooms if room["floor"] == i)
+            common = tuple(building.common_bounds(i))
+            matched = next((room for room in building.rooms
+                            if room["floor"] == i and tuple(room["xy"]) == common), None)
+            common_id = matched["id"] if matched else f"landing{i}"
+            zones = [(common_id, common)]
+            zones.extend((room["id"], room["xy"]) for room in building.rooms
+                         if room["floor"] == i and room is not matched)
             for name, (x, y, u, v) in zones:
                 self.cells.append((name, (x, y, i * building.h), (u, v, (i + 1) * building.h)))
         solids = [box for chunk, boxes in building.chunks.items() if not chunk.startswith("detail")

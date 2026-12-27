@@ -3,6 +3,7 @@
 from array import array
 from collections import defaultdict
 from functools import lru_cache
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -15,6 +16,7 @@ from .geometry import Box, fixture_spot_parts, mesh_data_for_boxes
 from .layout import DEPTH, ESCAPE_END, ESCAPE_START, STAIR_END, STAIR_START
 from .lightmap import ATLAS_UV, bake
 from .metadata import DOOR_FRAMES, building_metadata
+from .school_data import SCHOOL_MATERIAL_COLORS
 from .visibility import Visibility, subtract
 from .vegetation import placement_geometry
 
@@ -46,11 +48,16 @@ def read_asset(file, size):
 
 
 def floor_finishes(building, level, roofs):
-    zones = [(room["xy"], "epoxy" if room["use"] in
+    if building.building_type == "school":
+        zones = [(room["xy"], "school_tile" if room["use"] == "school_toilets"
+                  else "school_floor") for room in building.rooms if room["floor"] == level]
+    else:
+        zones = [(room["xy"], "epoxy" if room["use"] in
               ("shop", "stock", "market_stall", "market_storage") else
               "vinyl" if room["use"] in ("kitchen", "bath", "utility") else "timber")
              for room in building.rooms if room["floor"] == level]
-    zones.append((building.common_bounds(level), "vinyl"))
+    zones.append((building.common_bounds(level),
+                  "school_floor" if building.building_type == "school" else "vinyl"))
     for slab in building.deck_panels[level]:
         a, b, _ = slab.low
         c, d, z = slab.high
@@ -258,7 +265,7 @@ def vegetation_ogex(placements):
 
 
 def build_material(out, name, rgb):
-    maps = write_maps(out, name, read_asset)
+    maps = write_maps(out, name, read_asset, color=rgb)
     material = bpy.data.materials.new(name)
     alpha = SURFACES[name][4]
     material.diffuse_color = (*rgb, alpha)
@@ -317,7 +324,9 @@ def add_vegetation_visual(collection, materials, streams):
 def export(building, out, bake_options=None, *, bake_door_window=False, texture_repeat_m=None):
     repeats = texture_repeats() if texture_repeat_m is None else texture_repeat_m
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    materials = {name: build_material(out, name, rgb) for name, rgb in COLORS.items()}
+    color_overrides = SCHOOL_MATERIAL_COLORS if building.building_type == "school" else {}
+    materials = {name: build_material(out, name, color_overrides.get(name, rgb))
+                 for name, rgb in COLORS.items()}
     chunks = []
     exports = []
     open_door_meshes = {}
@@ -459,7 +468,10 @@ def export(building, out, bake_options=None, *, bake_door_window=False, texture_
     for balcony in b.balconies:
         left, front, right, _ = balcony["xy"]
         manifest.append(f"balcony {balcony['floor']} {left:.6f} {right:.6f} {front:.6f}")
-    if b.use_shafts:
+    if b.building_type == "school":
+        left, start, end = b.rear_parallel
+        manifest.append(f"rear_parallel {left:.6f} {start:.6f} {end:.6f}")
+    elif b.use_shafts:
         left, _, _ = b.escape_point(b.c, DEPTH, 0)
         start, _, _ = b.escape_point(b.c, ESCAPE_START, 0)
         end, _, _ = b.escape_point(b.c, ESCAPE_END, 0)
@@ -475,6 +487,27 @@ def export(building, out, bake_options=None, *, bake_door_window=False, texture_
     visibility.write(out / "building.visibility")
     metadata = building_metadata(b, chunks)
     metadata["material_uv_repeat_m"] = repeats
+    if b.building_type == "school":
+        metadata["school_material_colors"] = {
+            name: list(color) for name, color in SCHOOL_MATERIAL_COLORS.items()
+        }
+        metadata["package_export"] = {
+            "mode": "blender_opgex",
+            "blender_required": True,
+            "blender_version": bpy.app.version_string,
+            "blend_included": True,
+            "blend_file": "building.blend",
+            "texture_maps_included": True,
+            "lightmaps_included": bake_options is not None,
+            "stage3_modeling_status": (
+                "formal_stage3_blender_full_export; blend/textures/maps included, "
+                "interior/final visual acceptance deferred to stages 4/5"),
+            "stage4_interior_status": b.modeling_report["stage4_interior_status"],
+            "stage5_render_status": "blender_render_pending_visual_review",
+            "stages_not_included": ["stage 5 Viewer/visual acceptance",
+                                    "stage 6 modular streaming acceptance"],
+            "door_animation_frames": list(DOOR_FRAMES),
+        }
     (out / "building.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="ascii")
     # Route expectations are test data, not inputs to runtime residency.
     with (out / "walks.txt").open("w", encoding="ascii") as stream:
@@ -484,3 +517,21 @@ def export(building, out, bake_options=None, *, bake_door_window=False, texture_
                 stream.write(" ".join(f"{n:.6f}" for n in point) + "\n")
     scene.frame_set(DOOR_FRAMES[2] if b.street_doors == "open" else DOOR_FRAMES[0])
     bpy.ops.wm.save_as_mainfile(filepath=str(out / "building.blend"))
+    if b.building_type == "school":
+        report = dict(b.modeling_report)
+        report["artifact_format"] = "blender_opgex"
+        report["door_animation_frames"] = list(DOOR_FRAMES)
+        report["facade_record_count"] = len(b.facade["records"])
+        report["chunks"] = chunks
+        (out / "model_report.json").write_text(
+            json.dumps(report, indent=2, default=list) + "\n", encoding="ascii")
+        artifacts = {}
+        for path in sorted(path for path in out.iterdir()
+                           if path.is_file() and path.name != "artifact_sha256.json"):
+            digest = hashlib.sha256()
+            with path.open("rb") as source:
+                for block in iter(lambda: source.read(1 << 20), b""):
+                    digest.update(block)
+            artifacts[path.name] = {"sha256": digest.hexdigest(), "bytes": path.stat().st_size}
+        (out / "artifact_sha256.json").write_text(
+            json.dumps(artifacts, indent=2) + "\n", encoding="ascii")
