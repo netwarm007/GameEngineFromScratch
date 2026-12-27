@@ -2,7 +2,9 @@
 
 import math
 
+from .facade import apply_library_facade, library_openings, wall_holes
 from .geometry import Box, DoorLeaf
+from .interior import build_library_interior
 from .layout import Building, DEPTH, STAIR_END, STAIR_START
 
 
@@ -27,29 +29,57 @@ class LibraryBuilding(Building):
         a, b, _, head, _ = entry
         width = (b - a) / 2
         modern = self.profile == "concrete"
-        y = -self.t / 2 - .16 if modern else .16
-        frame = "steel" if modern else "door_wood"
         if modern:
-            self.box("shell", (a - width - .06, y - .045, head - .045),
-                     (b + width + .06, -self.t / 2, head + .035), frame)
-            for left, right in ((a - .08, a + .025), (b - .025, b + .08)):
-                self.box("shell", (left, y + .030, 0), (right, -self.t / 2 + .005, head), frame)
+            # Sliding leaves: 0.015 m slim steel-framed glass leaves at 0.089 m
+            # front projection, on a 0.072 m jamb/header assembly confined to
+            # the frozen opening width. The 1 mm rear clearance lets the open
+            # leaf pass the 3 mm right-pilaster plaque without intersection
+            # while all exterior door hardware stays within 0.09 m.
+            frame = "steel"
+            leaf_front = -self.t / 2 - .089
+            leaf_half = .0075
+            y = leaf_front + leaf_half
+            frame_front = y + leaf_half + .002
+            self.box("shell", (a, frame_front, head),
+                     (b, -self.t / 2, head + .12), frame)
+            for left, right in ((a, a + .055), (b - .055, b)):
+                self.box("shell", (left, frame_front, 0),
+                         (right, -self.t / 2, head), frame)
+            for index in range(2):
+                left = a + index * width
+                right = left + width
+                parts = [
+                    Box((left, y - leaf_half, 0), (left + .075, y + leaf_half, head), frame),
+                    Box((right - .075, y - leaf_half, 0), (right, y + leaf_half, head), frame),
+                    Box((left, y - leaf_half, 0), (right, y + leaf_half, .14), frame),
+                    Box((left, y - leaf_half, head - .12), (right, y + leaf_half, head), frame),
+                    Box((left + .075, y - .003, .14),
+                        (right - .075, y + .003, head - .12), "shop_glass"),
+                ]
+                pivot = (left if index == 0 else right, y, 0)
+                self.leaves.append(DoorLeaf(
+                    f"library_entry_leaf_{index}", "shell", pivot,
+                    slide=(-1 if index == 0 else 1) * (width + .04),
+                    turn=0, parts=tuple(parts), street=True, interaction="library_entry"))
+            return
+        y = .16
+        frame = "door_wood"
         for index in range(2):
             left = a + index * width
             right = left + width
             parts = [
                 Box((left - .008, y - .028, 0), (left + .075, y + .028, head), frame),
                 Box((right - .075, y - .028, 0), (right + .008, y + .028, head), frame),
-                Box((left, y - .028, 0), (right, y + .028, .14 if modern else .9), frame),
+                Box((left, y - .028, 0), (right, y + .028, .9), frame),
                 Box((left, y - .028, head - .12), (right, y + .028, head), frame),
-                Box((left + .075, y - .014, .14 if modern else .9),
+                Box((left + .075, y - .014, .9),
                     (right - .075, y + .014, head - .12), "shop_glass"),
             ]
             pivot = (left if index == 0 else right, y, 0)
             self.leaves.append(DoorLeaf(
                 f"library_entry_leaf_{index}", "shell", pivot,
-                slide=((-1 if index == 0 else 1) * (width + .04)) if modern else 0,
-                turn=0 if modern else (math.pi / 2 if index == 0 else -math.pi / 2),
+                slide=0,
+                turn=math.pi / 2 if index == 0 else -math.pi / 2,
                 parts=tuple(parts), street=True, interaction="library_entry"))
 
     def make(self):
@@ -60,40 +90,42 @@ class LibraryBuilding(Building):
         for rect in self.footprint_rects:
             self.horizontal_panel("shell", rect, self.floors * h - .18,
                                   self.floors * h + .10, "roof")
+        openings = library_openings(self)
         for i in range(self.floors):
             z, base = i * h, f"floor{i}"
-            holes = [(1.0, 4.7, .65, 2.4, "window"),
-                     (9.0, w - .8, .65, 2.4, "window")]
-            if i == 0:
-                holes.append(self.street_entries[0])
-            else:
-                holes.append((5.5, 8.5, .65, 2.4, "window"))
+            holes = wall_holes(openings["front"][i])
             self.wall("shell", f"front{i}", "x", 0, (0, w), z, t,
                       self.rules["facade"], holes, custom_doors=True)
-            self.window_trim(0, z, holes, -1)
+            if self.profile == "masonry":
+                self.window_trim(0, z, holes, -1)
             self.wall("shell", f"left{i}", "y", 0, (0, d), z, t, self.rules["facade"])
-            side_windows = [(.8, 5.8, .65, 2.4, "window"),
-                            (7.0, 9.7, .65, 2.4, "window")]
+            side_windows = wall_holes(openings["right"][i])
             self.wall("shell", f"right{i}", "y", w, (0, 10.4), z, t,
                       self.rules["facade"], side_windows)
-            self.window_trim(w, z, side_windows, 1, axis="y")
-            rear_windows = [(5.0, self.wing_width - .5, .65, 2.4, "window")]
+            if self.profile == "masonry":
+                self.window_trim(w, z, side_windows, 1, axis="y")
+            rear_windows = wall_holes(openings["rear"][i])
             self.wall("shell", f"rear{i}", "x", d, (0, self.wing_width), z, t,
                       self.rules["facade"], rear_windows)
-            self.window_trim(d, z, rear_windows, 1)
-            wing_windows = [(11.0, 14.8, .65, 2.4, "window")]
+            if self.profile == "masonry":
+                self.window_trim(d, z, rear_windows, 1)
             if self.form == "wing":
-                recess_windows = [(self.wing_width + .6, w - .8, .65, 2.4, "window")]
+                recess_windows = wall_holes(openings["recess"][i])
                 self.wall("shell", f"recess{i}", "x", 10.4, (self.wing_width, w),
                           z, t, self.rules["facade"], recess_windows)
-                self.window_trim(10.4, z, recess_windows, 1)
+                if self.profile == "masonry":
+                    self.window_trim(10.4, z, recess_windows, 1)
+                wing_windows = wall_holes(openings["wing_side"][i])
                 self.wall("shell", f"wing_side{i}", "y", self.wing_width, (10.4, d),
                           z, t, self.rules["facade"], wing_windows)
-                self.window_trim(self.wing_width, z, wing_windows, 1, axis="y")
+                if self.profile == "masonry":
+                    self.window_trim(self.wing_width, z, wing_windows, 1, axis="y")
             else:
+                wing_windows = wall_holes(openings["right_rear"][i])
                 self.wall("shell", f"right_rear{i}", "y", w, (10.4, d), z, t,
                           self.rules["facade"], wing_windows)
-                self.window_trim(w, z, wing_windows, 1, axis="y")
+                if self.profile == "masonry":
+                    self.window_trim(w, z, wing_windows, 1, axis="y")
 
             for rect in self.footprint_rects:
                 cuts = [(self.left, STAIR_START, self.right, STAIR_END)] if i else []
@@ -136,41 +168,6 @@ class LibraryBuilding(Building):
                           z, t, "partition", [self.door(4.2, .65)])
                 self.wall(base, "library_quiet_rear", "x", 6.5, (10, w),
                           z, t, "partition")
-            self.box(base, (8.2, 2.1, z + .02), (9.4, 2.8, z + .9), "furniture")
-            x = 9.2
-            shelves = []
-            while x + .55 < w - .6:
-                shelves.append((x, x + .42))
-                self.box(base, (x, 7.65, z + .04), (x + .42, 9.35, z + 1.85), "timber")
-                for side in (-1, 1):
-                    book_x = x - .12 if side < 0 else x + .42
-                    for level in (.32, .82, 1.32):
-                        for index in range(6):
-                            y = 7.75 + index * .25
-                            material = ("shop_paint", "shop_sign", "shop_joinery",
-                                        "baseboard")[index % 4]
-                            height = (.27, .33, .29)[index % 3]
-                            self.box(f"detail{i}", (book_x, y, z + level),
-                                     (book_x + .12, y + .18, z + level + height), material)
-                x += 1.5
-            aisle_edges = [(4.5, shelves[0][0]),
-                           *((left[1], right[0]) for left, right in zip(shelves, shelves[1:])),
-                           (shelves[-1][1], w)]
-            self.lighting_positions[f"library_reading{i}"] = [
-                ((left + right) / 2, 8.5) for left, right in aisle_edges if right - left >= .6]
-            table_x = w - 2.1
-            self.box(base, (table_x, 1.35, z + .72), (table_x + 1.3, 2.15, z + .80),
-                     "timber")
-            for dx in (.08, 1.15):
-                for dy in (.08, .65):
-                    self.box(base, (table_x + dx, 1.35 + dy, z + .04),
-                             (table_x + dx + .07, 1.42 + dy, z + .72), "timber")
-            self.box(base, (table_x + .4, 2.45, z + .04),
-                     (table_x + .9, 2.95, z + .46), "furniture")
-            self.box(base, (table_x + .4, 2.88, z + .46),
-                     (table_x + .9, 2.95, z + .95), "furniture")
-            for x in ((5.1, 9.8) if self.form == "compact" else (5.1,)):
-                self.box(base, (x, 11.0, z + .04), (x + .45, 14.3, z + 1.85), "timber")
             if i + 1 < self.floors:
                 self.stair(i, open_side=True)
 
@@ -186,3 +183,5 @@ class LibraryBuilding(Building):
         self.route("library_wing", path + [(7.0, 5.7, h), (7.0, 12.0, h)])
         self.route("library_staff", start[:2] + [(7.0, 4.2, 0), (3.5, 4.2, 0)])
         self.route("library_group_study", path + [(3.5, 4.2, h)])
+        build_library_interior(self)
+        apply_library_facade(self)

@@ -5,6 +5,7 @@ from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 from city_building import generate_building
 from city_building.metadata import building_metadata
@@ -1166,7 +1167,7 @@ class CityBuildingLayoutTest(unittest.TestCase):
                         tables = [box for box in building.chunks[f"floor{floor}"]
                                   if 10.0 < box.low[0] < box.high[0] < width
                                   and 1.0 < box.low[1] < box.high[1] < 3.5
-                                  and z + .6 <= box.low[2] < box.high[2] <= z + .9
+                                  and z + .6 <= box.high[2] <= z + .95
                                   and box.high[0] - box.low[0] >= .8]
                         self.assertTrue(tables, "reading room lacks a table")
 
@@ -2183,3 +2184,2247 @@ class CityBuildingLayoutTest(unittest.TestCase):
         self.assertNotEqual(grey, no_wear)
         self.assertEqual(_apply_brick_recipe(
             structure, BRICK_RECIPES["grey_brick"], size=size), grey)
+    @staticmethod
+    def _wall_openings_by_face(building, wall_faces):
+        result = {}
+        for wall in building.walls:
+            face = wall_faces.get(wall["id"])
+            if face is None:
+                continue
+            floor = int(round(wall["z"] / building.h))
+            result.setdefault(face, {})[floor] = [
+                (a, b, wall["z"] + low, wall["z"] + high, kind)
+                for a, b, low, high, kind in wall["openings"]]
+        return result
+
+    def _assert_facade_avoids_openings(self, building, wall_faces):
+        openings = self._wall_openings_by_face(building, wall_faces)
+        for record in building.facade["records"]:
+            if record["kind"] in ("window_joinery", "window_transom_accent"):
+                continue
+            for floor, holes in openings.get(record["face"], {}).items():
+                for a, b, c, d, kind in holes:
+                    overlap_u = min(record["u"][1], b) - max(record["u"][0], a)
+                    overlap_z = min(record["z"][1], d) - max(record["z"][0], c)
+                    self.assertFalse(overlap_u > 1e-7 and overlap_z > 1e-7,
+                                     f"{record['group']} covers {kind} on {record['face']} floor {floor}")
+
+    def _assert_joinery_inside_openings(self, building, wall_faces):
+        openings = self._wall_openings_by_face(building, wall_faces)
+        for record in building.facade["records"]:
+            if record["kind"] not in ("window_joinery", "window_transom_accent"):
+                continue
+            floor = int(record["group"].rsplit(".", 1)[1])
+            holes = openings[record["face"]][floor]
+            matches = [hole for hole in holes
+                       if hole[0] - 1e-9 <= record["u"][0] and record["u"][1] <= hole[1] + 1e-9
+                       and hole[2] - 1e-9 <= record["z"][0] and record["z"][1] <= hole[3] + 1e-9]
+            self.assertTrue(matches, f"{record['group']} leaves its frozen opening")
+            self.assertLessEqual(record["s"][1], -0.098 + 1e-9,
+                                 f"{record['group']} projects out of the wall skin")
+            self.assertGreaterEqual(record["s"][0], -.18 - 1e-9,
+                                    f"{record['group']} leaves the wall thickness")
+            if record["kind"] == "window_joinery":
+                self.assertEqual(record["s"], (-.18, -.10))
+
+    def test_frozen_public_hall_openings_follow_approved_tables(self):
+        library = generate_building(building_type="library-hall", library_form="wing",
+                                    profile="concrete", seed=17)
+        wings = {f"{face}{floor}": face for face in
+                 ("front", "left", "right", "rear", "wing_side", "recess") for floor in (0, 1)}
+        tables = self._wall_openings_by_face(library, wings)
+
+        def spans(face, floor):
+            return [(round(a, 3), round(b, 3), round(c, 3), round(d, 3), kind)
+                    for a, b, c, d, kind in sorted(tables[face][floor])]
+
+        self.assertEqual(spans("front", 0), [
+            (1.0, 4.0, .65, 2.4, "window"), (5.4, 8.6, 0.0, 2.45, "door"),
+            (9.8, 12.4, .65, 2.4, "window"), (14.3, 16.9, .65, 2.4, "window"),
+            (18.6, 20.8, .65, 2.4, "window")])
+        self.assertEqual(spans("front", 1), [
+            (1.0, 4.0, 3.85, 5.6, "window"), (5.5, 8.5, 3.85, 5.6, "window"),
+            (10.5, 13.0, 3.85, 5.6, "window"), (14.3, 16.9, 3.85, 5.6, "window"),
+            (18.6, 20.8, 3.85, 5.6, "window")])
+        for floor in (0, 1):
+            self.assertEqual([(a, b) for a, b, _, _, _ in sorted(tables["right"][floor])],
+                             [(.8, 3.4), (3.9, 6.2), (7.0, 9.7)])
+            self.assertEqual([(a, b) for a, b, _, _, _ in sorted(tables["rear"][floor])],
+                             [(5.0, 7.9)])
+            self.assertEqual([(a, b) for a, b, _, _, _ in sorted(tables["wing_side"][floor])],
+                             [(11.0, 14.0)])
+            self.assertEqual([(a, b) for a, b, _, _, _ in sorted(tables["recess"][floor])],
+                             [(9.8, 12.4), (14.3, 16.9), (18.6, 20.8)])
+            self.assertEqual(tables["left"][floor], [])
+        for face in tables:
+            for floor, holes in tables[face].items():
+                for a, b, c, d, kind in holes:
+                    self.assertTrue(c == 0 or abs(c - (floor * 3.2 + .65)) < 1e-9)
+                    self.assertTrue(d == 2.2 or d == 2.45 or abs(d - (floor * 3.2 + 2.4)) < 1e-9)
+                    # Revised front openings clear the x=4.5 partition wall (0.20 thick)
+                    # and the F1 x=10 quiet-room partition by at least 0.2 m.
+                    if face == "front" and a < 4.6 and b > 4.4:
+                        self.fail("front opening crosses x=4.5 partition")
+                    if face == "front":
+                        self.assertTrue(b <= 4.2 + 1e-9 or a >= 4.8 - 1e-9)
+                    if face == "front" and floor == 1:
+                        self.assertTrue(b <= 9.7 + 1e-9 or a >= 10.3 - 1e-9)
+
+        def spans_market(table, face, floor):
+            return [(round(a, 3), round(b, 3), round(c, 3), round(d, 3), kind)
+                    for a, b, c, d, kind in sorted(table[face][floor])]
+
+        market = generate_building(building_type="market-hall", market_form="linear",
+                                   profile="concrete", seed=17)
+        walls = {f"{face}{floor}": face for face in ("front", "left", "right", "rear")
+                 for floor in (0, 1)}
+        tables = self._wall_openings_by_face(market, walls)
+        self.assertEqual(spans_market(tables, "front", 0), [
+            (1.6, 2.9, 0.0, 2.2, "door"), (4.9, 6.7, .65, 2.4, "window"),
+            (7.4, 10.6, 0.0, 2.45, "door"), (11.5, 14.5, .65, 2.4, "window"),
+            (15.0, 17.2, .65, 2.4, "window")])
+        self.assertEqual(spans_market(tables, "front", 1), [
+            (1.0, 4.0, 3.85, 5.6, "window"), (4.9, 6.5, 3.85, 5.6, "window"),
+            (7.5, 10.5, 3.85, 5.6, "window"), (11.5, 14.5, 3.85, 5.6, "window"),
+            (15.0, 17.2, 3.85, 5.6, "window")])
+        for floor in (0, 1):
+            for face in ("left", "right", "rear"):
+                self.assertEqual(tables[face][floor], [])
+        for face in ("front",):
+            for floor, holes in tables[face].items():
+                for a, b, c, d, kind in holes:
+                    if floor == 0:
+                        self.assertTrue(b <= 4.2 + 1e-9 or a >= 4.8 - 1e-9)
+
+    def test_frozen_public_structure_keeps_library_columns_and_market_column_free(self):
+        library = generate_building(building_type="library-hall", profile="concrete", seed=17)
+        self.assertEqual((library.floors, library.profile, library.h, library.t), (2, "concrete", 3.2, .20))
+        self.assertEqual(library.rules["slab"], .28)
+        self.assertEqual(library.footprint_rects, [(0, 0, 21.6, 10.4), (0, 10.4, 8.4, 15.6)])
+        for floor in (0, 1):
+            z = floor * library.h
+            columns = [box for box in library.chunks[f"floor{floor}"]
+                       if abs(box.high[0] - box.low[0] - .32) < 1e-9
+                       and abs(box.high[1] - box.low[1] - .32) < 1e-9
+                       and abs(box.high[2] - box.low[2] - 3.2) < 1e-9
+                       and abs(box.low[2] - z) < 1e-9]
+            self.assertEqual(len(columns), 8)
+            self.assertEqual({(round((b.low[0] + b.high[0]) / 2, 3),
+                               round((b.low[1] + b.high[1]) / 2, 3)) for b in columns},
+                             {(x, y) for x in (4.5, 9.0, 13.5, 18.0) for y in (3.0, 9.8)})
+        self.assertEqual(len(library.stairs), 1)
+        self.assertTrue(all(b["kind"] != "column" for b in library.facade["records"]))
+
+        market = generate_building(building_type="market-hall", market_form="linear",
+                                   profile="concrete", seed=17)
+        self.assertEqual((market.floors, market.profile, market.h, market.t), (2, "concrete", 3.2, .20))
+        self.assertEqual(market.footprint_rects, [(0, 0, 18.0, 15.6)])
+        for chunk, boxes in market.chunks.items():
+            columns = [box for box in boxes
+                       if abs(box.high[0] - box.low[0] - .32) < 1e-9
+                       and abs(box.high[1] - box.low[1] - .32) < 1e-9
+                       and abs(box.high[2] - box.low[2] - 3.2) < 1e-9]
+            self.assertEqual(columns, [], f"unexpected column in {chunk}")
+        self.assertEqual(len(market.stairs), 1)
+        self.assertTrue(all(record["kind"] == "pier" and record["face"] in ("front", "left", "right", "rear")
+                            for record in market.facade["records"]
+                            if record["kind"] in ("pier", "pilaster")))
+
+    def test_library_facade_matches_frozen_reading_court(self):
+        building = generate_building(building_type="library-hall", library_form="wing",
+                                     profile="concrete", seed=17)
+        facade = building.facade
+        self.assertEqual(facade["system"], "L-01 Reading Court")
+        self.assertEqual(facade["summary"]["max_applied_projection_m"], .09)
+        records = facade["records"]
+        self.assertTrue(all(r["projection"] <= .09 + 1e-9 for r in records))
+        self.assertTrue(all(r["material"] in SURFACES for r in records))
+        counts = facade["summary"]["counts"]
+        self.assertEqual(counts["window_surround"]["groups"], 25)
+        self.assertEqual(counts["window_joinery"]["groups"], 25)
+        self.assertEqual(counts["pilaster"]["groups"], 16)
+        self.assertEqual(counts["batten_panel"]["groups"], 6)
+        self.assertEqual(sum(1 for r in records if r["kind"] == "corner_board"), 10)
+        self.assertEqual(sum(1 for r in records if r["kind"] == "batten_panel"), 78)
+        pilasters = [r for r in records if r["kind"] == "pilaster"]
+        by_face = {}
+        for record in pilasters:
+            by_face.setdefault(record["face"], set()).add(round((record["u"][0] + record["u"][1]) / 2, 3))
+            self.assertEqual((round(record["z"][0], 3), round(record["z"][1], 3)), (.45, 5.95))
+            self.assertEqual((round(record["u"][1] - record["u"][0], 3), round(record["s"][1], 3)), (.4, .07))
+        self.assertEqual(by_face, {
+            "front": {4.5, 9.0, 13.5, 18.0}, "left": {2.6, 5.2, 7.8, 10.4, 13.0},
+            "rear": {1.5, 4.5}, "wing_side": {14.75}, "recess": {9.0, 13.5, 18.0},
+            "right": {6.6}})
+        trims = [r for r in records if r["kind"] == "door_trim"]
+        self.assertEqual(sorted((r["label"], tuple(round(v, 3) for v in r["u"]),
+                                 tuple(round(v, 3) for v in r["z"]), round(r["projection"], 3))
+                                for r in trims), [
+            ("D0_head", (5.40, 8.60), (2.45, 2.57), .083),
+            ("D0_left", (5.28, 5.40), (0.0, 2.57), .05),
+            ("D0_right", (8.60, 8.72), (0.0, 2.57), .05)])
+        sign = next(r for r in records if r["kind"] == "sign_panel")
+        self.assertEqual((sign["u"], sign["z"], sign["projection"]), ((5.30, 8.70), (2.60, 2.90), .04))
+        plaque = next(r for r in records if r["kind"] == "plaque")
+        self.assertEqual((plaque["u"], plaque["z"], plaque["projection"]), ((8.82, 9.18), (1.25, 1.75), .073))
+        for record in records:
+            if record["kind"] == "cornice":
+                self.assertEqual((record["z"], record["projection"]), ((5.95, 6.22), .09))
+            if record["kind"] == "plinth":
+                self.assertEqual((record["z"][0], record["z"][1], record["projection"]), (0.0, .45, .05))
+            if record["kind"] == "render":
+                self.assertTrue(.45 - 1e-9 <= record["z"][0] and record["z"][1] <= 5.95 + 1e-9)
+                self.assertEqual(record["projection"], .02)
+            if record["kind"] == "batten_panel":
+                self.assertTrue(3.85 - 1e-9 <= record["z"][0] and record["z"][1] <= 5.60 + 1e-9)
+                self.assertTrue(record["projection"] <= .045 + 1e-9)
+        for record in records:
+            if record["kind"] == "stringcourse":
+                self.assertEqual((record["z"], record["projection"]), ((2.62, 2.86), .05))
+                if record["face"] == "front":
+                    self.assertTrue(record["u"][1] <= 5.25 + 1e-9 or record["u"][0] >= 8.75 - 1e-9)
+        # Window mullions follow the frozen schedule: ceil(width/0.90)-1.
+        schedule = {"W1": 3, "W5": 3, "W6": 3, "S1": 3, "B1": 3,
+                    "W2": 2, "W3": 2, "W8": 2, "R1": 2, "C1": 2, "C2": 2,
+                    "W7": 2, "R3": 2, "R2": 2, "W4": 2, "W9": 2, "C3": 2}
+        by_group = {}
+        for record in records:
+            if record["kind"] == "window_joinery":
+                by_group.setdefault(record["group"], []).append(record)
+        self.assertEqual(len(by_group), 25)
+        for group, boxes in by_group.items():
+            label = boxes[0]["label"]
+            verticals = [b for b in boxes
+                         if abs((b["u"][1] - b["u"][0]) - .05) < 1e-9
+                         and b["z"][1] - b["z"][0] > .05]
+            self.assertEqual(len(verticals), 2 * schedule[label], group)
+            transoms = [b for b in boxes if abs((b["z"][1] - b["z"][0]) - .05) < 1e-9
+                        and b["u"][1] - b["u"][0] > .5]
+            self.assertEqual(len(transoms), 1, group)
+            floor = int(group.rsplit(".", 1)[1])
+            expected_transom = (1.90, 1.95) if floor == 0 else (5.10, 5.15)
+            self.assertEqual(tuple(round(v, 3) for v in transoms[0]["z"]), expected_transom)
+        wings = {f"{face}{floor}": face for face in
+                 ("front", "left", "right", "rear", "wing_side", "recess") for floor in (0, 1)}
+        self._assert_facade_avoids_openings(building, wings)
+        self._assert_joinery_inside_openings(building, wings)
+        metadata = json.loads(json.dumps(building_metadata(building, [])))
+        self.assertEqual(metadata["facade"]["system"], "L-01 Reading Court")
+        self.assertIn("notes", metadata["facade"])
+
+    def test_market_facade_matches_frozen_stall_arcade(self):
+        building = generate_building(building_type="market-hall", market_form="linear",
+                                     profile="concrete", seed=17)
+        walls = {f"{face}{floor}": face for face in ("front", "left", "right", "rear")
+                 for floor in (0, 1)}
+        tables = self._wall_openings_by_face(building, walls)
+        for floor in (0, 1):
+            for face in ("left", "right", "rear"):
+                self.assertEqual(tables[face][floor], [])
+        facade = building.facade
+        self.assertEqual(facade["system"], "M-01 Stall Arcade")
+        self.assertEqual(facade["summary"]["max_applied_projection_m"], .09)
+        records = facade["records"]
+        self.assertTrue(all(r["projection"] <= .09 + 1e-9 for r in records))
+        self.assertTrue(all(r["material"] in SURFACES for r in records))
+        counts = facade["summary"]["counts"]
+        self.assertEqual(counts["window_surround"]["groups"], 8)
+        self.assertEqual(counts["window_joinery"]["groups"], 8)
+        self.assertEqual(counts["pier"]["groups"], 17)
+        self.assertEqual(counts["blind_frame"]["groups"], 16)
+        self.assertEqual(sum(1 for r in records if r["kind"] == "corner_board"), 8)
+        piers = [r for r in records if r["kind"] == "pier"]
+        by_face = {}
+        for record in piers:
+            by_face.setdefault(record["face"], set()).add(
+                (round((record["u"][0] + record["u"][1]) / 2, 3),
+                 round(record["u"][1] - record["u"][0], 3)))
+            self.assertIn((round(record["z"][0], 3), round(record["z"][1], 3)),
+                          ((.45, 2.95), (2.95, 5.95)))
+            self.assertEqual(round(record["projection"], 3), .07)
+        self.assertEqual(by_face, {
+            "front": {(4.45, .4), (7.0, .2), (11.05, .4), (14.75, .2)},
+            "left": {(3.0, .5), (6.0, .5), (9.0, .5), (12.0, .5)},
+            "right": {(3.0, .5), (6.0, .5), (9.0, .5), (12.0, .5)},
+            "rear": {(3.0, .5), (6.0, .5), (9.0, .5), (12.0, .5), (15.0, .5)}})
+        frames_by_face = {}
+        frames = {}
+        for record in records:
+            if record["kind"] == "blind_frame":
+                frames.setdefault(record["group"], []).append(record)
+        for group, boxes in frames.items():
+            center = (min(b["u"][0] for b in boxes) + max(b["u"][1] for b in boxes)) / 2
+            width = max(b["u"][1] for b in boxes) - min(b["u"][0] for b in boxes)
+            frames_by_face.setdefault(boxes[0]["face"], set()).add(round(center, 3))
+            self.assertAlmostEqual(width, 2.0)
+        self.assertEqual(frames_by_face["left"], {1.5, 4.5, 7.5, 10.5, 13.8})
+        self.assertEqual(frames_by_face["right"], {1.5, 4.5, 7.5, 10.5, 13.8})
+        self.assertEqual(frames_by_face["rear"], {1.5, 4.5, 7.5, 10.5, 13.5, 16.5})
+        for record in records:
+            if record["kind"] == "blind_frame":
+                self.assertTrue(3.75 - 1e-9 <= record["z"][0] and record["z"][1] <= 5.50 + 1e-9)
+                self.assertEqual(round(record["projection"], 3), .045)
+            if record["kind"] == "brick_veneer":
+                self.assertTrue(.45 - 1e-9 <= record["z"][0] and record["z"][1] <= 2.95 + 1e-9)
+                self.assertEqual(round(record["projection"], 3), .03)
+            if record["kind"] == "render":
+                self.assertTrue(3.35 - 1e-9 <= record["z"][0] and record["z"][1] <= 5.95 + 1e-9)
+                self.assertEqual(round(record["projection"], 3), .02)
+            if record["kind"] == "stringcourse":
+                self.assertEqual((record["z"], round(record["projection"], 3)), ((2.95, 3.35), .059))
+            if record["kind"] == "stringcourse_stripe":
+                self.assertEqual((record["z"], round(record["projection"], 3)), ((3.05, 3.13), .06))
+            if record["kind"] == "cornice":
+                self.assertEqual((record["z"], record["projection"]), ((5.95, 6.22), .09))
+            if record["kind"] == "trade_plate":
+                self.assertEqual((record["z"][0], record["z"][1], round(record["projection"], 3)),
+                                 (1.25, 1.65, .085))
+        front_plinth = sorted((r["u"][0], r["u"][1]) for r in records
+                              if r["kind"] == "plinth" and r["face"] == "front")
+        self.assertEqual(front_plinth, [(0.0, 1.5), (3.0, 7.25), (10.75, 18.0)])
+        sign = next(r for r in records if r["kind"] == "sign_panel")
+        self.assertEqual((sign["u"], sign["z"], sign["projection"]), ((7.30, 10.70), (2.60, 2.90), .04))
+        service = next(r for r in records if r["kind"] == "service_plate")
+        self.assertEqual((service["u"], service["z"], service["projection"]),
+                         ((1.65, 2.85), (2.35, 2.65), .06))
+        trims = [r for r in records if r["kind"] == "door_trim"]
+        self.assertEqual(sorted((r["label"], round(r["projection"], 3)) for r in trims), [
+            ("D1_head", .06), ("D1_left", .06), ("D1_right", .06),
+            ("S0_head", .045), ("S0_left", .045), ("S0_right", .045)])
+        plates = {r["label"]: r for r in records if r["kind"] == "trade_plate"}
+        self.assertEqual(set(plates), {"P1:produce", "P2:crafts"})
+        self.assertEqual((tuple(round(v, 3) for v in plates["P1:produce"]["u"]),
+                          plates["P1:produce"]["material"]), ((4.30, 4.60), "produce_green"))
+        self.assertEqual((tuple(round(v, 3) for v in plates["P2:crafts"]["u"]),
+                          plates["P2:crafts"]["material"]), ((10.90, 11.20), "shop_sign"))
+        # Mullion schedule: floor(width/1.10).
+        schedule = {"M1": 1, "M5": 1, "M2": 2, "M4": 2, "M6": 2, "M7": 2, "M3": 2, "M8": 2}
+        by_group = {}
+        for record in records:
+            if record["kind"] == "window_joinery":
+                by_group.setdefault(record["group"], []).append(record)
+        self.assertEqual(len(by_group), 8)
+        for group, boxes in by_group.items():
+            label = boxes[0]["label"]
+            verticals = [b for b in boxes
+                         if abs((b["u"][1] - b["u"][0]) - .05) < 1e-9
+                         and b["z"][1] - b["z"][0] > .05]
+            self.assertEqual(len(verticals), 2 * schedule[label], group)
+            transoms = [b for b in boxes if abs((b["z"][1] - b["z"][0]) - .05) < 1e-9
+                        and b["u"][1] - b["u"][0] > .5]
+            self.assertEqual(len(transoms), 1, group)
+            floor = int(group.rsplit(".", 1)[1])
+            expected_transom = (2.05, 2.10) if floor == 0 else (5.25, 5.30)
+            self.assertEqual(tuple(round(v, 3) for v in transoms[0]["z"]), expected_transom)
+        self.assertEqual(sum(1 for r in records if r["kind"] == "window_transom_accent"), 8)
+        self._assert_facade_avoids_openings(building, walls)
+        self._assert_joinery_inside_openings(building, walls)
+        metadata = json.loads(json.dumps(building_metadata(building, [])))
+        self.assertEqual(metadata["facade"]["system"], "M-01 Stall Arcade")
+        custom = generate_building(building_type="market-hall", market_form="linear",
+                                   profile="concrete", market_trades=("books", "produce", "dry_goods", "books"),
+                                   seed=17)
+        custom_plates = {r["label"]: r["material"] for r in custom.facade["records"]
+                         if r["kind"] == "trade_plate"}
+        self.assertEqual(custom_plates, {"P1:books": "bed_cover", "P2:dry_goods": "produce_yellow"})
+
+    def test_facade_variants_stay_inside_envelope_and_profiles_stay_separate(self):
+        for form in ("wing", "compact"):
+            for width in (14.4, 18.0, 21.6, 24.0, 28.8):
+                with self.subTest(form=form, width=width):
+                    building = generate_building(building_type="library-hall", library_form=form,
+                                                 library_width=width, lot_width=width,
+                                                 profile="concrete", seed=17)
+                    self.assertIsNotNone(building.facade)
+                    self.assertTrue(all(r["projection"] <= .09 + 1e-9
+                                        for r in building.facade["records"]))
+                    self.assertTrue(all(r["material"] in SURFACES
+                                        for r in building.facade["records"]))
+                    self._assert_joinery_inside_openings(
+                        building, {f"{face}{floor}": face for face in
+                                   ("front", "left", "right", "rear",
+                                    "wing_side" if form == "wing" else "right_rear",
+                                    "recess" if form == "wing" else "wing_side")
+                                   for floor in (0, 1) if f"{face}{floor}" in
+                                   {w["id"] for w in building.walls}})
+        for kind, options in (("library-hall", {}), ("market-hall", {"market_form": "linear"})):
+            masonry = generate_building(building_type=kind, profile="masonry", **options)
+            self.assertFalse(hasattr(masonry, "facade"))
+            self.assertNotIn("facade", building_metadata(masonry, []))
+            concrete = generate_building(building_type=kind, profile="concrete", **options)
+            self.assertTrue(hasattr(concrete, "facade"))
+            self.assertIn("facade", building_metadata(concrete, []))
+
+    @staticmethod
+    def _front_door_hardware(building):
+        records = building.facade["records"]
+        shell = building.chunks["shell"]
+        # Facade boxes are appended one-per-record after all authored geometry.
+        authored = shell[:-len(records)] if records else shell
+        return [box for box in authored
+                if box.material in ("steel", "metal", "door_wood")
+                and box.low[0] < building.w and box.high[0] > 0
+                and box.low[1] < .25 and box.high[1] > -.4
+                and box.low[2] >= -.01]
+
+    @staticmethod
+    def _leaf_pose_boxes(leaf, fraction):
+        boxes = []
+        for part in leaf.parts:
+            if leaf.slide:
+                lo = (part.low[0] + fraction * leaf.slide, *part.low[1:])
+                hi = (part.high[0] + fraction * leaf.slide, *part.high[1:])
+            elif leaf.slide_z:
+                lo = (*part.low[:2], part.low[2] + fraction * leaf.slide_z)
+                hi = (*part.high[:2], part.high[2] + fraction * leaf.slide_z)
+            elif leaf.turn:
+                angle = fraction * leaf.turn
+                cos_a, sin_a = math.cos(angle), math.sin(angle)
+                xs, ys = [], []
+                for x in (part.low[0], part.high[0]):
+                    for y in (part.low[1], part.high[1]):
+                        dx, dy = x - leaf.pivot[0], y - leaf.pivot[1]
+                        xs.append(leaf.pivot[0] + dx * cos_a - dy * sin_a)
+                        ys.append(leaf.pivot[1] + dx * sin_a + dy * cos_a)
+                lo = (min(xs), min(ys), part.low[2])
+                hi = (max(xs), max(ys), part.high[2])
+            else:
+                lo, hi = part.low, part.high
+            boxes.append(Box(lo, hi, part.material))
+        return boxes
+
+    @staticmethod
+    def _boxes_overlap(first, second, tolerance=1e-7):
+        return all(min(first.high[i], second.high[i]) - max(first.low[i], second.low[i]) > tolerance
+                   for i in range(3))
+
+    @staticmethod
+    def _sweep_part_bounds(part, *, slide=0, slide_z=0, turn=0, pivot=(0, 0, 0)):
+        """Exact swept AABB of one authored box over the full leaf motion.
+
+        Axis-aligned translation gives the exact swept box. For rotation about
+        the vertical pivot axis, x/y are bounded analytically over the closed
+        angle interval using all corners and every derivative-zero angle, so
+        no intermediate pose is sampled or missed.
+        """
+        if slide:
+            return Box((min(part.low[0], part.low[0] + slide), part.low[1], part.low[2]),
+                       (max(part.high[0], part.high[0] + slide), part.high[1], part.high[2]),
+                       part.material)
+        if slide_z:
+            return Box((part.low[0], part.low[1], min(part.low[2], part.low[2] + slide_z)),
+                       (part.high[0], part.high[1], max(part.high[2], part.high[2] + slide_z)),
+                       part.material)
+        if turn:
+            low_angle, high_angle = sorted((0.0, turn))
+            angles = {low_angle, high_angle}
+            for x in (part.low[0], part.high[0]):
+                for y in (part.low[1], part.high[1]):
+                    dx, dy = x - pivot[0], y - pivot[1]
+                    for base in (math.atan2(-dy, dx), math.atan2(dx, dy)):
+                        for shift in (-2, -1, 0, 1, 2):
+                            candidate = base + shift * math.pi
+                            if low_angle < candidate < high_angle:
+                                angles.add(candidate)
+            xs, ys = [], []
+            for angle in angles:
+                cos_a, sin_a = math.cos(angle), math.sin(angle)
+                for x in (part.low[0], part.high[0]):
+                    for y in (part.low[1], part.high[1]):
+                        dx, dy = x - pivot[0], y - pivot[1]
+                        xs.append(pivot[0] + dx * cos_a - dy * sin_a)
+                        ys.append(pivot[1] + dx * sin_a + dy * cos_a)
+            return Box((min(xs), min(ys), part.low[2]),
+                       (max(xs), max(ys), part.high[2]), part.material)
+        return Box(part.low, part.high, part.material)
+
+    def test_public_hall_door_hardware_clears_facade_in_every_pose(self):
+        cases = (
+            ("library-hall", {}, {"library_entry"}),
+            ("market-hall", {"market_form": "linear"}, {"market_entry", "market_service_entry"}))
+        for kind, options, interactions in cases:
+            with self.subTest(kind=kind):
+                building = generate_building(building_type=kind, profile="concrete", seed=17, **options)
+                records = building.facade["records"]
+                facade_boxes = [Box(r["low"], r["high"], r["material"]) for r in records]
+                fixed = self._front_door_hardware(building)
+                self.assertTrue(fixed)
+                hardware = [("fixed", box) for box in fixed]
+                leaves = [leaf for leaf in building.leaves if leaf.interaction_id in interactions]
+                self.assertTrue(leaves)
+                for leaf in leaves:
+                    for fraction in (0, .25, .5, .75, 1):
+                        for box in self._leaf_pose_boxes(leaf, fraction):
+                            hardware.append((f"{leaf.id}@{fraction}", box))
+                for source, box in hardware:
+                    for record, facade_box in zip(records, facade_boxes):
+                        self.assertFalse(
+                            self._boxes_overlap(box, facade_box),
+                            f"{kind}: {source} intersects facade {record['group']} ({record['kind']})")
+
+    def test_library_track_and_market_shutter_clear_trims_and_signs(self):
+        library = generate_building(building_type="library-hall", library_form="wing",
+                                    profile="concrete", seed=17)
+        records = library.facade["records"]
+        header = next(box for box in self._front_door_hardware(library)
+                      if abs(box.low[2] - 2.45) < 1e-9 and abs(box.high[2] - 2.57) < 1e-9)
+        self.assertEqual((header.low[0], header.high[0]), (5.40, 8.60))
+        sign_box = next(Box(r["low"], r["high"], r["material"]) for r in records
+                        if r["kind"] == "sign_panel")
+        self.assertLessEqual(header.high[2], sign_box.low[2] + 1e-9)
+        for record in records:
+            box = Box(record["low"], record["high"], record["material"])
+            if record["kind"] in ("door_trim", "sign_panel", "pilaster", "window_surround",
+                                  "render", "stringcourse", "plinth"):
+                self.assertFalse(self._boxes_overlap(header, box),
+                                 f"library header overlaps {record['group']}")
+        head_trim = next(r for r in records if r["label"] == "D0_head")
+        self.assertAlmostEqual(head_trim["s"][0], .072, places=9)
+        self.assertAlmostEqual(head_trim["s"][1], .083, places=9)
+        self.assertAlmostEqual(head_trim["s"][0], -library.t / 2 - header.low[1], places=9)
+        plaque = next(Box(r["low"], r["high"], r["material"]) for r in records
+                      if r["kind"] == "plaque")
+        for leaf in [leaf for leaf in library.leaves if leaf.interaction_id == "library_entry"]:
+            for fraction in (0, .25, .5, .75, 1):
+                for box in self._leaf_pose_boxes(leaf, fraction):
+                    self.assertFalse(self._boxes_overlap(box, plaque),
+                                     f"library plaque intersects {leaf.id} at {fraction}")
+
+        market = generate_building(building_type="market-hall", market_form="linear",
+                                   profile="concrete", seed=17)
+        records = market.facade["records"]
+        housing = next(box for box in self._front_door_hardware(market)
+                       if abs(box.low[2] - 2.45) < 1e-9)
+        self.assertEqual((housing.low[0], housing.high[0]), (7.25, 10.75))
+        self.assertAlmostEqual(housing.high[2], 2.60, places=9)
+        sign_box = next(Box(r["low"], r["high"], r["material"]) for r in records
+                        if r["kind"] == "sign_panel")
+        self.assertLessEqual(housing.high[2], sign_box.low[2] + 1e-9)
+        for record in records:
+            box = Box(record["low"], record["high"], record["material"])
+            if record["kind"] in ("door_trim", "sign_panel", "brick_veneer"):
+                self.assertFalse(self._boxes_overlap(housing, box),
+                                 f"market shutter header overlaps {record['group']}")
+        service_frame = [box for box in self._front_door_hardware(market)
+                         if box.low[0] < 1.6 and box.high[0] > 2.8]
+        self.assertTrue(service_frame)
+        self.assertTrue(all(box.low[1] >= -market.t / 2 - 1e-9 for box in service_frame))
+        for record in records:
+            box = Box(record["low"], record["high"], record["material"])
+            if record["kind"] in ("door_trim", "brick_veneer", "plinth"):
+                for frame in service_frame:
+                    self.assertFalse(self._boxes_overlap(frame, box),
+                                     f"S0 frame overlaps {record['group']}")
+
+    def test_public_hall_projection_envelopes_after_door_clearance(self):
+        cases = (
+            ("library-hall", {}, {"library_entry"}, .089),
+            ("market-hall", {"market_form": "linear"}, {"market_entry", "market_service_entry"}, .04))
+        for kind, options, interactions, expected_hardware in cases:
+            with self.subTest(kind=kind):
+                building = generate_building(building_type=kind, profile="concrete", seed=17, **options)
+                records = building.facade["records"]
+                applied = max(record["projection"] for record in records)
+                self.assertEqual(applied, building.facade["summary"]["max_applied_projection_m"])
+                self.assertLessEqual(applied, .09 + 1e-9)
+                self.assertAlmostEqual(applied, .09, places=9)
+                skin = -building.t / 2
+                projections = [skin - box.low[1] for box in self._front_door_hardware(building)]
+                for leaf in building.leaves:
+                    if leaf.interaction_id not in interactions:
+                        continue
+                    for fraction in (0, .25, .5, .75, 1):
+                        for box in self._leaf_pose_boxes(leaf, fraction):
+                            projections.append(skin - box.low[1])
+                self.assertAlmostEqual(max(projections), expected_hardware, places=9)
+                self.assertLessEqual(max(projections), .09 + 1e-9)
+
+    def test_public_hall_door_hardware_keeps_openable_interaction_semantics(self):
+        library = generate_building(building_type="library-hall", library_form="wing",
+                                    profile="concrete", seed=17)
+        leaves = [leaf for leaf in library.leaves if leaf.interaction_id == "library_entry"]
+        self.assertEqual([leaf.id for leaf in leaves],
+                         ["library_entry_leaf_0", "library_entry_leaf_1"])
+        self.assertAlmostEqual(leaves[0].slide, -1.64, places=9)
+        self.assertAlmostEqual(leaves[1].slide, 1.64, places=9)
+        self.assertTrue(all(leaf.street and not leaf.turn and not leaf.slide_z for leaf in leaves))
+        closed = [(min(p.low[0] for p in leaf.parts), max(p.high[0] for p in leaf.parts))
+                  for leaf in leaves]
+        self.assertEqual(closed, [(5.4, 7.0), (7.0, 8.6)])
+        opened = [(low + leaf.slide, high + leaf.slide)
+                  for (low, high), leaf in zip(closed, leaves)]
+        self.assertLessEqual(opened[0][1], 5.4 - 1e-9)
+        self.assertGreaterEqual(opened[1][0], 8.6 + 1e-9)
+        for leaf in leaves:
+            self.assertTrue(any(part.material == "shop_glass" for part in leaf.parts))
+            self.assertLessEqual(max(p.high[1] - p.low[1] for p in leaf.parts), .015 + 1e-9)
+            self.assertAlmostEqual(leaf.pivot[1], -library.t / 2 - .089 + .0075, places=9)
+
+        market = generate_building(building_type="market-hall", market_form="linear",
+                                   profile="concrete", seed=17)
+        slats = [leaf for leaf in market.leaves if leaf.interaction_id == "market_entry"]
+        self.assertEqual(len(slats), 14)
+        self.assertTrue(all(leaf.slide_z > 0 and not leaf.slide and not leaf.turn
+                            for leaf in slats))
+        self.assertTrue(all(min(p.low[2] for p in slat.parts) + slat.slide_z > 2.45 + 1e-9
+                            for slat in slats))
+        service = [leaf for leaf in market.leaves if leaf.id == "market_service_entry"]
+        self.assertEqual(len(service), 1)
+        self.assertTrue(service[0].turn and service[0].street
+                        and not service[0].slide and not service[0].slide_z)
+
+    def test_public_hall_door_continuous_sweeps_clear_facade(self):
+        cases = (
+            ("library-hall", {}, {"library_entry"}),
+            ("market-hall", {"market_form": "linear"}, {"market_entry", "market_service_entry"}))
+        for kind, options, interactions in cases:
+            with self.subTest(kind=kind):
+                building = generate_building(building_type=kind, profile="concrete", seed=17, **options)
+                records = building.facade["records"]
+                facade_boxes = [Box(r["low"], r["high"], r["material"]) for r in records]
+                leaves = [leaf for leaf in building.leaves if leaf.interaction_id in interactions]
+                self.assertTrue(leaves)
+                self.assertTrue(any(leaf.slide for leaf in leaves) or
+                                any(leaf.slide_z for leaf in leaves) or
+                                any(leaf.turn for leaf in leaves))
+                for leaf in leaves:
+                    for part in leaf.parts:
+                        swept = self._sweep_part_bounds(
+                            part, slide=leaf.slide, slide_z=leaf.slide_z,
+                            turn=leaf.turn, pivot=leaf.pivot)
+                        for record, facade_box in zip(records, facade_boxes):
+                            self.assertFalse(
+                                self._boxes_overlap(swept, facade_box),
+                                f"{kind}: continuous sweep of {leaf.id} intersects {record['group']}")
+                if any(leaf.turn for leaf in leaves):
+                    # Analytical separation proof for rotation: the swept bounds
+                    # remain behind every front-facade box on the y axis (no
+                    # sampling). Side/rear facade boxes are still covered by the
+                    # full 3D swept-AABB overlap assertions above.
+                    max_facade_y = max(record["high"][1] for record in records
+                                       if record["face"] == "front")
+                    for leaf in (leaf for leaf in leaves if leaf.turn):
+                        for part in leaf.parts:
+                            swept = self._sweep_part_bounds(
+                                part, turn=leaf.turn, pivot=leaf.pivot)
+                            self.assertGreater(swept.low[1], max_facade_y + 1e-9)
+
+    def test_continuous_sweep_detects_mid_interval_collision_missed_by_five_samples(self):
+        # Translation: slide 1.0 m along +x; obstacle only at the 12.5% pose.
+        part = Box((0.0, -0.20, 0.0), (0.10, -0.15, 1.0), "steel")
+        obstacle = Box((0.14, -0.20, 0.0), (0.18, -0.15, 1.0), "stone")
+        leaf = SimpleNamespace(parts=(part,), slide=1.0, slide_z=0, turn=0, pivot=(0, 0, 0))
+        samples = [self._leaf_pose_boxes(leaf, fraction)[0]
+                   for fraction in (0, .25, .5, .75, 1)]
+        self.assertFalse(any(self._boxes_overlap(box, obstacle) for box in samples))
+        self.assertTrue(self._boxes_overlap(self._leaf_pose_boxes(leaf, .125)[0], obstacle))
+        self.assertTrue(self._boxes_overlap(self._sweep_part_bounds(part, slide=1.0), obstacle))
+
+        # Rotation: 90-degree swing about z; obstacle only at the 12.5% angle.
+        arm = Box((0.9, -0.01, 0.0), (1.0, 0.01, 1.0), "steel")
+        angle = math.radians(90 * .125)
+        cx, cy = .95 * math.cos(angle), .95 * math.sin(angle)
+        obstacle = Box((cx - .02, cy - .02, 0.0), (cx + .02, cy + .02, 1.0), "stone")
+        leaf = SimpleNamespace(parts=(arm,), slide=0, slide_z=0, turn=math.pi / 2, pivot=(0, 0, 0))
+        samples = [self._leaf_pose_boxes(leaf, fraction)[0]
+                   for fraction in (0, .25, .5, .75, 1)]
+        self.assertFalse(any(self._boxes_overlap(box, obstacle) for box in samples))
+        self.assertTrue(self._boxes_overlap(self._leaf_pose_boxes(leaf, .125)[0], obstacle))
+        swept = self._sweep_part_bounds(arm, turn=math.pi / 2, pivot=(0, 0, 0))
+        self.assertTrue(self._boxes_overlap(swept, obstacle))
+
+    # ------------------------------------------------------------------
+    # Interior / furniture design stage checks
+
+    @staticmethod
+    def _interior_overlap3(a, b, eps=1e-7):
+        return all(min(a[i + 3], b[i + 3]) - max(a[i], b[i]) > eps for i in range(3))
+
+    @staticmethod
+    def _interior_overlap2(a, b, eps=1e-7):
+        return min(a[2], b[2]) - max(a[0], b[0]) > eps and min(a[3], b[3]) - max(a[1], b[1]) > eps
+
+    @staticmethod
+    def _interior_point_segment(px, py, ax, ay, bx, by):
+        dx, dy = bx - ax, by - ay
+        length = dx * dx + dy * dy
+        if length <= 1e-12:
+            return math.hypot(px - ax, py - ay)
+        f = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / length))
+        return math.hypot(px - (ax + f * dx), py - (ay + f * dy))
+
+    @classmethod
+    def _interior_segment_rect(cls, p, q, rect):
+        if any(rect[0] <= pt[0] <= rect[2] and rect[1] <= pt[1] <= rect[3] for pt in (p, q)):
+            return 0.0
+
+        def cross(o, a, b):
+            return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+        def hits(a, b, c, d):
+            d1, d2 = cross(c, d, a), cross(c, d, b)
+            d3, d4 = cross(a, b, c), cross(a, b, d)
+            return ((d1 > 0 > d2 or d2 > 0 > d1) and (d3 > 0 > d4 or d4 > 0 > d3))
+
+        corners = ((rect[0], rect[1]), (rect[2], rect[1]), (rect[2], rect[3]), (rect[0], rect[3]))
+        edges = list(zip(corners, corners[1:] + corners[:1]))
+        best = float("inf")
+        for a, b in edges:
+            if hits(p, q, a, b):
+                return 0.0
+            best = min(best,
+                       cls._interior_point_segment(*a, *p, *q),
+                       cls._interior_point_segment(*b, *p, *q),
+                       cls._interior_point_segment(*p, *a, *b),
+                       cls._interior_point_segment(*q, *a, *b))
+        return best
+
+    @staticmethod
+    def _interior_route_segments(building, floor):
+        z = floor * building.h
+        segments = []
+        for name, points in building.routes:
+            same = [p for p in points if abs(p[2] - z) <= .25]
+            for p, q in zip(same, same[1:]):
+                if abs(p[2] - z) <= .25 and abs(q[2] - z) <= .25:
+                    segments.append((name, (p[0], p[1]), (q[0], q[1])))
+        return segments
+
+    @staticmethod
+    def _interior_openings(building):
+        doors, windows = [], []
+        for wall in building.walls:
+            level = int(round(wall["z"] / building.h))
+            axis, line = wall["axis"], wall["line"]
+            for a, b, low, high, kind in wall["openings"]:
+                if kind == "door":
+                    if axis == "x":
+                        rect = (a - .02, line - .95, b + .02, line + .95)
+                    else:
+                        rect = (line - .95, a - .02, line + .95, b + .02)
+                    doors.append((level, rect, wall["id"]))
+                elif kind == "window":
+                    z0, z1 = wall["z"] + low, wall["z"] + high
+                    if axis == "x":
+                        rect = (a - .02, line - .30, b + .02, line + .30)
+                    else:
+                        rect = (line - .30, a - .02, line + .30, b + .02)
+                    windows.append((level, rect, z0, z1, wall["id"]))
+        return doors, windows
+
+    def _assert_interior_geometry_clean(self, building):
+        t = building.t
+        rooms = {(r["id"], r["floor"]): r["xy"] for r in building.rooms}
+        items = building.interior["items"]
+        collision = [i for i in items if i["collision"]]
+        self.assertTrue(collision)
+        for item in items:
+            self.assertIn((item["room"], item["floor"]), rooms,
+                          f"{item['id']} is not in a defined room")
+            x0, y0, x1, y1 = rooms[(item["room"], item["floor"])]
+            inner = (x0 + t / 2, y0 + t / 2, x1 - t / 2, y1 - t / 2)
+            bounds = item["bounds"]
+            self.assertGreaterEqual(bounds[0], inner[0] - 1e-4, item["id"])
+            self.assertGreaterEqual(bounds[1], inner[1] - 1e-4, item["id"])
+            self.assertLessEqual(bounds[3], inner[2] + 1e-4, item["id"])
+            self.assertLessEqual(bounds[4], inner[3] + 1e-4, item["id"])
+            z = item["floor"] * building.h
+            self.assertGreaterEqual(bounds[2], z - 1e-4, item["id"])
+            self.assertLessEqual(bounds[5], z + building.h - building.rules["slab"] + 1e-4,
+                                 item["id"])
+            if item["collision"] and bounds[2] > z + .06:
+                supported = any(
+                    other is not item and
+                    abs(other["bounds"][5] - bounds[2]) <= .03 and
+                    self._interior_overlap2((bounds[0], bounds[1], bounds[3], bounds[4]),
+                                            (other["bounds"][0], other["bounds"][1],
+                                             other["bounds"][3], other["bounds"][4]))
+                    for other in collision)
+                self.assertTrue(supported, f"{item['id']} is not grounded or supported")
+        # furniture pieces do not overlap each other
+        for index, a in enumerate(collision):
+            for b in collision[index + 1:]:
+                self.assertFalse(self._interior_overlap3(a["bounds"], b["bounds"]),
+                                 f"{a['id']} overlaps {b['id']}")
+        doors, windows = self._interior_openings(building)
+        columns = []
+        if building.building_type == "library-hall":
+            n = 1
+            while 4.5 * n < building.w - .5:
+                for cy in (3.0, 9.8):
+                    columns.append((4.5 * n, cy))
+                n += 1
+        for item in collision:
+            b = item["bounds"]
+            z = item["floor"] * building.h
+            rect = (b[0], b[1], b[3], b[4])
+            for level, door_rect, wall_id in doors:
+                if level == item["floor"]:
+                    self.assertFalse(self._interior_overlap2(rect, door_rect),
+                                     f"{item['id']} blocks {wall_id} door approach")
+            for level, rect_w, z0, z1, wall_id in windows:
+                if level == item["floor"] and b[5] > z0 - .02 and b[2] < z1 + .02:
+                    self.assertFalse(self._interior_overlap2(rect, rect_w),
+                                     f"{item['id']} blocks {wall_id} window")
+            for name, p, q in self._interior_route_segments(building, item["floor"]):
+                self.assertGreaterEqual(self._interior_segment_rect(p, q, rect), .30 - 1e-6,
+                                        f"{item['id']} too close to route {name}")
+            for cx, cy in columns:
+                column = (cx - .16, cy - .16, z, cx + .16, cy + .16, z + building.h)
+                self.assertFalse(self._interior_overlap3(b, column),
+                                 f"{item['id']} overlaps library column ({cx}, {cy})")
+            if item["floor"] == 1:
+                self.assertFalse(self._interior_overlap2(rect, (1.5, 8.0, 3.3, 13.6)),
+                                 f"{item['id']} intrudes on stair void")
+            self.assertFalse(rect[2] <= 4.5 + 1e-6 and rect[3] > 6.5 + 1e-6,
+                             f"{item['id']} intrudes on the shared core")
+        for stall in getattr(building, "stalls", []):
+            if getattr(building, "form", None) == "linear":
+                # Linear market stall fit-out is interior design: it must exist
+                # inside its own stall room and keep a solid counter at the
+                # stall centerline for the customer approach route.
+                room_items = [i for i in collision if i["room"] == stall["room"]]
+                self.assertTrue(room_items, f"stall {stall['room']} has no trade interior")
+                cx, cy, _ = stall["center"]
+                self.assertTrue(any(
+                    i["bounds"][0] <= cx <= i["bounds"][3] and
+                    i["bounds"][1] <= cy <= i["bounds"][4] for i in room_items),
+                    f"stall {stall['room']} lost its centerline counter anchor")
+                continue
+            footprint = tuple(stall["footprint"])
+            for item in collision:
+                if item["floor"] != stall.get("floor", 0):
+                    continue
+                b = item["bounds"]
+                self.assertFalse(self._interior_overlap2((b[0], b[1], b[3], b[4]), footprint),
+                                 f"{item['id']} intrudes on stall {stall['room']} activity envelope")
+
+    def test_library_interior_two_storey_program_and_reproducibility(self):
+        building = generate_building(building_type="library-hall", library_form="wing",
+                                     profile="concrete", seed=17)
+        same = generate_building(building_type="library-hall", library_form="wing",
+                                 profile="concrete", seed=17)
+        self.assertEqual(building.chunks, same.chunks)
+        self.assertEqual(building.interior["items"], same.interior["items"])
+        self.assertEqual(building.interior["skipped"], [])
+        totals = building.interior["totals"]
+        self.assertGreaterEqual(totals["collision_pieces"], 110)
+        self.assertGreaterEqual(totals["detail_boxes"], 700)
+        self.assertEqual([floor["pieces"] > 0 for floor in totals["floors"]], [True, True])
+        by_room = {}
+        for item in building.interior["items"]:
+            by_room.setdefault((item["room"], item["floor"]), set()).add(item["kind"])
+        expected = {
+            ("library_staff", 0): {"staff_desk", "office_chair", "staff_cabinet", "window_bench"},
+            ("library_lobby", 0): {"welcome_desk", "return_bin", "new_arrivals_shelf", "entry_mat"},
+            ("library_children", 0): {"family_reading_table", "children_table", "children_stool",
+                                      "low_divider_shelf", "picture_book_display", "window_bench"},
+            ("library_reading0", 0): {"open_stack_row", "reading_table", "return_cart"},
+            ("library_wing0", 0): {"stacks_shelf", "reading_table", "window_bench"},
+            ("library_group_study", 1): {"group_table", "whiteboard", "study_bookshelf"},
+            ("library_upper_hall", 1): {"hold_shelf", "window_bench", "display_table",
+                                        "catalog_kiosk"},
+            ("library_quiet", 1): {"study_table", "quiet_bookshelf"},
+            ("library_reading1", 1): {"open_stack_row", "reading_table"},
+            ("library_wing1", 1): {"stacks_shelf", "reading_table", "window_bench"},
+        }
+        for key, kinds in expected.items():
+            self.assertTrue(kinds <= by_room.get(key, set()), (key, kinds - by_room.get(key, set())))
+        for floor in (0, 1):
+            rows = [i for i in building.interior["items"]
+                    if i["kind"] == "open_stack_row" and i["floor"] == floor]
+            self.assertEqual(len(rows), 8)
+        meta = json.loads(json.dumps(building_metadata(building, [])))
+        self.assertEqual(meta["interior"]["design"], "library-reading-court-interior")
+        self.assertEqual(meta["interior"]["totals"]["pieces"], totals["pieces"])
+
+    def test_market_interior_two_storey_program_and_reproducibility(self):
+        building = generate_building(building_type="market-hall", market_form="linear",
+                                     profile="concrete", seed=17)
+        same = generate_building(building_type="market-hall", market_form="linear",
+                                 profile="concrete", seed=17)
+        self.assertEqual(building.chunks, same.chunks)
+        self.assertEqual(building.interior["items"], same.interior["items"])
+        self.assertEqual(building.interior["skipped"], [])
+        totals = building.interior["totals"]
+        self.assertGreaterEqual(totals["pieces"], 125)
+        self.assertEqual([floor["pieces"] > 0 for floor in totals["floors"]], [True, True])
+        self.assertTrue(all(floor["detail_boxes"] > 0 for floor in totals["floors"]))
+        by_room = {}
+        for item in building.interior["items"]:
+            by_room.setdefault((item["room"], item["floor"]), set()).add(item["kind"])
+            if item["kind"] == "assembly_seat":
+                self.assertEqual(item["floor"], 1)
+        expected = {
+            ("market_receiving", 0): {"parcel_shelf", "packing_bench", "receiving_pallet",
+                                      "hand_truck"},
+            ("market_stall_left_front", 0): {"trade_produce_island",
+                                             "trade_produce_stock_shelf",
+                                             "trade_produce_cool_cabinet",
+                                             "trade_produce_bowl"},
+            ("market_stall_left_rear", 0): {"trade_dry_goods_bulk_counter",
+                                            "trade_dry_goods_pantry_shelf",
+                                            "trade_dry_goods_sacks",
+                                            "trade_dry_goods_jar"},
+            ("market_stall_right_front", 0): {"trade_crafts_work_counter",
+                                              "trade_crafts_cell_shelf",
+                                              "trade_crafts_display_table",
+                                              "trade_crafts_toolboard",
+                                              "trade_crafts_work_desk"},
+            ("market_stall_right_rear", 0): {"trade_books_service_counter",
+                                             "trade_books_wall_shelf",
+                                             "trade_books_browse_table",
+                                             "trade_books_reading_chair"},
+            ("market_aisle", 0): {"aisle_end_bench", "community_noticeboard", "bin"},
+            ("market_storage_left", 0): {"storage_shelf", "storage_left_pallet"},
+            ("market_storage_right", 0): {"storage_shelf", "storage_right_pallet"},
+            ("market_office", 1): {"office_desk", "office_chair", "office_credenza",
+                                   "interview_table", "office_noticeboard"},
+            ("civic_assembly", 1): {"assembly_seat", "assembly_dais", "lectern",
+                                    "rear_credenza", "assembly_display_shelf",
+                                    "community_cabinet"},
+        }
+        for key, kinds in expected.items():
+            self.assertTrue(kinds <= by_room.get(key, set()), (key, kinds - by_room.get(key, set())))
+        seats = [i for i in building.interior["items"] if i["kind"] == "assembly_seat"]
+        self.assertGreaterEqual(len(seats), 80)
+        # two seating blocks with a cross aisle aligned to the core door, rear zone kept clear
+        seat_ys = sorted({round((i["bounds"][1] + i["bounds"][4]) / 2, 2) for i in seats})
+        self.assertTrue(any(b - a >= 1.0 for a, b in zip(seat_ys, seat_ys[1:])))
+        self.assertTrue(all(i["bounds"][4] < 11.8 for i in seats))
+        meta = json.loads(json.dumps(building_metadata(building, [])))
+        self.assertEqual(meta["interior"]["design"], "market-stall-arcade-interior")
+        self.assertEqual(meta["interior"]["totals"]["pieces"], totals["pieces"])
+
+    def test_market_trade_stalls_have_distinct_designs_and_instance_mapping(self):
+        building = generate_building(building_type="market-hall", market_form="linear",
+                                     profile="concrete", seed=17)
+        same = generate_building(building_type="market-hall", market_form="linear",
+                                 profile="concrete", seed=17)
+        mapping = building.interior_stalls
+        self.assertEqual(mapping, same.interior_stalls)
+        self.assertEqual(building.chunks, same.chunks)
+        self.assertEqual([s["stable_id"] for s in mapping],
+                         ["stall-LF", "stall-LR", "stall-RF", "stall-RR"])
+        self.assertEqual(len({s["stable_id"] for s in mapping}), 4)
+        self.assertEqual(len({s["trade"] for s in mapping}), 4)
+        self.assertEqual(len({(s["room"], s["trade"]) for s in mapping}), 4)
+        rooms = {(r["id"], r["floor"]): r for r in building.rooms}
+        kinds_by_stall = []
+        for record in mapping:
+            room = rooms[(record["room"], record["floor"])]
+            self.assertEqual(room["trade"], record["trade"])
+            self.assertEqual(record["center"], list(building.stalls[
+                [s["room"] for s in building.stalls].index(record["room"])]["center"]))
+            self.assertTrue(record["label"])
+            self.assertTrue(record["design"]["layout"])
+            self.assertTrue(record["design"]["display_forms"])
+            self.assertTrue(record["design"]["materials"])
+            self.assertTrue(record["design"]["lighting"])
+            self.assertTrue(record["design"]["facilities"])
+            self.assertTrue(record["design"]["unimplemented"])
+            self.assertTrue(record["assets"], record["room"])
+            self.assertGreater(record["collision_pieces"], 0)
+            kinds = {item["kind"] for item in record["exported_items"]}
+            kinds_by_stall.append(kinds)
+        # Each stall trade has a visibly different generated/exported program.
+        for index, kinds in enumerate(kinds_by_stall):
+            for other in kinds_by_stall[index + 1:]:
+                self.assertNotEqual(kinds, other)
+        produce = next(s for s in mapping if s["trade"] == "produce")
+        self.assertTrue(any("refrigeration" in note
+                            for note in produce["design"]["unimplemented"]))
+        # Trade permutations keep stable stall IDs and re-fit each room.
+        swapped = generate_building(
+            building_type="market-hall", market_form="linear", profile="concrete", seed=17,
+            market_trades=("books", "books", "produce", "crafts"))
+        swapped_map = swapped.interior_stalls
+        self.assertEqual([s["stable_id"] for s in swapped_map],
+                         ["stall-LF", "stall-LR", "stall-RF", "stall-RR"])
+        self.assertEqual([s["trade"] for s in swapped_map],
+                         ["books", "books", "produce", "crafts"])
+        self.assertTrue(all(s["assets"] for s in swapped_map))
+        self.assertEqual(swapped.interior["skipped"], [])
+
+    def test_interior_geometry_clears_routes_doors_windows_columns_and_stalls(self):
+        for kind, options in (("library-hall", {"library_form": "wing"}),
+                              ("market-hall", {"market_form": "linear"})):
+            with self.subTest(kind=kind):
+                building = generate_building(building_type=kind, profile="concrete",
+                                             seed=17, **options)
+                self._assert_interior_geometry_clean(building)
+        # frozen columns remain and market remains column free
+        library = generate_building(building_type="library-hall", profile="concrete", seed=17)
+        for floor in (0, 1):
+            z = floor * library.h
+            columns = [b for b in library.chunks[f"floor{floor}"]
+                       if abs(b.high[0] - b.low[0] - .32) < 1e-9
+                       and abs(b.high[1] - b.low[1] - .32) < 1e-9
+                       and abs(b.high[2] - b.low[2] - 3.2) < 1e-9
+                       and abs(b.low[2] - z) < 1e-9]
+            self.assertEqual(len(columns), 8)
+
+    def test_interior_two_storey_chunks_stay_separated_and_grounded(self):
+        for kind, options in (("library-hall", {"library_form": "wing"}),
+                              ("market-hall", {"market_form": "linear"})):
+            with self.subTest(kind=kind):
+                building = generate_building(building_type=kind, profile="concrete",
+                                             seed=17, **options)
+                for item in building.interior["items"]:
+                    floor = item["floor"]
+                    z = floor * building.h
+                    ceiling = z + building.h - building.rules["slab"]
+                    if item["collision"]:
+                        self.assertLessEqual(item["bounds"][5], ceiling - .08 + 1e-4, item["id"])
+                        if floor == 0:
+                            self.assertLess(item["bounds"][5], building.h - building.rules["slab"])
+                        else:
+                            self.assertGreaterEqual(item["bounds"][2], building.h - 1e-4)
+                    else:
+                        self.assertGreaterEqual(item["bounds"][2], z - 1e-4, item["id"])
+                        self.assertLessEqual(item["bounds"][5], ceiling + 1e-4, item["id"])
+                    self.assertNotIn(item["room"], ("landing0", "landing1", "common"))
+                # each recorded piece corresponds to actual boxes in its own chunk
+                for floor in (0, 1):
+                    floor_boxes = building.chunks[f"floor{floor}"]
+                    detail_boxes = building.chunks.get(f"detail{floor}", ())
+                    for item in building.interior["items"]:
+                        if item["floor"] != floor:
+                            continue
+                        b = item["bounds"]
+                        if item["collision"]:
+                            self.assertTrue(any(
+                                bx.material == item["primary_material"] and
+                                b[0] - 1e-6 <= bx.low[0] and bx.high[0] <= b[3] + 1e-6 and
+                                b[1] - 1e-6 <= bx.low[1] and bx.high[1] <= b[4] + 1e-6 and
+                                b[2] - 1e-6 <= bx.low[2] and bx.high[2] <= b[5] + 1e-6
+                                for bx in floor_boxes), item["id"])
+                        else:
+                            self.assertTrue(any(
+                                bx.material == item["primary_material"] and
+                                b[0] - 1e-6 <= bx.low[0] and bx.high[0] <= b[3] + 1e-6 and
+                                b[1] - 1e-6 <= bx.low[1] and bx.high[1] <= b[4] + 1e-6 and
+                                b[2] - 1e-6 <= bx.low[2] and bx.high[2] <= b[5] + 1e-6
+                                for bx in detail_boxes), item["id"])
+                self.assertTrue(building.interior["totals"]["collision_pieces"] > 0)
+                self.assertTrue(building.interior["totals"]["detail_only_pieces"] > 0)
+
+    def test_interior_variants_keep_library_program_and_required_reading_table(self):
+        allowed_skips = {("library_children", "children_table")}
+        for profile in ("concrete", "masonry"):
+            for form in ("wing", "compact"):
+                for width in (14.4, 16.8, 18.0, 21.6, 24.0, 28.8):
+                    with self.subTest(profile=profile, form=form, width=width):
+                        building = generate_building(
+                            building_type="library-hall", library_form=form,
+                            library_width=width, profile=profile, seed=17)
+                        self.assertTrue(all((s["room"], s["kind"]) in allowed_skips
+                                            for s in building.interior["skipped"]))
+                        pieces = building.interior["totals"]["floors"]
+                        self.assertTrue(all(f["pieces"] > 0 for f in pieces))
+                        for floor, room in ((0, "library_children"), (1, "library_quiet")):
+                            tables = [i for i in building.interior["items"]
+                                      if i["room"] == room and i["floor"] == floor
+                                      and i["collision"] and i["kind"] in
+                                      ("family_reading_table", "study_table")]
+                            required = [i for i in tables
+                                        if 10.0 < i["bounds"][0] < i["bounds"][3] < width and
+                                        1.0 < i["bounds"][1] < i["bounds"][4] < 3.5 and
+                                        i["bounds"][3] - i["bounds"][0] >= .8 and
+                                        floor * building.h + .6 <= i["bounds"][5] <=
+                                        floor * building.h + .9]
+                            self.assertTrue(required, (room, width))
+
+    def test_interior_market_variants_all_trades_generate_clean(self):
+        for profile in ("concrete", "masonry"):
+            for trades in (("produce", "dry_goods", "crafts", "books"),
+                           ("books", "books", "produce", "crafts"),
+                           ("dry_goods", "crafts", "books", "dry_goods")):
+                with self.subTest(profile=profile, trades=trades):
+                    building = generate_building(
+                        building_type="market-hall", market_form="linear",
+                        profile=profile, seed=17, market_trades=trades)
+                    self.assertEqual(building.interior["skipped"], [])
+                    self._assert_interior_geometry_clean(building)
+                    self.assertTrue(all(f["pieces"] > 0 for f in
+                                        building.interior["totals"]["floors"]))
+
+    def test_interior_metadata_uses_existing_materials_and_preserves_frozen_geometry(self):
+        for kind, options, module in (
+                ("library-hall", {"library_form": "wing"}, "city_building.library"),
+                ("market-hall", {"market_form": "linear"}, "city_building.market")):
+            with self.subTest(kind=kind):
+                building = generate_building(building_type=kind, profile="concrete",
+                                             seed=17, **options)
+                meta = json.loads(json.dumps(building_metadata(building, [])))
+                interior = meta["interior"]
+                self.assertEqual(interior["status"], "procedural-prototype")
+                self.assertEqual(interior["units"], "m")
+                self.assertIn("clearance", interior)
+                self.assertEqual(interior["totals"]["pieces"],
+                                 len(building.interior["items"]))
+                for value in interior["material_placeholders"].values():
+                    for token in value.split("/"):
+                        self.assertIn(token, SURFACES)
+                used = {item["primary_material"] for item in building.interior["items"]}
+                self.assertTrue(used <= set(SURFACES))
+                for chunk in ("floor0", "floor1", "detail0", "detail1"):
+                    for box in building.chunks.get(chunk, ()):
+                        self.assertIn(box.material, SURFACES, (chunk, box.material))
+                # shell, stair, doors, openings, facade and routes must not change
+                # when the interior builder is disabled.
+                noop = "build_library_interior" if kind == "library-hall" else "build_market_interior"
+                with patch(f"{module}.{noop}", lambda _b: None):
+                    bare = generate_building(building_type=kind, profile="concrete",
+                                             seed=17, **options)
+                self.assertFalse(hasattr(bare, "interior"))
+                self.assertEqual(building.chunks["shell"], bare.chunks["shell"])
+                self.assertEqual(building.chunks["stair0"], bare.chunks["stair0"])
+                self.assertEqual(building.leaves, bare.leaves)
+                self.assertEqual(building.walls, bare.walls)
+                self.assertEqual(building.routes, bare.routes)
+                self.assertEqual(building.rooms, bare.rooms)
+                self.assertEqual(building.facade, bare.facade)
+                for floor in (0, 1):
+                    base = bare.chunks[f"floor{floor}"]
+                    self.assertEqual(building.chunks[f"floor{floor}"][:len(base)], base)
+                self.assertNotIn("interior", building_metadata(bare, []))
+
+    def test_interior_proxy_reduces_real_interior_without_claiming_mapping(self):
+        from city_building.interior_proxy import (
+            PROXY_MIN_EXTENT_M, build_interior_proxy, interior_proxy_summary)
+        for kind, options in (("library-hall", {"library_form": "wing"}),
+                              ("market-hall", {"market_form": "linear"})):
+            with self.subTest(kind=kind):
+                building = generate_building(building_type=kind, profile="concrete",
+                                             seed=17, **options)
+                shell_before = list(building.chunks["shell"])
+                boxes = build_interior_proxy(building)
+                self.assertTrue(boxes)
+                self.assertEqual(building.chunks["shell"], shell_before)
+                self.assertEqual(boxes, build_interior_proxy(generate_building(
+                    building_type=kind, profile="concrete", seed=17, **options)))
+                materials = set()
+                for box in boxes:
+                    self.assertIsInstance(box, Box)
+                    self.assertIn(box.material, SURFACES)
+                    self.assertGreaterEqual(SURFACES[box.material][4], 1)
+                    extents = [hi - lo for lo, hi in zip(box.low, box.high)]
+                    self.assertGreaterEqual(max(extents), PROXY_MIN_EXTENT_M)
+                    materials.add(box.material)
+                    self.assertGreaterEqual(box.low[0], -1e-6)
+                    self.assertGreaterEqual(box.low[1], -1e-6)
+                    self.assertLessEqual(box.high[0], building.w + 1e-6)
+                    self.assertLessEqual(box.high[1], building.depth + 1e-6)
+                    self.assertGreaterEqual(box.low[2], -building.rules["slab"] - 1e-6)
+                    self.assertLessEqual(box.high[2], building.floors * building.h + 1e-6)
+                self.assertTrue(materials & {"partition", "shop_paint", "baseboard", "wainscot"})
+                self.assertTrue(materials & {"concrete", "vinyl", "epoxy", "timber"})
+                summary = interior_proxy_summary(building, boxes)
+                self.assertEqual(summary["kind"], "geometry-interior-proxy")
+                self.assertEqual(summary["box_count"], len(boxes))
+                self.assertEqual(summary["material_counts"]["partition"],
+                                 sum(1 for b in boxes if b.material == "partition"))
+                self.assertFalse(summary["collision"])
+                self.assertGreater(summary["omitted_mesh_assets"], 0)
+                self.assertTrue(any("not shader" in text for text in summary["limitations"]))
+
+    def test_interior_map_p1_covers_all_exterior_windows_and_verified_entrances(self):
+        from city_building.interior_map import (
+            ATLAS_CELL, PORTAL_DEPTH_BEHIND_WALL_M, PORTAL_THICKNESS_M,
+            build_interior_map_spec, public_spec, runtime_text)
+        expected = {
+            "library-hall": {
+                "rooms": {
+                    ("library_staff", 0): 1, ("library_lobby", 0): 2,
+                    ("library_children", 0): 5, ("library_reading0", 0): 4,
+                    ("library_wing0", 0): 2, ("library_group_study", 1): 1,
+                    ("library_upper_hall", 1): 1, ("library_quiet", 1): 5,
+                    ("library_reading1", 1): 4, ("library_wing1", 1): 2,
+                },
+                "portals": 27,
+                "doors": 1,
+            },
+            "market-hall": {
+                "rooms": {
+                    ("market_aisle", 0): 1, ("market_receiving", 0): 1,
+                    ("market_stall_left_front", 0): 1,
+                    ("market_stall_right_front", 0): 2,
+                    ("civic_assembly", 1): 4, ("market_office", 1): 1,
+                },
+                "portals": 10,
+                "doors": 2,
+            },
+        }
+        for kind, options in (("library-hall", {"library_form": "wing"}),
+                              ("market-hall", {"market_form": "linear"})):
+            with self.subTest(kind=kind):
+                building = generate_building(building_type=kind, profile="concrete",
+                                             seed=17, **options)
+                shell_before = list(building.chunks["shell"])
+                spec = build_interior_map_spec(building)
+                self.assertEqual(building.chunks["shell"], shell_before)
+                self.assertEqual(spec["schema"], 2)
+                self.assertEqual(spec["kind"], "shader-ray-box-interior-map")
+                self.assertIn("p1", spec["feature"])
+                self.assertEqual(spec["atlas_layout"], {
+                    "columns": 3, "rows": 2, "cell_size": ATLAS_CELL,
+                    "face_order": ["+X", "-X", "+Y", "-Y", "+Z", "-Z"]})
+                self.assertEqual(spec["excluded"], [])
+                self.assertEqual(len(spec["boxes"]), expected[kind]["portals"])
+                self.assertEqual(len(spec["doors"]), expected[kind]["doors"])
+                rooms = {(r["room"], r["floor"]): r for r in spec["rooms"]}
+                self.assertEqual(set(rooms), set(expected[kind]["rooms"]))
+                self.assertEqual(len(rooms), len(spec["rooms"]))
+                for (room_id, floor), count in expected[kind]["rooms"].items():
+                    room = rooms[(room_id, floor)]
+                    self.assertEqual(room["material"], f"interior_map_{room_id}_f{floor}")
+                    self.assertEqual(room["atlas"], f"city_im_{room_id}_f{floor}.png")
+                    self.assertEqual(len(room["portals"]), count)
+                    self.assertEqual(len(room["openings"]), count)
+                    self.assertTrue(room["material"].startswith("interior_map_"))
+                    self.assertTrue(room["atlas"].startswith("city_im_"))
+                    z0, z1 = floor * building.h, floor * building.h + building.h - building.rules["slab"]
+                    self.assertAlmostEqual(room["box_min"][2], z0, places=6)
+                    self.assertAlmostEqual(room["box_max"][2], z1, places=6)
+                    self.assertLess(room["box_min"][0], room["box_max"][0])
+                    self.assertLess(room["box_min"][1], room["box_max"][1])
+                    self.assertLess(room["box_min"][2], room["box_max"][2])
+                    for portal in room["portals"]:
+                        self.assertIn(portal["kind"], ("window", "door"))
+                        self.assertEqual(portal["segment_count"], sum(
+                            1 for r in spec["rooms"] for p in r["portals"]
+                            if p["opening"] == portal["opening"]))
+                        low, high = portal["low"], portal["high"]
+                        self.assertGreater(high[0], low[0])
+                        self.assertGreater(high[1], low[1])
+                        self.assertGreater(high[2], low[2])
+                        axis = portal["axis"]
+                        inward = portal["inward"]
+                        wall = next(w for w in building.walls
+                                    if w["owner"] == "shell" and w["id"] == portal["wall"])
+                        expected_plane = (wall["line"] +
+                                          inward * (wall["thickness"] / 2 + PORTAL_DEPTH_BEHIND_WALL_M))
+                        if axis == "x":
+                            near_cross = low[1] if inward > 0 else high[1]
+                            self.assertAlmostEqual(near_cross, expected_plane, places=5)
+                            self.assertAlmostEqual(high[1] - low[1], PORTAL_THICKNESS_M, places=5)
+                            self.assertGreaterEqual(low[0], room["box_min"][0] - 1e-5)
+                            self.assertLessEqual(high[0], room["box_max"][0] + 1e-5)
+                        else:
+                            near_cross = low[0] if inward > 0 else high[0]
+                            self.assertAlmostEqual(near_cross, expected_plane, places=5)
+                            self.assertAlmostEqual(high[0] - low[0], PORTAL_THICKNESS_M, places=5)
+                            self.assertGreaterEqual(low[1], room["box_min"][1] - 1e-5)
+                            self.assertLessEqual(high[1], room["box_max"][1] + 1e-5)
+                for box in spec["boxes"]:
+                    self.assertIn(box.material, {r["material"] for r in spec["rooms"]})
+                # Every exterior shell opening is registered exactly once per room
+                # segment; no unbacked or blocked hole gets a placeholder.
+                opening_ids = {}
+                for room in spec["rooms"]:
+                    for opening in room["openings"]:
+                        opening_ids.setdefault(opening["id"], []).append(opening)
+                shell_openings = [(f"{wall['id']}:{kind}:{index}", a, b)
+                                  for wall in building.walls if wall["owner"] == "shell"
+                                  for index, (a, b, low, high, kind) in enumerate(wall["openings"])]
+                self.assertEqual(set(opening_ids), {item[0] for item in shell_openings})
+                for opening_id, a, b in shell_openings:
+                    spans = sorted(tuple(item["span"]) for item in opening_ids[opening_id])
+                    self.assertAlmostEqual(spans[0][0], a, places=6)
+                    self.assertAlmostEqual(spans[-1][1], b, places=6)
+                    for (_, end), (start, _) in zip(spans, spans[1:]):
+                        self.assertAlmostEqual(start, end, places=6)
+                doors = {d["opening"]: d for d in spec["doors"]}
+                if kind == "library-hall":
+                    door = doors["front0:door:1"]
+                    self.assertEqual(door["policy"], "transparent-glazed-entrance")
+                    self.assertTrue(door["transparent"])
+                    self.assertTrue(door["movable"])
+                    self.assertEqual(door["floor"], 0)
+                else:
+                    self.assertEqual(doors["front0:door:0"]["policy"], "transparent-glazed-entrance")
+                    shutter = doors["front0:door:2"]
+                    self.assertEqual(shutter["policy"], "opaque-movable-occluding-entrance")
+                    self.assertFalse(shutter["transparent"])
+                    self.assertTrue(shutter["movable"])
+                    self.assertEqual(len(shutter["leaves"]), 14)
+                self.assertNotIn("boxes", public_spec(spec))
+                text = runtime_text(spec)
+                self.assertTrue(text.startswith("GEFS_INTERIOR_MAP 2\natlas 3 2 256\n"))
+                self.assertIn(rooms[("library_lobby", 0) if kind == "library-hall"
+                                    else ("market_receiving", 0)]["material"], text)
+                self.assertIn(" city_im_", text)
+                again = generate_building(building_type=kind, profile="concrete",
+                                          seed=17, **options)
+                self.assertEqual(text, runtime_text(build_interior_map_spec(again)))
+        for other in (
+            generate_building(building_type="mixed-use", profile="masonry", seed=17),
+            generate_building(building_type="walkup", profile="masonry", seed=17),
+            generate_building(building_type="mixed-use", profile="concrete", floors=4,
+                              seed=17, exhaust="roof-shafts"),
+        ):
+            self.assertIsNone(build_interior_map_spec(other))
+
+    def test_interior_map_p1_scope_rejects_legacy_market_and_other_forms(self):
+        import contextlib
+        import importlib.util
+        import io
+        import pathlib
+        import sys
+        import tempfile
+        import types
+        from unittest.mock import patch
+        from city_building.interior_map import (
+            build_interior_map_spec, interior_map_scope_error)
+
+        legacy = generate_building(building_type="market-hall", profile="concrete", seed=17)
+        self.assertFalse(hasattr(legacy, "form"))
+        compact = generate_building(building_type="library-hall", profile="concrete",
+                                    seed=17, library_form="compact")
+        masonry_market = generate_building(building_type="market-hall", profile="masonry",
+                                           seed=17, market_form="linear")
+        concrete_linear = generate_building(building_type="market-hall", profile="concrete",
+                                            seed=17, market_form="linear")
+        concrete_wing = generate_building(building_type="library-hall", profile="concrete",
+                                          seed=17, library_form="wing")
+        masonry_mixed = generate_building(building_type="mixed-use", profile="masonry", seed=17)
+        masonry_walkup = generate_building(building_type="walkup", profile="masonry", seed=17)
+        roof_mixed = generate_building(building_type="mixed-use", profile="concrete", floors=4,
+                                       seed=17, exhaust="roof-shafts")
+        concrete_mixed = generate_building(building_type="mixed-use", profile="concrete",
+                                           floors=4, seed=17)
+        concrete_walkup = generate_building(building_type="walkup", profile="concrete", seed=17)
+
+        for building, pattern in ((legacy, "market-hall linear.*legacy"),
+                                  (compact, "library-hall wing"),
+                                  (masonry_market, "concrete profile"),
+                                  (masonry_mixed, "concrete profile"),
+                                  (masonry_walkup, "concrete profile"),
+                                  (roof_mixed, "roof-shafts")):
+            with self.subTest(pattern=pattern):
+                self.assertIsNotNone(interior_map_scope_error(building))
+                self.assertRegex(interior_map_scope_error(building), pattern)
+                self.assertIsNone(build_interior_map_spec(building))
+
+        for legal, expected_portals in ((concrete_linear, 10), (concrete_wing, 27)):
+            self.assertIsNone(interior_map_scope_error(legal))
+            spec = build_interior_map_spec(legal)
+            self.assertIsNotNone(spec)
+            self.assertEqual(len(spec["boxes"]), expected_portals)
+            self.assertEqual(spec["excluded"], [])
+        for legal, expected_portals, expected_excluded in (
+                (concrete_mixed, 27, 12), (concrete_walkup, 31, 16)):
+            self.assertIsNone(interior_map_scope_error(legal))
+            spec = build_interior_map_spec(legal)
+            self.assertIsNotNone(spec)
+            self.assertEqual(len(spec["boxes"]), expected_portals)
+            self.assertEqual(len(spec["excluded"]), expected_excluded)
+            self.assertTrue(all(item["reason"] == "unsupported-opening-kind"
+                                for item in spec["excluded"]))
+
+        script = pathlib.Path(__file__).resolve().parents[2] / "scripts" / "generate_city_building.py"
+
+        def load_export(stubs):
+            for name, module in stubs.items():
+                sys.modules.setdefault(name, module)
+            try:
+                return importlib.import_module("city_building.export")
+            finally:
+                for name in stubs:
+                    sys.modules.pop(name, None)
+
+        bpy_stubs = {}
+        for name in ("bpy", "bpy_extras", "bpy_extras.mesh_utils", "mathutils"):
+            module = types.ModuleType(name)
+            if name == "bpy":
+                module.types = SimpleNamespace()
+                module.data = SimpleNamespace()
+            if name == "mathutils":
+                module.Matrix = object
+                module.Vector = object
+            if name == "bpy_extras.mesh_utils":
+                module.mesh_linked_uv_islands = lambda mesh: []
+            bpy_stubs[name] = module
+        export_module = load_export(bpy_stubs)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = pathlib.Path(tmp)
+            with self.assertRaisesRegex(ValueError, "market-hall linear.*legacy"):
+                export_module.export(legacy, out, interior_map=True)
+            with self.assertRaisesRegex(ValueError, "library-hall wing"):
+                export_module.export(compact, out, interior_map=True)
+            with self.assertRaisesRegex(ValueError, "concrete profile"):
+                export_module.export(masonry_market, out, interior_map=True)
+            with self.assertRaisesRegex(ValueError, "concrete profile"):
+                export_module.export(masonry_mixed, out, interior_map=True)
+            with self.assertRaisesRegex(ValueError, "roof-shafts"):
+                export_module.export(roof_mixed, out, interior_map=True)
+
+        spec = importlib.util.spec_from_file_location("generate_city_building_under_test", script)
+        cli = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cli)
+        calls = []
+
+        def fake_export(building, out, bake_options=None, *, bake_door_window=False,
+                        texture_repeat_m=None, interior_map=False):
+            calls.append((building, out, interior_map))
+
+        fake_export_module = types.ModuleType("city_building.export")
+        fake_export_module.export = fake_export
+        import city_building
+        previous_export = getattr(city_building, "export", None)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = pathlib.Path(tmp)
+            common = [str(script), "--", "--out", str(out), "--profile", "concrete",
+                      "--seed", "17", "--interior-map"]
+            linear_args = common + ["--building-type", "market-hall", "--market-form", "linear"]
+            legacy_args = common + ["--building-type", "market-hall"]
+            mixed_args = common + ["--building-type", "mixed-use", "--floors", "4"]
+            walkup_args = common + ["--building-type", "walkup"]
+            with patch.dict(sys.modules, {"city_building.export": fake_export_module}):
+                city_building.export = fake_export_module
+                try:
+                    with patch.object(sys, "argv", linear_args):
+                        cli.main()
+                    self.assertEqual(len(calls), 1)
+                    self.assertEqual(calls[0][0].form, "linear")
+                    self.assertTrue(calls[0][2])
+                    self.assertEqual(calls[0][1], out.resolve())
+
+                    stderr = io.StringIO()
+                    with self.assertRaises(SystemExit) as raised, \
+                            contextlib.redirect_stderr(stderr):
+                        with patch.object(sys, "argv", legacy_args):
+                            cli.main()
+                    self.assertEqual(raised.exception.code, 2)
+                    self.assertRegex(stderr.getvalue(), "market-hall linear.*legacy")
+                    self.assertEqual(len(calls), 1)
+
+                    with patch.object(sys, "argv", mixed_args):
+                        cli.main()
+                    self.assertEqual(len(calls), 2)
+                    self.assertEqual(calls[1][0].building_type, "mixed-use")
+                    self.assertTrue(calls[1][2])
+
+                    with patch.object(sys, "argv", walkup_args):
+                        cli.main()
+                    self.assertEqual(len(calls), 3)
+                    self.assertEqual(calls[2][0].building_type, "walkup")
+                    self.assertTrue(calls[2][2])
+                finally:
+                    if previous_export is None:
+                        del city_building.export
+                    else:
+                        city_building.export = previous_export
+
+    def test_interior_map_p1_cross_room_segmentation_and_unbacked_hole_exclusion(self):
+        from types import SimpleNamespace
+        from city_building.geometry import Box, DoorLeaf
+        from city_building.interior_map import build_interior_map_spec
+
+        building = generate_building(building_type="library-hall", profile="concrete",
+                                     seed=17, library_form="wing")
+        spec = build_interior_map_spec(building)
+        w2 = [(r["room"], o) for r in spec["rooms"] for o in r["openings"]
+              if o["id"] == "front0:window:2"]
+        self.assertEqual(sorted((room, o["segment"], o["segment_count"], tuple(o["span"]))
+                                for room, o in w2),
+                         [("library_children", 1, 2, (10.0, 12.4)),
+                          ("library_lobby", 0, 2, (9.8, 10.0))])
+        others = [o for r in spec["rooms"] for o in r["openings"]
+                  if o["id"] != "front0:window:2"]
+        self.assertTrue(all(o["segment_count"] == 1 and o["segment"] == 0 for o in others))
+
+        class Stub:
+            pass
+
+        stub = Stub()
+        stub.building_type = "library-hall"
+        stub.profile = "concrete"
+        stub.form = "wing"
+        stub.seed = 1
+        stub.h, stub.t, stub.floors = 3.2, .2, 1
+        stub.rules = {"slab": .28}
+        stub.rooms = [dict(id="room_a", use="room", floor=0, xy=(0, 0, 4, 4))]
+        stub.walls = [
+            dict(id="front0", axis="x", line=0, span=(0, 4), z=0, thickness=.2,
+                 owner="shell", openings=[
+                     (1.0, 2.0, .5, 1.5, "window"),
+                     (2.0, 3.0, .5, 1.5, "vent"),
+                     (3.0, 4.0, 0.0, 2.0, "door"),
+                 ]),
+            dict(id="left0", axis="y", line=0, span=(0, 6), z=0, thickness=.2,
+                 owner="shell", openings=[(5.0, 6.0, .5, 1.5, "window")]),
+        ]
+        stub.leaves = [
+            DoorLeaf("fixed_opaque_door", "shell", (3.0, .1, 0), parts=(
+                Box((3.0, .09, 0), (4.0, .11, 2.0), "door_wood"),), street=True)]
+        stub_spec = build_interior_map_spec(stub)
+        self.assertIsNotNone(stub_spec)
+        self.assertEqual([p["opening"] for r in stub_spec["rooms"] for p in r["portals"]],
+                         ["front0:window:0"])
+        reasons = {item["opening"]: item["reason"] for item in stub_spec["excluded"]}
+        self.assertEqual(reasons["front0:vent:1"], "unsupported-opening-kind")
+        self.assertEqual(reasons["front0:door:2"], "opaque-fixed-door")
+        self.assertEqual(reasons["left0:window:0"], "no-adjacent-room")
+        self.assertEqual(len(stub_spec["boxes"]), 1)
+
+    def test_interior_map_p1_rotation_dual_instance_and_parallax_ray_box(self):
+        import math
+        from city_building.interior_map import build_interior_map_spec
+
+        building = generate_building(building_type="library-hall", profile="concrete",
+                                     seed=17, library_form="wing")
+        spec = build_interior_map_spec(building)
+        room = next(r for r in spec["rooms"]
+                    if r["room"] == "library_lobby" and r["floor"] == 0)
+        box_min, box_max = room["box_min"], room["box_max"]
+
+        def hit_local(origin, yaw, cam_world, target_world):
+            c, s = math.cos(yaw), math.sin(yaw)
+            rel = [cam_world[i] - origin[i] for i in range(3)]
+            ray = [target_world[i] - cam_world[i] for i in range(3)]
+            o = [rel[0] * c + rel[1] * s, -rel[0] * s + rel[1] * c, rel[2]]
+            d = [ray[0] * c + ray[1] * s, -ray[0] * s + ray[1] * c, ray[2]]
+            safe = [v if abs(v) >= 1e-8 else (1e-8 if v >= 0 else -1e-8) for v in d]
+            inv = [1.0 / v for v in safe]
+            a = [(box_min[i] - o[i]) * inv[i] for i in range(3)]
+            b = [(box_max[i] - o[i]) * inv[i] for i in range(3)]
+            tmin = [min(a[i], b[i]) for i in range(3)]
+            tmax = [max(a[i], b[i]) for i in range(3)]
+            tn = max(tmin)
+            tf = min(tmax)
+            if not (tf > max(tn, 0.0) and tf > 0.0):
+                return None
+            x, y, z = (o[i] + d[i] * tf for i in range(3))
+            size = [box_max[i] - box_min[i] for i in range(3)]
+            if tf == tmax[0]:
+                return (0, (box_max[1] - y) / size[1], (z - box_min[2]) / size[2]) if d[0] > 0 else \
+                       (1, (y - box_min[1]) / size[1], (z - box_min[2]) / size[2])
+            if tf == tmax[1]:
+                return (2, (x - box_min[0]) / size[0], (z - box_min[2]) / size[2]) if d[1] > 0 else \
+                       (3, (box_max[0] - x) / size[0], (z - box_min[2]) / size[2])
+            return (4, (box_max[0] - x) / size[0], (y - box_min[1]) / size[1]) if d[2] > 0 else \
+                   (5, (x - box_min[0]) / size[0], (y - box_min[1]) / size[1])
+
+        # Two distinct instances: identity and a 90-degree rotated/offset copy.
+        placements = [((0, 0, 0), 0.0), ((40, 25, 4), math.pi / 2)]
+        cams = [(7.0, -2.0, 1.57), (6.0, -1.7, 1.57), (8.0, -1.7, 1.57)]
+        targets = [(7.0, 0.21, 1.5), (6.8, 0.21, 1.4), (7.2, 0.21, 1.4)]
+        local_hits = []
+        for origin, yaw in placements:
+            c, s = math.cos(yaw), math.sin(yaw)
+            def world(point):
+                return (origin[0] + point[0] * c - point[1] * s,
+                        origin[1] + point[0] * s + point[1] * c,
+                        origin[2] + point[2])
+            instance_hits = [hit_local(origin, yaw, world(cam), world(target))
+                             for cam, target in zip(cams, targets)]
+            self.assertTrue(all(hit is not None for hit in instance_hits))
+            local_hits.append(instance_hits)
+            self.assertEqual(instance_hits[0][0], instance_hits[1][0])
+            self.assertNotAlmostEqual(instance_hits[0][1], instance_hits[1][1], places=4)
+            self.assertNotEqual(instance_hits[0][0], instance_hits[2][0])
+        for first, second in zip(*local_hits):
+            self.assertEqual(first[0], second[0])
+            self.assertAlmostEqual(first[1], second[1], places=5)
+            self.assertAlmostEqual(first[2], second[2], places=5)
+        # A ray aimed through the same world point from the other instance
+        # does not hit this instance's room box (instances stay independent).
+        self.assertIsNone(hit_local((0, 0, 0), 0.0, (40, 25, 4), (41, 25, 5)))
+
+    def test_interior_map_atlas_half_texel_inset_prevents_linear_filter_bleed(self):
+        import math
+        import struct
+        from pathlib import Path
+        from city_building.interior_map import ATLAS_CELL, ATLAS_COLUMNS, ATLAS_ROWS
+
+        def f32(value):
+            return struct.unpack("f", struct.pack("f", value))[0]
+
+        cell = ATLAS_CELL
+        width, height = cell * ATLAS_COLUMNS, cell * ATLAS_ROWS
+
+        def atlas_sample(face, face_u, face_v, inset):
+            u_face = f32(min(max(f32(face_u), inset), f32(1.0 - inset)))
+            v_face = f32(min(max(f32(face_v), inset), f32(1.0 - inset)))
+            col, row = face % ATLAS_COLUMNS, face // ATLAS_COLUMNS
+            atlas_u = f32((f32(col) + u_face) / f32(ATLAS_COLUMNS))
+            atlas_v = f32((f32(row) + f32(1.0 - v_face)) / f32(ATLAS_ROWS))
+            px = f32(atlas_u * f32(width) - 0.5)
+            py = f32(atlas_v * f32(height) - 0.5)
+            x0, y0 = math.floor(px), math.floor(py)
+            fx, fy = px - x0, py - y0
+
+            def texel(x, y):
+                x %= width
+                y %= height
+                return float((x // cell) + (y // cell) * ATLAS_COLUMNS)
+
+            top = texel(x0, y0) * (1.0 - fx) + texel(x0 + 1, y0) * fx
+            bottom = texel(x0, y0 + 1) * (1.0 - fx) + texel(x0 + 1, y0 + 1) * fx
+            return top * (1.0 - fy) + bottom * fy
+
+        inset = f32(0.5 / cell)
+        edge_uvs = [
+            (0.0, 0.5), (1.0, 0.5), (0.5, 0.0), (0.5, 1.0),
+            (0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0),
+            (1e-5, 0.5), (1.0 - 1e-5, 0.5), (0.5, 1e-5), (0.5, 1.0 - 1e-5),
+        ]
+        for face in range(ATLAS_COLUMNS * ATLAS_ROWS):
+            for face_u, face_v in edge_uvs:
+                sampled = atlas_sample(face, face_u, face_v, inset)
+                self.assertAlmostEqual(
+                    sampled, float(face), places=3,
+                    msg=f"face {face} uv=({face_u},{face_v}) bled into a neighbour")
+        # Without the half-texel inset the same edge taps blend adjacent faces;
+        # this guards the test's sensitivity to the original bug.
+        legacy_bleed = max(
+            abs(atlas_sample(face, 0.0, 0.5, 0.0) - face)
+            for face in range(ATLAS_COLUMNS * ATLAS_ROWS))
+        self.assertGreater(legacy_bleed, 0.25)
+        source = (Path(__file__).resolve().parents[2] / "Asset" / "Shaders" / "HLSL" /
+                  "pbr.frag.hlsl").read_text(encoding="utf-8")
+        self.assertIn("const float inset = interiorYaw.z;", source)
+        self.assertIn(
+            "faceUv = clamp(faceUv, float2(inset, inset), float2(1.0f - inset, 1.0f - inset));",
+            source)
+
+    def test_interior_map_floor_capture_selects_only_floor_surface_layer(self):
+        from city_building.interior_map import (
+            FLOOR_CAPTURE_BELOW_TOL_M, FLOOR_CAPTURE_MAX_RELIEF_M,
+            floor_capture_object_allowed, floor_capture_polygon_indices,
+            floor_capture_polygon_selected)
+        z = 3.2
+        up, down = (0.0, 0.0, 1.0), (0.0, 0.0, -1.0)
+
+        def box_faces(top_z, bottom_z):
+            verts = [(0, 0, bottom_z), (1, 0, bottom_z), (1, 1, bottom_z), (0, 1, bottom_z),
+                     (0, 0, top_z), (1, 0, top_z), (1, 1, top_z), (0, 1, top_z)]
+            polys = [((4, 5, 6, 7), up), ((0, 1, 2, 3), down),
+                     ((0, 1, 5, 4), (0, -1, 0)), ((2, 3, 7, 6), (0, 1, 0)),
+                     ((1, 2, 6, 5), (1, 0, 0)), ((3, 0, 4, 7), (-1, 0, 0))]
+            return verts, polys
+
+        # Floor finish top (+0.004), floor mat top (+0.014) and rugs (+0.012)
+        # are captured; downward faces and vertical sides are never floor surface.
+        for top, bottom in ((z + .004, z - .001), (z + .014, z + .006),
+                            (z + .012, z + .006)):
+            verts, polys = box_faces(top, bottom)
+            self.assertEqual(floor_capture_polygon_indices(verts, polys, z), [0])
+        # A composite finish mesh holding both a floor box and a ceiling box
+        # keeps only the floor top face, so floor finishes are not lost when
+        # the same material is shared with ceiling geometry.
+        floor_verts, floor_polys = box_faces(z + .004, z - .001)
+        ceil_verts, ceil_polys = box_faces(z + 2.92, z + 2.908)
+        comp_verts = floor_verts + ceil_verts
+        comp_polys = list(floor_polys) + [
+            (tuple(index + 8 for index in indices), normal)
+            for indices, normal in ceil_polys]
+        self.assertEqual(floor_capture_polygon_indices(comp_verts, comp_polys, z), [0])
+        # Ceiling fixture/diffuser, shelf plinth, desk/welcome-desk tops and
+        # furniture bodies above the floor slab never project onto the floor.
+        for top in (z + .042, z + .82, z + 2.842, z + 2.86):
+            verts, polys = box_faces(top, top - .06)
+            self.assertEqual(floor_capture_polygon_indices(verts, polys, z), [])
+        spanning = [(0, 0, z + .004), (1, 0, z + .004), (1, 0, z + .2), (0, 0, z + .2)]
+        self.assertFalse(floor_capture_polygon_selected(spanning, up, z))
+        # Structural slab top at the floor plane is accepted as surface
+        # fallback; its underside below the tolerance is rejected.
+        slab_verts, slab_polys = box_faces(z, z - .28)
+        self.assertEqual(floor_capture_polygon_indices(slab_verts, slab_polys, z), [0])
+        low = z - FLOOR_CAPTURE_BELOW_TOL_M - .01
+        self.assertFalse(floor_capture_polygon_selected(
+            [(0, 0, low), (1, 0, low), (1, 1, low), (0, 1, low)], up, z))
+        self.assertLess(FLOOR_CAPTURE_MAX_RELIEF_M, .042)  # cell shelf plinth
+        self.assertLess(FLOOR_CAPTURE_MAX_RELIEF_M, .82)   # welcome desk top
+        # Box finishes/mats/decal materials and the rug asset participate;
+        # furniture mesh assets are excluded from floor capture.
+        for materials in (["timber"], ["vinyl"], ["furniture"], ["infinigen_rug"]):
+            self.assertTrue(floor_capture_object_allowed(materials))
+        for materials in (["infinigen_desk"], ["infinigen_dining_table"],
+                          ["infinigen_cell_shelf"], ["infinigen_desk", "infinigen_rug"]):
+            self.assertFalse(floor_capture_object_allowed(materials))
+
+    def test_interior_map_material_is_opt_in_and_opaque(self):
+        from city_building.appearance import COLORS, SURFACES, register_interior_map_material
+        name = "interior_map_unit_test_f0"
+        self.assertNotIn(name, SURFACES)
+        register_interior_map_material(name)
+        try:
+            self.assertIn(name, COLORS)
+            self.assertEqual(SURFACES[name][4], 1)
+        finally:
+            COLORS.pop(name, None)
+            SURFACES.pop(name, None)
+        with self.assertRaises(ValueError):
+            register_interior_map_material("not_an_interior_map")
+
+    def test_interior_map_p1r_residential_openings_rooms_and_policies(self):
+        from city_building.interior_map import (
+            BALCONY_DOOR_POLICY, DISPLAY_WINDOW_POLICY, PORTAL_DEPTH_BEHIND_WALL_M,
+            PORTAL_THICKNESS_M, build_interior_map_spec, public_spec, runtime_text)
+
+        specs = {}
+        for kind, floors in (("mixed-use", 4), ("walkup", 4)):
+            building = generate_building(building_type=kind, profile="concrete",
+                                         floors=floors, seed=17)
+            spec = build_interior_map_spec(building)
+            specs[kind] = (building, spec)
+            self.assertIsNotNone(spec)
+            self.assertEqual(spec["schema"], 2)
+            self.assertIn("p1r", spec["feature"])
+            rooms = {(r["room"], r["floor"]): r for r in spec["rooms"]}
+            if kind == "mixed-use":
+                expected_rooms = {("shop0", 0), ("shop1", 0)}
+                expected_rooms |= {("landing", f) for f in range(4)}
+                expected_rooms |= {(f"home{f}_{u}_{use}", f)
+                                   for f in range(1, 4) for u in (0, 1)
+                                   for use in ("living", "bedroom")}
+                expected_portals, expected_doors = 27, 9
+            else:
+                expected_rooms = {("landing", f) for f in range(4)}
+                expected_rooms |= {(f"home{f}_{u}_{use}", f)
+                                   for f in range(4) for u in (0, 1)
+                                   for use in ("living", "bedroom")}
+                expected_portals, expected_doors = 31, 1
+            self.assertEqual(set(rooms), expected_rooms)
+            self.assertEqual(len(spec["boxes"]), expected_portals)
+            self.assertEqual(len(spec["doors"]), expected_doors)
+            # Rooms without exterior openings never get a material or atlas.
+            for absent in ("kitchen", "bath", "utility", "gallery"):
+                self.assertFalse(any(key[0].endswith(absent) for key in rooms))
+            if kind == "mixed-use":
+                self.assertFalse(any(key[0].startswith("stock") for key in rooms))
+            for (room_id, floor), room in rooms.items():
+                self.assertEqual(room["material"], f"interior_map_{room_id}_f{floor}")
+                self.assertEqual(room["atlas"], f"city_im_{room_id}_f{floor}.png")
+                self.assertGreater(room["box_max"][0], room["box_min"][0])
+                self.assertGreater(room["box_max"][1], room["box_min"][1])
+                self.assertGreater(room["box_max"][2], room["box_min"][2])
+                self.assertAlmostEqual(room["box_min"][2],
+                                       floor * building.h, places=6)
+                self.assertAlmostEqual(room["box_max"][2],
+                                       floor * building.h + building.h - building.rules["slab"],
+                                       places=6)
+                if room_id == "landing":
+                    self.assertEqual(room["use"], "circulation")
+                    self.assertEqual(room["provenance"]["zone"], "circulation")
+                    self.assertEqual(room["provenance"]["source"], "Building.common_bounds")
+                    self.assertAlmostEqual(room["box_min"][0], building.core_left + building.t / 2)
+                    self.assertAlmostEqual(room["box_max"][0], building.core_right - building.t / 2)
+                    self.assertAlmostEqual(room["box_min"][1],
+                                           (0 if floor == 0 else 6.5) + building.t / 2)
+                    self.assertAlmostEqual(room["box_max"][1], 15.6 - building.t / 2)
+                for portal in room["portals"]:
+                    self.assertIn(portal["kind"], ("window", "door", "display_window"))
+                    self.assertEqual(portal["segment_count"], sum(
+                        1 for r in spec["rooms"] for p in r["portals"]
+                        if p["opening"] == portal["opening"]))
+                    low, high = portal["low"], portal["high"]
+                    self.assertGreater(high[0], low[0])
+                    self.assertGreater(high[1], low[1])
+                    self.assertGreater(high[2], low[2])
+                    wall = next(w for w in building.walls
+                                if w["owner"] == "shell" and w["id"] == portal["wall"])
+                    expected_plane = (wall["line"] + portal["inward"] *
+                                      (wall["thickness"] / 2 + PORTAL_DEPTH_BEHIND_WALL_M))
+                    if portal["axis"] == "x":
+                        near = low[1] if portal["inward"] > 0 else high[1]
+                        self.assertAlmostEqual(near, expected_plane, places=5)
+                        self.assertAlmostEqual(high[1] - low[1], PORTAL_THICKNESS_M, places=5)
+                        self.assertGreaterEqual(low[0], room["box_min"][0] - 1e-5)
+                        self.assertLessEqual(high[0], room["box_max"][0] + 1e-5)
+                    else:
+                        near = low[0] if portal["inward"] > 0 else high[0]
+                        self.assertAlmostEqual(near, expected_plane, places=5)
+                        self.assertAlmostEqual(high[0] - low[0], PORTAL_THICKNESS_M, places=5)
+                        self.assertGreaterEqual(low[1], room["box_min"][1] - 1e-5)
+                        self.assertLessEqual(high[1], room["box_max"][1] + 1e-5)
+            # Every shell opening is either mapped with contiguous spans or
+            # listed as an excluded vent with its visible effect.
+            shell_openings = {f"{wall['id']}:{kind_name}:{index}":
+                              (a, b, kind_name)
+                              for wall in building.walls if wall["owner"] == "shell"
+                              for index, (a, b, low, high, kind_name) in
+                              enumerate(wall["openings"])}
+            mapped = {}
+            for room in spec["rooms"]:
+                for opening in room["openings"]:
+                    mapped.setdefault(opening["id"], []).append(
+                        (tuple(opening["span"]), opening["segment"],
+                         opening["segment_count"], room["room"], room["floor"]))
+            excluded = {item["opening"]: item for item in spec["excluded"]}
+            self.assertEqual(set(mapped) | set(excluded), set(shell_openings))
+            self.assertFalse(set(mapped) & set(excluded))
+            for opening_id, segments in mapped.items():
+                a, b, _ = shell_openings[opening_id]
+                spans = sorted(item[0] for item in segments)
+                self.assertAlmostEqual(spans[0][0], a, places=6)
+                self.assertAlmostEqual(spans[-1][1], b, places=6)
+                self.assertEqual(sorted(item[1] for item in segments),
+                                 list(range(len(segments))))
+                for (_, end), (start, _), in zip(spans, spans[1:]):
+                    self.assertAlmostEqual(start, end, places=6)
+            vent_count = 12 if kind == "mixed-use" else 16
+            self.assertEqual(len(excluded), vent_count)
+            for item in excluded.values():
+                self.assertEqual(item["kind"], "vent")
+                self.assertEqual(item["reason"], "unsupported-opening-kind")
+                self.assertEqual(item["visible_effect"],
+                                 "opaque-louvered-vent-keeps-real-slats-no-interior-visible")
+            self.assertNotIn("boxes", public_spec(spec))
+            text = runtime_text(spec)
+            self.assertTrue(text.startswith("GEFS_INTERIOR_MAP 2\natlas 3 2 256\n"))
+            room_lines = [line for line in text.splitlines() if line.startswith("room ")]
+            self.assertEqual(len(room_lines), len(rooms))
+            for floor in range(4):
+                self.assertTrue(any(f" {floor} " in line for line in room_lines))
+            again = generate_building(building_type=kind, profile="concrete",
+                                      floors=4, seed=17)
+            self.assertEqual(text, runtime_text(build_interior_map_spec(again)))
+
+        mixed, mixed_spec = specs["mixed-use"]
+        mixed_rooms = {(r["room"], r["floor"]): r for r in mixed_spec["rooms"]}
+        opening_owner = {}
+        for (room_id, floor), room in mixed_rooms.items():
+            for opening in room["openings"]:
+                opening_owner[opening["id"]] = (room_id, floor, opening)
+        self.assertEqual(opening_owner["front0:door:0"][:2], ("shop0", 0))
+        self.assertEqual(opening_owner["front0:door:1"][:2], ("landing", 0))
+        self.assertEqual(opening_owner["front0:door:2"][:2], ("shop1", 0))
+        self.assertEqual(opening_owner["front0:display_window:3"][:2], ("shop0", 0))
+        self.assertEqual(opening_owner["front0:display_window:4"][:2], ("shop1", 0))
+        self.assertEqual(opening_owner["front0:display_window:3"][2]["occlusion"],
+                         DISPLAY_WINDOW_POLICY)
+        self.assertEqual(mixed_rooms[("shop0", 0)]["portals"][1]["occlusion"],
+                         DISPLAY_WINDOW_POLICY)
+        self.assertEqual(opening_owner["rear0:window:0"][:2], ("landing", 0))
+        for floor in range(1, 4):
+            self.assertEqual(opening_owner[f"front{floor}:window:0"][:2],
+                             (f"home{floor}_0_living", floor))
+            self.assertEqual(opening_owner[f"front{floor}:door:1"][2]["occlusion"],
+                             BALCONY_DOOR_POLICY)
+            self.assertEqual(opening_owner[f"front{floor}:window:2"][:2],
+                             (f"home{floor}_1_living", floor))
+            self.assertEqual(opening_owner[f"front{floor}:door:3"][2]["occlusion"],
+                             BALCONY_DOOR_POLICY)
+            self.assertEqual(opening_owner[f"rear{floor}:window:0"][:2],
+                             ("landing", floor))
+            self.assertEqual(opening_owner[f"rear{floor}:window:1"][:2],
+                             (f"home{floor}_0_bedroom", floor))
+            self.assertEqual(opening_owner[f"rear{floor}:window:2"][:2],
+                             (f"home{floor}_1_bedroom", floor))
+        door_policies = {d["opening"]: d for d in mixed_spec["doors"]}
+        self.assertEqual(len(door_policies), 9)
+        for name in ("front0:door:0", "front0:door:1", "front0:door:2"):
+            self.assertEqual(door_policies[name]["policy"], "transparent-glazed-entrance")
+            self.assertTrue(door_policies[name]["transparent"])
+            self.assertTrue(door_policies[name]["movable"])
+        self.assertEqual(door_policies["front0:door:1"]["leaves"], ["residential_entrance"])
+        self.assertEqual(door_policies["front0:door:0"]["leaves"],
+                         ["shopfront_0_0", "shopfront_0_1"])
+        self.assertEqual(door_policies["front0:door:2"]["leaves"],
+                         ["shopfront_2_0", "shopfront_2_1"])
+        for name, policy in door_policies.items():
+            if ":door:1" == name[-7:] or ":door:3" == name[-7:]:
+                if name.startswith("front") and not name.startswith("front0"):
+                    self.assertEqual(policy["policy"], BALCONY_DOOR_POLICY)
+                    self.assertEqual(policy["leaves"], [f"balcony{policy['floor']}_"
+                                                       f"{'0' if name.endswith(':1') else '1'}"])
+        # Exact portal span/outset for the transparent shop display window.
+        display_portal = mixed_rooms[("shop0", 0)]["portals"][1]
+        self.assertAlmostEqual(display_portal["low"][0], .47, places=6)
+        self.assertAlmostEqual(display_portal["high"][0], 2.12, places=6)
+        self.assertAlmostEqual(display_portal["low"][2], .27, places=6)
+        self.assertAlmostEqual(display_portal["high"][2], 2.66, places=6)
+        # Balcony doors keep their real leaf ids and remain transparent movers.
+        for name, policy in door_policies.items():
+            if policy["policy"] == BALCONY_DOOR_POLICY:
+                self.assertEqual(len(policy["leaves"]), 1)
+                self.assertTrue(policy["leaves"][0].startswith("balcony"))
+
+        walkup, walkup_spec = specs["walkup"]
+        walkup_rooms = {(r["room"], r["floor"]): r for r in walkup_spec["rooms"]}
+        walkup_owner = {}
+        for (room_id, floor), room in walkup_rooms.items():
+            for opening in room["openings"]:
+                walkup_owner.setdefault(opening["id"], []).append(
+                    (room_id, floor, opening["segment"], tuple(opening["span"]),
+                     opening.get("occlusion")))
+        for entries in walkup_owner.values():
+            entries.sort(key=lambda item: item[2])
+        def assert_segment(record, owner, floor, segment, span, occlusion=None):
+            self.assertEqual(record[0:3], (owner, floor, segment))
+            self.assertEqual(record[4], occlusion)
+            self.assertAlmostEqual(record[3][0], span[0], places=5)
+            self.assertAlmostEqual(record[3][1], span[1], places=5)
+
+        self.assertEqual(len(walkup_owner["front0:door:0"]), 1)
+        assert_segment(walkup_owner["front0:door:0"][0], "landing", 0, 0,
+                       (7.15, 8.45), "transparent-glazed-entrance")
+        self.assertEqual(walkup_spec["doors"][0]["leaves"], ["residential_entrance"])
+        front0_wall = next(w for w in walkup.walls
+                           if w["owner"] == "shell" and w["id"] == "front0")
+        split_two = walkup_owner["front0:window:2"]
+        self.assertEqual(len(split_two), 2)
+        assert_segment(split_two[0], "home0_0_living", 0, 0,
+                       (front0_wall["openings"][2][0], 6.05))
+        assert_segment(split_two[1], "landing", 0, 1,
+                       (6.05, front0_wall["openings"][2][1]))
+        split_three = walkup_owner["front0:window:3"]
+        self.assertEqual(len(split_three), 2)
+        assert_segment(split_three[0], "landing", 0, 0,
+                       (front0_wall["openings"][3][0], 9.55))
+        assert_segment(split_three[1], "home0_1_living", 0, 1,
+                       (9.55, front0_wall["openings"][3][1]))
+        assert_segment(walkup_owner["rear0:window:0"][0], "landing", 0, 0, (7.25, 8.35))
+        # Portal quads stop at the real partition faces; the wall end remains
+        # visible instead of a portal crossing the partition.
+        split_portals = {(p["opening"], p["segment"]): p
+                         for r in walkup_spec["rooms"] for p in r["portals"]}
+        self.assertAlmostEqual(split_portals[("front0:window:2", 0)]["high"][0], 5.95,
+                               places=6)
+        self.assertAlmostEqual(split_portals[("front0:window:2", 1)]["low"][0], 6.15,
+                               places=6)
+        self.assertAlmostEqual(split_portals[("front0:window:3", 0)]["high"][0], 9.45,
+                               places=6)
+        self.assertAlmostEqual(split_portals[("front0:window:3", 1)]["low"][0], 9.65,
+                               places=6)
+        assert_segment(walkup_owner["front0:window:1"][0], "home0_0_living", 0, 0,
+                       (front0_wall["openings"][1][0], front0_wall["openings"][1][1]))
+        assert_segment(walkup_owner["front0:window:4"][0], "home0_1_living", 0, 0,
+                       (front0_wall["openings"][4][0], front0_wall["openings"][4][1]))
+        for floor in range(1, 4):
+            wall = next(w for w in walkup.walls
+                        if w["owner"] == "shell" and w["id"] == f"front{floor}")
+            for index, unit in ((0, 0), (1, 0), (2, 1), (3, 1)):
+                a, b = wall["openings"][index][0:2]
+                assert_segment(walkup_owner[f"front{floor}:window:{index}"][0],
+                               f"home{floor}_{unit}_living", floor, 0, (a, b))
+        for floor in range(4):
+            wall = next(w for w in walkup.walls
+                        if w["owner"] == "shell" and w["id"] == f"rear{floor}")
+            for index, (owner, span) in enumerate((
+                    ("landing", (7.25, 8.35)),
+                    (f"home{floor}_0_bedroom", (2.2, 3.85)),
+                    (f"home{floor}_1_bedroom", (11.75, 13.4)))):
+                a, b = wall["openings"][index][0:2]
+                self.assertAlmostEqual(a, span[0], places=5)
+                self.assertAlmostEqual(b, span[1], places=5)
+                assert_segment(walkup_owner[f"rear{floor}:window:{index}"][0],
+                               owner, floor, 0, (a, b))
+        # Default five-storey mixed-use is supported by the same room logic.
+        default_mixed = generate_building(building_type="mixed-use", profile="concrete",
+                                          seed=1)
+        self.assertEqual(default_mixed.floors, 5)
+        default_spec = build_interior_map_spec(default_mixed)
+        self.assertIsNotNone(default_spec)
+        self.assertEqual(len(default_spec["rooms"]), 23)
+        self.assertEqual(len(default_spec["excluded"]), 16)
+
+    def test_interior_map_p1r_rotation_dual_instance_and_parallax(self):
+        import math
+        from city_building.interior_map import build_interior_map_spec
+
+        def hit_local(box_min, box_max, origin, yaw, cam_world, target_world):
+            c, s = math.cos(yaw), math.sin(yaw)
+            rel = [cam_world[i] - origin[i] for i in range(3)]
+            ray = [target_world[i] - cam_world[i] for i in range(3)]
+            o = [rel[0] * c + rel[1] * s, -rel[0] * s + rel[1] * c, rel[2]]
+            d = [ray[0] * c + ray[1] * s, -ray[0] * s + ray[1] * c, ray[2]]
+            safe = [v if abs(v) >= 1e-8 else (1e-8 if v >= 0 else -1e-8) for v in d]
+            inv = [1.0 / v for v in safe]
+            a = [(box_min[i] - o[i]) * inv[i] for i in range(3)]
+            b = [(box_max[i] - o[i]) * inv[i] for i in range(3)]
+            tmin = [min(a[i], b[i]) for i in range(3)]
+            tmax = [max(a[i], b[i]) for i in range(3)]
+            tn = max(tmin)
+            tf = min(tmax)
+            if not (tf > max(tn, 0.0) and tf > 0.0):
+                return None
+            x, y, z = (o[i] + d[i] * tf for i in range(3))
+            size = [box_max[i] - box_min[i] for i in range(3)]
+            if tf == tmax[0]:
+                return (0, (box_max[1] - y) / size[1], (z - box_min[2]) / size[2]) \
+                    if d[0] > 0 else (1, (y - box_min[1]) / size[1],
+                                      (z - box_min[2]) / size[2])
+            if tf == tmax[1]:
+                return (2, (x - box_min[0]) / size[0], (z - box_min[2]) / size[2]) \
+                    if d[1] > 0 else (3, (box_max[0] - x) / size[0],
+                                      (z - box_min[2]) / size[2])
+            return (4, (box_max[0] - x) / size[0], (y - box_min[1]) / size[1]) \
+                if d[2] > 0 else (5, (x - box_min[0]) / size[0],
+                                  (y - box_min[1]) / size[1])
+
+        cases = [
+            ("mixed-use", dict(floors=4, seed=17), "shop0", 0,
+             [(1.5, -2.0, 1.57), (1.0, -1.7, 1.57), (2.0, -1.7, 1.57)],
+             [(1.5, 0.21, 1.5), (1.2, 0.21, 1.4), (1.8, 0.21, 1.4)]),
+            ("walkup", dict(seed=17), "home2_0_living", 2,
+             [(1.5, -2.0, 7.5), (1.0, -1.7, 7.5), (2.0, -1.7, 7.5)],
+             [(1.5, 0.21, 7.0), (1.2, 0.21, 6.9), (1.8, 0.21, 6.9)]),
+        ]
+        for kind, options, room_id, floor, cams, targets in cases:
+            with self.subTest(kind=kind):
+                building = generate_building(building_type=kind, profile="concrete",
+                                             **options)
+                spec = build_interior_map_spec(building)
+                room = next(r for r in spec["rooms"]
+                            if r["room"] == room_id and r["floor"] == floor)
+                box_min, box_max = room["box_min"], room["box_max"]
+                placements = [((0, 0, 0), 0.0), ((40, 25, 4), math.pi / 2)]
+                local_hits = []
+                for origin, yaw in placements:
+                    instance_hits = []
+                    for cam, target in zip(cams, targets):
+                        c, s = math.cos(yaw), math.sin(yaw)
+                        def to_world(p, origin=origin, c=c, s=s):
+                            return (origin[0] + c * p[0] - s * p[1],
+                                    origin[1] + s * p[0] + c * p[1],
+                                    origin[2] + p[2])
+                        instance_hits.append(hit_local(
+                            box_min, box_max, origin, yaw, to_world(cam),
+                            to_world(target)))
+                    local_hits.append(instance_hits)
+                for first, second in zip(*local_hits):
+                    self.assertIsNotNone(first)
+                    self.assertEqual(first[0], second[0])
+                    self.assertAlmostEqual(first[1], second[1], places=5)
+                    self.assertAlmostEqual(first[2], second[2], places=5)
+                self.assertNotAlmostEqual(local_hits[0][0][1], local_hits[0][1][1],
+                                          places=4)
+                # Same world ray from the rotated instance does not hit the
+                # identity instance's room box (instances stay independent).
+                self.assertIsNone(hit_local(box_min, box_max, (0, 0, 0), 0.0,
+                                            (40, 25, 4), (41, 25, 5)))
+
+    def test_interior_map_p1r_cli_default_off_and_out_of_scope_rejection(self):
+        import contextlib
+        import importlib.util
+        import io
+        import pathlib
+        import sys
+        import tempfile
+        import types
+        from unittest.mock import patch
+
+        script = pathlib.Path(__file__).resolve().parents[2] / "scripts" / "generate_city_building.py"
+        spec = importlib.util.spec_from_file_location("generate_city_building_p1r_under_test",
+                                                      script)
+        cli = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cli)
+        calls = []
+
+        def fake_export(building, out, bake_options=None, *, bake_door_window=False,
+                        texture_repeat_m=None, interior_map=False):
+            calls.append((building.building_type, building.profile, interior_map))
+
+        fake_export_module = types.ModuleType("city_building.export")
+        fake_export_module.export = fake_export
+        import city_building
+        previous_export = getattr(city_building, "export", None)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = pathlib.Path(tmp)
+            base = [str(script), "--", "--out", str(out), "--profile", "concrete", "--seed", "17"]
+            with patch.dict(sys.modules, {"city_building.export": fake_export_module}):
+                city_building.export = fake_export_module
+                try:
+                    with patch.object(sys, "argv", base + ["--building-type", "mixed-use",
+                                                           "--floors", "4"]):
+                        cli.main()
+                    self.assertEqual(calls[-1], ("mixed-use", "concrete", False))
+                    with patch.object(sys, "argv", base + ["--building-type", "walkup"]):
+                        cli.main()
+                    self.assertEqual(calls[-1], ("walkup", "concrete", False))
+                    for args, pattern in (
+                            (["--building-type", "mixed-use", "--profile", "masonry"],
+                             "concrete profile"),
+                            (["--building-type", "walkup", "--profile", "masonry"],
+                             "concrete profile"),
+                            (["--building-type", "mixed-use", "--floors", "4",
+                              "--exhaust", "roof-shafts"], "roof-shafts")):
+                        stderr = io.StringIO()
+                        with self.assertRaises(SystemExit) as raised, \
+                                contextlib.redirect_stderr(stderr):
+                            with patch.object(sys, "argv", base + ["--interior-map"] + args):
+                                cli.main()
+                        self.assertEqual(raised.exception.code, 2)
+                        self.assertRegex(stderr.getvalue(), pattern)
+                    before = len(calls)
+                    with patch.object(sys, "argv", base + ["--building-type", "mixed-use",
+                                                           "--floors", "4", "--interior-map"]):
+                        cli.main()
+                    self.assertEqual(calls[-1], ("mixed-use", "concrete", True))
+                    self.assertEqual(len(calls), before + 1)
+                finally:
+                    if previous_export is None:
+                        del city_building.export
+                    else:
+                        city_building.export = previous_export
+
+    def test_interior_mapping_links_rooms_openings_and_capture_gaps(self):
+        for kind, options in (("library-hall", {"library_form": "wing"}),
+                              ("market-hall", {"market_form": "linear"})):
+            with self.subTest(kind=kind):
+                building = generate_building(building_type=kind, profile="concrete",
+                                             seed=17, **options)
+                mapping = json.loads(json.dumps(building_metadata(building, [])
+                                                ["interior_mapping"]))
+                self.assertEqual(mapping["status"], "offline-prototype-input")
+                self.assertEqual(mapping["design"], building.interior["design"])
+                self.assertFalse(mapping["capture_contract"]["runtime_changes"])
+                self.assertTrue(mapping["gaps"])
+                room_summary = {(r["room"], r["floor"]): r
+                                for r in building.interior["rooms"]}
+                mapped = {(r["id"], r["floor"]): r for r in mapping["rooms"]}
+                self.assertEqual(set(mapped), set(room_summary))
+                for (room_id, floor), record in mapped.items():
+                    self.assertAlmostEqual(record["z_floor"], floor * building.h)
+                    self.assertGreater(record["z_ceiling"], record["z_floor"])
+                    x0, y0, x1, y1 = record["rect"]
+                    for anchor in record["capture_anchors"]:
+                        ax, ay, az = anchor["position"]
+                        self.assertTrue(x0 <= ax <= x1 and y0 <= ay <= y1)
+                        self.assertAlmostEqual(az, record["z_floor"] +
+                                               mapping["eye_height_m"], places=4)
+                    self.assertEqual(record["pieces"], room_summary[(room_id, floor)]["pieces"])
+                self.assertTrue(any(w["rooms"] for w in mapping["windows"]))
+                self.assertTrue(any(d["rooms"] for d in mapping["doors"]))
+                for opening in mapping["windows"] + mapping["doors"]:
+                    self.assertEqual(opening["kind"] in ("window", "door"), True)
+                    self.assertLess(opening["z_abs"][0], opening["z_abs"][1])
+                    self.assertLess(opening["span"][0], opening["span"][1])
+
+    def test_interior_surfaces_and_lighting_design_follow_room_schedule(self):
+        from city_building.appearance import interior_lights
+        from city_building.visibility import Visibility
+        for kind, options in (("library-hall", {"library_form": "wing"}),
+                              ("market-hall", {"market_form": "linear"})):
+            with self.subTest(kind=kind):
+                building = generate_building(building_type=kind, profile="concrete",
+                                             seed=17, **options)
+                surfaces = building.interior_surfaces
+                self.assertEqual(surfaces["status"], "procedural-design-prototype")
+                self.assertFalse(surfaces["compliance_claim"])
+                self.assertFalse(surfaces["daylight_simulation"])
+                self.assertTrue(surfaces["not_claimed"])
+                room_keys = {(r["room"], r["floor"]) for r in building.interior["rooms"]}
+                records = surfaces["rooms"]
+                self.assertEqual({(r["room"], r["floor"]) for r in records}, room_keys)
+                schedule = building.interior_lighting
+                lights = list(interior_lights(Visibility(building).cells, building))
+                names = [light[0] for light in lights]
+                self.assertEqual(len(names), len(set(names)))
+                for record in records:
+                    key = (record["room"], record["floor"])
+                    self.assertIn(record["wall"]["base_material"], SURFACES)
+                    self.assertIn(record["floor_finish"]["material"], SURFACES)
+                    self.assertIn(record["ceiling"]["material"], SURFACES)
+                    if record["wall"]["dado_material"]:
+                        self.assertIn(record["wall"]["dado_material"], SURFACES)
+                        self.assertGreater(record["wall"]["dado_height_m"], .5)
+                    self.assertTrue(record["daylight"]["strategy"])
+                    self.assertTrue(record["artificial"]["strategy"])
+                    summary = record["lighting_schedule"]
+                    self.assertEqual(summary["fixtures"], len(schedule[record["room"]]))
+                    self.assertEqual(
+                        summary["panels"] + summary["flush"] + summary["track_spots"],
+                        summary["fixtures"])
+                    self.assertGreater(summary["fixtures"], 0)
+                    for spec in schedule[record["room"]]:
+                        self.assertIn(spec["form"], ("panel", "flush", "track"))
+                wall_items = [i for i in building.interior["items"]
+                              if i["kind"] == "wall_finishes"]
+                self.assertEqual({(i["room"], i["floor"]) for i in wall_items}, room_keys)
+                self.assertTrue(all(not i["collision"] for i in wall_items))
+                for floor in (0, 1):
+                    detail = building.chunks.get(f"detail{floor}", ())
+                    self.assertTrue(any(b.material == "baseboard" for b in detail))
+                    self.assertTrue(any(b.material in ("shop_paint", "concrete", "wainscot")
+                                        for b in detail))
+
+    def test_interior_export_floor_and_ceiling_match_trade_room_designs(self):
+        import sys
+        import types
+        from city_building import interior_surfaces
+
+        building = generate_building(building_type="market-hall", profile="concrete",
+                                     seed=17, market_form="linear")
+        expected = {
+            "market_stall_left_front": ("produce", "epoxy", "concrete"),
+            "market_stall_left_rear": ("dry_goods", "vinyl", "ceiling_paint"),
+            "market_stall_right_front": ("crafts", "timber", "ceiling_paint"),
+            "market_stall_right_rear": ("books", "timber", "timber"),
+        }
+        rooms = {room["id"]: room for room in building.rooms}
+        designs = building.interior_room_designs
+        records = {(record["room"], record["floor"]): record
+                   for record in building.interior_surfaces["rooms"]}
+        for room_id, (trade, floor_material, ceiling_material) in expected.items():
+            room = rooms[room_id]
+            self.assertEqual(room.get("trade"), trade)
+            design = designs.get((room_id, room["floor"]))
+            self.assertIsNotNone(design, f"{room_id} missing from interior_room_designs")
+            self.assertEqual(design, interior_surfaces.room_design(room_id, trade))
+            self.assertEqual(design["floor"]["material"], floor_material)
+            self.assertEqual(design["ceiling"]["material"], ceiling_material)
+            record = records[(room_id, room["floor"])]
+            self.assertEqual(record["floor_finish"]["material"], floor_material)
+            self.assertEqual(record["ceiling"]["material"], ceiling_material)
+
+        # Shared path for non-trade rooms stays keyed without a trade.
+        for record in building.interior_surfaces["rooms"]:
+            room_id = record["room"]
+            if room_id.startswith("market_stall_"):
+                continue
+            self.assertEqual(designs.get((room_id, record["floor"])),
+                             interior_surfaces.room_design(room_id))
+        library = generate_building(building_type="library-hall", profile="concrete",
+                                    seed=17, library_form="wing")
+        for record in library.interior_surfaces["rooms"]:
+            self.assertEqual(library.interior_room_designs.get((record["room"], record["floor"])),
+                             interior_surfaces.room_design(record["room"]))
+
+        # Exercise the actual export helpers with bpy/mathutils unavailable outside Blender.
+        stubs = {}
+        for name in ("bpy", "bpy_extras", "bpy_extras.mesh_utils", "mathutils"):
+            if name in sys.modules:
+                continue
+            module = types.ModuleType(name)
+            if name == "bpy":
+                module.types = SimpleNamespace()
+                module.data = SimpleNamespace()
+            if name == "mathutils":
+                module.Matrix = object
+                module.Vector = object
+            if name == "bpy_extras.mesh_utils":
+                module.mesh_linked_uv_islands = lambda mesh: []
+            stubs[name] = module
+        sys.modules.update(stubs)
+        try:
+            from city_building import export
+        finally:
+            for name in stubs:
+                sys.modules.pop(name, None)
+
+        boxes = list(export.floor_finishes(building, 0, []))
+        floor_boxes = [box for box in boxes if box.high[2] <= .02]
+        ceiling_boxes = [box for box in boxes if box.low[2] >= 2.8]
+
+        def surface_at(candidates, x, y, label):
+            hits = [box.material for box in candidates
+                    if box.low[0] <= x <= box.high[0] and box.low[1] <= y <= box.high[1]]
+            self.assertEqual(len(hits), 1, (label, x, y, hits))
+            return hits[0]
+
+        for room_id, (_, floor_material, ceiling_material) in expected.items():
+            x0, y0, x1, y1 = rooms[room_id]["xy"]
+            xs = (x0 + .2, (x0 + x1) / 2, x1 - .2)
+            ys = (y0 + .2, (y0 + y1) / 2, y1 - .2)
+            for x in xs:
+                for y in ys:
+                    self.assertEqual(surface_at(floor_boxes, x, y, f"{room_id} floor"),
+                                     floor_material)
+                    self.assertEqual(surface_at(ceiling_boxes, x, y, f"{room_id} ceiling"),
+                                     ceiling_material)

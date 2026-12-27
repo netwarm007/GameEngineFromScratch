@@ -10,8 +10,13 @@ from pathlib import Path
 import bpy
 from mathutils import Matrix, Vector
 
-from .appearance import COLORS, SURFACES, interior_lights, texture_repeats, write_maps
+from .appearance import (COLORS, SURFACES, interior_lights, register_interior_map_material,
+                         texture_repeats, write_maps)
 from .geometry import Box, fixture_spot_parts, mesh_data_for_boxes
+from . import infinigen_library
+from .interior_map import (build_interior_map_spec, interior_map_scope_error, public_spec,
+                           render_interior_map_atlases, runtime_text, write_json)
+from .interior_proxy import build_interior_proxy, interior_proxy_summary
 from .layout import DEPTH, ESCAPE_END, ESCAPE_START, STAIR_END, STAIR_START
 from .lightmap import ATLAS_UV, bake
 from .metadata import DOOR_FRAMES, building_metadata
@@ -46,10 +51,17 @@ def read_asset(file, size):
 
 
 def floor_finishes(building, level, roofs):
-    zones = [(room["xy"], "epoxy" if room["use"] in
-              ("shop", "stock", "market_stall", "market_storage") else
-              "vinyl" if room["use"] in ("kitchen", "bath", "utility") else "timber")
-             for room in building.rooms if room["floor"] == level]
+    designs = getattr(building, "interior_room_designs", {}) or {}
+    zones = []
+    for room in building.rooms:
+        if room["floor"] != level:
+            continue
+        design = designs.get((room["id"], room["floor"]))
+        material = (design["floor"]["material"] if design else
+                    "epoxy" if room["use"] in
+                    ("shop", "stock", "market_stall", "market_storage") else
+                    "vinyl" if room["use"] in ("kitchen", "bath", "utility") else "timber")
+        zones.append((room["xy"], material))
     zones.append((building.common_bounds(level), "vinyl"))
     for slab in building.deck_panels[level]:
         a, b, _ = slab.low
@@ -63,10 +75,26 @@ def floor_finishes(building, level, roofs):
             areas = [piece for area in areas for piece in subtract(area, (x, y, u, v))]
         for l, f, r, k in areas:
             yield Box((l, f, z - .001), (r, k, z + .004), "vinyl")
+    ceiling_zones = []
+    for room in building.rooms:
+        if room["floor"] != level:
+            continue
+        design = designs.get((room["id"], room["floor"]))
+        material = design["ceiling"]["material"] if design else "ceiling_paint"
+        if material != "ceiling_paint":
+            ceiling_zones.append((room["xy"], material))
     for panel in building.deck_panels.get(level + 1, roofs):
         x, y, z = panel.low
         u, v, _ = panel.high
-        yield Box((x, y, z - .012), (u, v, z + .001), "ceiling_paint")
+        areas = [(x, y, u, v)]
+        for (cx, cy, cu, cv), material in ceiling_zones:
+            for l, f, r, k in areas:
+                lo, hi = (max(cx, l), max(cy, f), z - .012), (min(cu, r), min(cv, k), z + .001)
+                if hi[0] - lo[0] > 1e-5 and hi[1] - lo[1] > 1e-5:
+                    yield Box(lo, hi, material)
+            areas = [piece for area in areas for piece in subtract(area, (cx, cy, cu, cv))]
+        for l, f, r, k in areas:
+            yield Box((l, f, z - .012), (r, k, z + .001), "ceiling_paint")
 
 
 def fixture_boxes(position, kind):
@@ -86,6 +114,25 @@ def new_collection(name):
     collection = bpy.data.collections.new(name)
     bpy.context.scene.collection.children.link(collection)
     return collection
+
+
+def mesh_for_asset(collection, material, asset, name=None):
+    mesh = bpy.data.meshes.new(name or f"{collection.name}_{asset.asset_id}")
+    mesh.from_pydata(asset.vertices, [], asset.faces)
+    mesh.update()
+    mesh.materials.append(material)
+    for polygon in mesh.polygons:
+        polygon.use_smooth = bool(asset.smooth)
+    uv = mesh.uv_layers.new(name="UVMap").data
+    for index, polygon in enumerate(mesh.polygons):
+        corners = asset.uvs[index]
+        for corner, loop_index in enumerate(polygon.loop_indices):
+            uv[loop_index].uv = (corners[corner * 2], corners[corner * 2 + 1])
+    mesh["gefs_smooth_normals"] = bool(asset.smooth)
+    mesh.update()
+    obj = bpy.data.objects.new(mesh.name, mesh)
+    collection.objects.link(obj)
+    return obj
 
 
 def mesh_for_boxes(collection, material, boxes, name=None, *, repeats):
@@ -158,10 +205,15 @@ def ogex(meshes, collide, lights):
         uv = mesh.uv_layers["UVMap"].data
         atlas = mesh.uv_layers[ATLAS_UV].data if ATLAS_UV in mesh.uv_layers else None
         positions, normals, coords, tangents, triangles = [], [], [], [], []
+        smooth = bool(mesh.get("gefs_smooth_normals", False))
+        corner_normals = list(mesh.corner_normals) if smooth else None
         for tri in mesh.loop_triangles:
             first = len(positions)
             positions.extend(mesh.vertices[j].co for j in tri.vertices)
-            normals.extend([tri.normal] * 3)
+            if smooth:
+                normals.extend(corner_normals[j].vector for j in tri.loops)
+            else:
+                normals.extend([tri.normal] * 3)
             coords.extend((*uv[j].uv, *atlas[j].uv) if atlas is not None else uv[j].uv for j in tri.loops)
             tangents.extend(mesh.loops[j].tangent for j in tri.loops)
             triangles.append((first, first + 1, first + 2))
@@ -185,7 +237,7 @@ def ogex(meshes, collide, lights):
             yield f'VertexArray (attrib = "{attr}") {{float[{count}] {{{rows}}}}}\n'
         rows = ",\n".join("{" + ", ".join(map(str, tri)) + "}" for tri in triangles)
         yield f'IndexArray {{unsigned_int32[3] {{{rows}}}}}\n}}\n'
-        if collide and not name.startswith("finish_"):
+        if collide and not name.startswith(("finish_", "proxy_", "interior_map_")):
             yield 'Extension (applic = "MyGameEngine", type = "collision") {string {"bvhmesh"}}\n'
         yield "}\n"
     for name, position, tint, intensity, radius, kind, form in lights:
@@ -258,7 +310,10 @@ def vegetation_ogex(placements):
 
 
 def build_material(out, name, rgb):
-    maps = write_maps(out, name, read_asset)
+    if infinigen_library.is_asset_material(name):
+        maps = infinigen_library.copy_textures(out, name)
+    else:
+        maps = write_maps(out, name, read_asset)
     material = bpy.data.materials.new(name)
     alpha = SURFACES[name][4]
     material.diffuse_color = (*rgb, alpha)
@@ -314,8 +369,24 @@ def add_vegetation_visual(collection, materials, streams):
         collection.objects.link(bpy.data.objects.new(mesh.name, mesh))
 
 
-def export(building, out, bake_options=None, *, bake_door_window=False, texture_repeat_m=None):
+def export(building, out, bake_options=None, *, bake_door_window=False, texture_repeat_m=None,
+           interior_map=False):
+    interior_map_spec = None
+    if interior_map:
+        scope_error = interior_map_scope_error(building)
+        if scope_error is not None:
+            raise ValueError(scope_error)
+        interior_map_spec = build_interior_map_spec(building)
+        if interior_map_spec is None:
+            raise ValueError("--interior-map resolved no interior-map openings for this package")
+    if interior_map_spec:
+        for room in interior_map_spec["rooms"]:
+            register_interior_map_material(room["material"])
+
     repeats = texture_repeats() if texture_repeat_m is None else texture_repeat_m
+    if interior_map_spec:
+        for room in interior_map_spec["rooms"]:
+            repeats.setdefault(room["material"], SURFACES[room["material"]][1])
     bpy.ops.wm.read_factory_settings(use_empty=True)
     materials = {name: build_material(out, name, rgb) for name, rgb in COLORS.items()}
     chunks = []
@@ -337,6 +408,13 @@ def export(building, out, bake_options=None, *, bake_door_window=False, texture_
         building.finishes[owner].extend(fixture_boxes(position, form))
     for level in range(building.floors):
         building.finishes[f"floor{level}"].extend(floor_finishes(building, level, roofs))
+    proxy_boxes = [] if interior_map_spec else (build_interior_proxy(building) if building.building_type in (
+        "library-hall", "market-hall") else [])
+    proxy_lights = []
+    if proxy_boxes:
+        for level in range(building.floors):
+            for fixture, position, tint, intensity, radius, kind, form in lighting.get(f"floor{level}", ()):
+                proxy_lights.append((f"proxy_{fixture}", position, tint, intensity, radius, kind, form))
     door_records = []
     vegetation_by_file = {}
     scene = bpy.context.scene
@@ -347,7 +425,11 @@ def export(building, out, bake_options=None, *, bake_door_window=False, texture_
     for name, boxes in building.chunks.items():
         collection = new_collection(name)
         grouped = defaultdict(list)
+        assets = []
         for index, box in enumerate(boxes):
+            if isinstance(box, infinigen_library.MeshAsset):
+                assets.append(box)
+                continue
             pane = index if SURFACES[box.material][4] < 1 else None
             grouped[box.material, visibility.owners(name, box), pane].append(box)
         meshes = []
@@ -355,6 +437,13 @@ def export(building, out, bake_options=None, *, bake_door_window=False, texture_
             mesh = mesh_for_boxes(collection, materials[material], group,
                                   f"{name}_b{index}" if cells or pane is not None else None,
                                   repeats=repeats).data
+            meshes.append(mesh)
+            if cells:
+                visibility.batches.append((name, f"node_{mesh.name}", cells))
+        for index, asset in enumerate(assets):
+            cells = visibility.owners(name, asset)
+            mesh = mesh_for_asset(collection, materials[asset.material], asset,
+                                  f"{name}_asset{index}_{asset.asset_id}").data
             meshes.append(mesh)
             if cells:
                 visibility.batches.append((name, f"node_{mesh.name}", cells))
@@ -368,6 +457,22 @@ def export(building, out, bake_options=None, *, bake_door_window=False, texture_
             meshes.append(mesh)
             if cells:
                 visibility.batches.append((name, f"node_{mesh.name}", cells))
+        if name == "shell" and proxy_boxes:
+            grouped_proxy = defaultdict(list)
+            for box in proxy_boxes:
+                grouped_proxy[box.material].append(box)
+            for index, (material, group) in enumerate(sorted(grouped_proxy.items())):
+                mesh = mesh_for_boxes(collection, materials[material], group,
+                                      f"proxy_{name}_{index}_{material}", repeats=repeats).data
+                meshes.append(mesh)
+        if name == "shell" and interior_map_spec:
+            for index, box in enumerate(interior_map_spec["boxes"]):
+                portal = mesh_for_boxes(
+                    collection, materials[box.material], [box],
+                    f"interior_map_portal_{box.material}_{index}", repeats=repeats)
+                # Never capture the portal material into the room atlases.
+                portal.hide_render = True
+                meshes.append(portal.data)
         door_meshes = []
         all_boxes = [*boxes, *finishes]
         for leaf in building.leaves:
@@ -390,7 +495,11 @@ def export(building, out, bake_options=None, *, bake_door_window=False, texture_
                                      box.material))
         collide = not name.startswith("detail")
         lights = lighting.get(name, ())
+        if name == "shell" and proxy_lights:
+            lights = [*lights, *proxy_lights]
         for fixture, position, tint, intensity, radius, kind, form in lights:
+            if fixture.startswith("proxy_"):
+                continue
             light = bpy.data.lights.new(f"lamp_{fixture}", "AREA" if form == "panel" else kind.upper())
             light.color = tint
             light.energy = intensity * 35
@@ -421,6 +530,8 @@ def export(building, out, bake_options=None, *, bake_door_window=False, texture_
                     bounds[axis] = min(bounds[axis], low[axis])
                     bounds[axis + 3] = max(bounds[axis + 3], high[axis])
         chunks.append(dict(id=name, uri=file, aabb=bounds, collision=collide))
+    if interior_map_spec:
+        render_interior_map_atlases(interior_map_spec, out, scene)
     if bake_options is not None:
         receivers = [mesh for name, _, meshes, _, _, _ in exports if name != "shell"
                      for mesh in meshes if SURFACES[mesh.materials[0].name][4] == 1
@@ -475,7 +586,34 @@ def export(building, out, bake_options=None, *, bake_door_window=False, texture_
     visibility.write(out / "building.visibility")
     metadata = building_metadata(b, chunks)
     metadata["material_uv_repeat_m"] = repeats
+    if interior_map_spec:
+        metadata["interior_map"] = public_spec(interior_map_spec)
     (out / "building.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="ascii")
+    mapping = getattr(b, "interior_mapping", None)
+    if mapping is not None:
+        (out / "interior_mapping.json").write_text(
+            json.dumps(mapping, indent=2) + "\n", encoding="ascii")
+    else:
+        (out / "interior_mapping.json").unlink(missing_ok=True)
+    surfaces = getattr(b, "interior_surfaces", None)
+    if surfaces is not None:
+        (out / "interior_surfaces.json").write_text(
+            json.dumps(surfaces, indent=2) + "\n", encoding="ascii")
+    else:
+        (out / "interior_surfaces.json").unlink(missing_ok=True)
+    if proxy_boxes:
+        summary = interior_proxy_summary(b, proxy_boxes)
+        summary["proxy_lights"] = len(proxy_lights)
+        (out / "interior_proxy.json").write_text(
+            json.dumps(summary, indent=2) + "\n", encoding="ascii")
+    else:
+        (out / "interior_proxy.json").unlink(missing_ok=True)
+    if interior_map_spec:
+        write_json(interior_map_spec, out / "interior_map.json")
+        (out / "interior_map.txt").write_text(runtime_text(interior_map_spec), encoding="ascii")
+    else:
+        (out / "interior_map.json").unlink(missing_ok=True)
+        (out / "interior_map.txt").unlink(missing_ok=True)
     # Route expectations are test data, not inputs to runtime residency.
     with (out / "walks.txt").open("w", encoding="ascii") as stream:
         for name, points in b.routes:

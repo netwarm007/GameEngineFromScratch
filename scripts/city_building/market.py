@@ -1,6 +1,8 @@
 """Experimental linear market hall with a shared customer aisle."""
 
+from .facade import apply_market_facade, market_openings, wall_holes
 from .geometry import Box, DoorLeaf
+from .interior import build_market_interior
 from .layout import Building, DEPTH, STAIR_END, STAIR_START
 from .stall_composition import compose_stalls, place_stall_row
 from .visibility import subtract
@@ -27,10 +29,13 @@ class LinearMarketBuilding(Building):
     def make(self):
         w, d, h, t = self.w, self.depth, self.h, self.t
         self.street_entries = [self.door(self.service_entry_x, .65), self.door(self.entry_x, 1.6, 2.45)]
-        self.residential_entry_leaf(self.street_entries[0], leaf_id="market_service_entry")
+        self.residential_entry_leaf(self.street_entries[0], leaf_id="market_service_entry",
+                                    frame_projection=-.005)
         a, b, _, head, _ = self.street_entries[1]
-        self.box("shell", (a - .10, -t / 2 - .18, head),
-                 (b + .10, .09, head + .22), "metal")
+        # Shallow external shutter header behind the applied D1 head trim; its
+        # top meets the sign panel instead of covering the lower 0.07 m.
+        self.box("shell", (a - .15, -t / 2 - .04, head),
+                 (b + .15, -t / 2, head + .15), "metal")
         count = 14
         for index in range(count):
             low, high = head * index / count, head * (index + 1) / count
@@ -42,17 +47,14 @@ class LinearMarketBuilding(Building):
         self.box("shell", (-2, -3, -.20), (w + 2, 0, 0), "walkway")
         self.horizontal_panel("shell", (0, 0, w, d), self.floors * h - .18,
                               self.floors * h + .10, "roof")
+        openings = market_openings(self)
         for i in range(self.floors):
             z, base = i * h, f"floor{i}"
-            front = [(3.5 if i == 0 else 1, 6.5, .65, 2.4, "window"),
-                     (11.5, w - .8, .65, 2.4, "window")]
-            if i == 0:
-                front.extend(self.street_entries)
-            else:
-                front.append((7.5, 10.5, .65, 2.4, "window"))
+            front = wall_holes(openings["front"][i])
             self.wall("shell", f"front{i}", "x", 0, (0, w), z, t,
                       self.rules["facade"], front, custom_doors=True)
-            self.window_trim(0, z, front, -1)
+            if self.profile == "masonry":
+                self.window_trim(0, z, front, -1)
             self.wall("shell", f"rear{i}", "x", d, (0, w), z, t, self.rules["facade"])
             self.wall("shell", f"left{i}", "y", 0, (0, d), z, t, self.rules["facade"])
             self.wall("shell", f"right{i}", "y", w, (0, d), z, t, self.rules["facade"])
@@ -98,8 +100,9 @@ class LinearMarketBuilding(Building):
                               z, t, "partition", [self.door((x0 + x1) / 2, .6)])
                 compose_stalls((stall for _, _, stall in stall_units), bounds=(4.5, 0, w, 12))
                 for room, storage, stall in stall_units:
-                    self.chunks[base].extend(stall.solids)
-                    self.chunks["detail0"].extend(stall.detail)
+                    # Stall counters/display/facilities are interior fit-out and
+                    # are authored by market_trade_interior during build_market_interior;
+                    # structure keeps only stall boundaries, rooms, routes and zones.
                     self.stalls.append(dict(room=room, shared_storage=storage, trade=stall.trade, floor=0,
                                             footprint=stall.footprint, center=stall.center,
                                             facing=stall.facing, axis=stall.axis, customer=stall.customer,
@@ -108,11 +111,6 @@ class LinearMarketBuilding(Building):
             else:
                 self.rooms.append(dict(id="civic_assembly", use="assembly", floor=i,
                                        xy=(4.5, 0, w, d), connects="landing1"))
-                for x in (11, 13, 15, 17):
-                    for y in (2, 3.5, 5):
-                        self.box(base, (x - .25, y - .25, z + .04),
-                                 (x + .25, y + .25, z + .48), "furniture")
-                self.box(base, (12, .7, z + .04), (15, 1.4, z + .8), "stone")
             if i + 1 < self.floors:
                 self.stair(i, open_side=True)
 
@@ -135,3 +133,5 @@ class LinearMarketBuilding(Building):
         self.route("market_delivery", [(self.service_entry_x, -2, 0),
                                        (self.service_entry_x, 1.8, 0), (1, 1.8, 0),
                                        (1, 14.2, 0), (5.75, 14.2, 0)])
+        build_market_interior(self)
+        apply_market_facade(self)
