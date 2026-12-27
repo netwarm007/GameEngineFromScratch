@@ -1,5 +1,6 @@
 #include "SceneManager.hpp"
 
+#include <cctype>
 #include <iostream>
 #include <utility>
 
@@ -55,16 +56,38 @@ int SceneManager::LoadScene(const char* scene_file_name) {
         return -1;
     }
 
-    string scene_text =
-        m_Assets.SyncOpenAndReadTextFileToString(scene_file_name);
+    // K-38 (glb-direct-load-design.md §5.2): .glb is a binary container and
+    // must not pass through the text read (fopen "r" would translate CRLF on
+    // Windows); everything else keeps the byte-for-byte OGEX text path.
+    const std::string name(scene_file_name);
+    const auto is_glb = [&name] {
+        auto dot = name.find_last_of('.');
+        if (dot == std::string::npos) return false;
+        std::string ext = name.substr(dot + 1);
+        for (auto& c : ext) c = static_cast<char>(tolower(c));
+        return ext == "glb";
+    };
 
-    if (scene_text.empty()) {
-        cerr << "[SceneManager] Scene data is empty or unavailable: "
-             << scene_file_name << endl;
-        return -1;
+    std::unique_ptr<Scene> scene;
+    if (is_glb()) {
+        Buffer binary = m_Assets.SyncOpenAndReadBinary(scene_file_name);
+        if (!binary.GetData() || !binary.GetDataSize()) {
+            cerr << "[SceneManager] Scene data is empty or unavailable: "
+                 << scene_file_name << endl;
+            return -1;
+        }
+        scene = m_Parser.ParseBinary(binary);
+    } else {
+        string scene_text =
+            m_Assets.SyncOpenAndReadTextFileToString(scene_file_name);
+
+        if (scene_text.empty()) {
+            cerr << "[SceneManager] Scene data is empty or unavailable: "
+                 << scene_file_name << endl;
+            return -1;
+        }
+        scene = m_Parser.Parse(scene_text);
     }
-
-    auto scene = m_Parser.Parse(scene_text);
     if (!scene) {
         cerr << "[SceneManager] Scene parse failed: " << scene_file_name << endl;
         return -1;

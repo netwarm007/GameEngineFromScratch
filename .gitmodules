@@ -55,3 +55,6 @@
 [submodule "openal"]
 	path = External/src/openal
 	url = https://github.com/netwarm007/openal-soft.git
+[submodule "External/src/cgltf"]
+	path = External/src/cgltf
+	url = https://github.com/jkuhlmann/cgltf

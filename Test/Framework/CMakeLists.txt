@@ -2,6 +2,7 @@ set(FRAMEWORK_TEST_CASES
     AnimationTest
     AssetLoaderTest 
     GeomMathTest
+    GlbParserTest
     GuiSubPassLayoutTest
     ImageTest
     SceneGraphTest
