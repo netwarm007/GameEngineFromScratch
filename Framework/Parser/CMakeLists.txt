@@ -27,3 +27,8 @@ target_link_libraries(Parser
     ${OPENGEX_LIBRARY}
     ${OPENDDL_LIBRARY}
 )
+
+# OGEX.cpp instantiates SceneObjectTrack/SceneObjectAnimationClip, whose
+# vtables live in libSceneGraph; declare the edge so GNU ld orders the
+# static archives correctly (link of CityBuildingWalk on Linux).
+target_link_libraries(Parser SceneGraph)
