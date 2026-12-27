@@ -670,16 +670,31 @@ baseline. For K-47:
    left for 司需's review pass — this change ships the design document only.
 8. Vulkan-native and Metal character captures on hosts without those drivers
    remain unverified and must be reported as unknown, not passed.
-9. S4 candidate `p01_s4_v1.*` / `p01_s4_v2.*` (`build-nprcheck/s13/`) known
-   limitations, for S4.5 cleanup / S5 calibration / S6 shader alignment:
+9. S4 candidate `p01_s4_v1.*` / `v2.*` / `v3.*` / `v4.*` (`build-nprcheck/s13/`)
+   known limitations, for S4.5 cleanup / S5 calibration / S6 shader alignment:
    - v34 decal finishing (`p01_s4_v2.*`) resolved the v1 neck/collar AO band,
      temple skin-bleed, blank eye sockets, and forehead UV-island seam: face
      base is now a contour-masked uniform skin tone with feature-only decals
      (blue irises, solid brows, circular blush), under-jaw repaint, and silver
      hair cleanup. Acceptance closeups (front/34/side) + fullbody pass vision.
-   - Residual: low-poly geometry faceting on bangs/nose/neck (mesh, not
-     material) and faint UV-island seam scribbles on cheek/jaw/skirt from the
-     H3.1 atlas; fix = mesh smoothing / UV repack + re-bake.
+   - v36 face微调 (`p01_s4_v3.*`): eyes enlarged to ~90% socket area and
+     centered on mesh-measured socket centers (IPD 0.092), mouth raised to the
+     nose-base–chin philtrum (~z1.418), blush temporarily disabled (params
+     archived in `s13_v3_post.json` for re-enable).
+   - v38 quick-fix (`p01_s4_v4.*`, current hero candidate): bangs-forehead
+     notch local Laplacian-smoothed; bow repainted to concept-A navy butterfly
+     + coat/skirt white-blotch cleanup (shirt preserved); brows redrawn as
+     solid filled anime arcs on continuous forehead skin (below bangs edge).
+     Closeups front/34 + fullbody pass vision; albedo two-run hash reproducible.
+   - v37 Tripo full-auto reference (`s13/autofull/`, 25cr rig v3.0 vrm on the
+     v35.2 delight-textured H3.1): correct on-model base, clean hair/outfit,
+     arm-45 deformation mostly clean, but washed eyes (no pupil/catchlight),
+     melted bow, and baked under-jaw/neck AO persist — delight+VRM does NOT
+     resolve them. Verdict: viable as fallback / fast-tier / LOD / base mesh,
+     not hero; keep self-authored v4 for hero/closeup.
+   - Residual: low-poly hair-strand faceting and faint UV-island seam scribbles
+     on cheek/jaw/skirt/gold-trim from the H3.1 atlas; fix = mesh smoothing /
+     UV repack + re-bake (S4.5).
    - UV overlap 0.303% inherited from the H3.1 atlas (contract target 0);
      fix = UV repack + re-bake.
    - 10 residual interior non-manifold fold edges (body surface watertight,
