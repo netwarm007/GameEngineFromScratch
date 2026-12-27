@@ -1,5 +1,11 @@
 # Procedural mixed-use building sample
 
+> **Process authority:** the end-to-end stage gates, roles, freeze/change
+> control, evidence rules and maintenance duties for this pipeline are defined
+> in [procedural-generation-workflow.md](procedural-generation-workflow.md).
+> This document remains the implementation guide and measured-evidence
+> reference for the generator, package format, runtime and Viewer.
+
 ## Project handoff
 
 The sample is an end-to-end pipeline: a parameterized building generator, a
@@ -58,6 +64,64 @@ real-Viewer checks. Interior fit-out and furniture begin only after the spatial
 structure and facade opening constraints are stable. This ordering prevents a
 facade adjustment from silently changing usable rooms, circulation, or furniture
 clearances.
+
+### Furniture support/contact: data boundary and limitations
+
+The procedural workflow requires a geometric support/contact gate on each
+final stage-4 furniture export, before formal stage-5 visual or stage-6
+streaming verification. See
+[procedural-generation-workflow.md](procedural-generation-workflow.md),
+"Post-export furniture support/contact gate", for the required review,
+tolerance, support-chain rules, report and failure handling. This section
+records the current generator boundary; it does not claim that the gate is
+automated or that existing packages have passed it.
+
+The current source geometry is building-local, metre-scale, Z-up data
+([`geometry.py`](../../scripts/city_building/geometry.py),
+[`layout.py`](../../scripts/city_building/layout.py), and package metadata in
+[`metadata.py`](../../scripts/city_building/metadata.py)). A `Box` contains
+only `low`, `high`, `material`, `slope` and `slope_axis`; layout geometry is
+grouped under chunk names. Building metadata records rooms, routes, walls,
+stairs and other package properties, but does not identify each furniture
+instance/component, a bearing or mounting surface, or a support target/chain.
+The market `Stall` keeps solids and detail as box tuples, but does not add
+part-level support relations. For example, `LibraryBuilding.make` authors a
+table top and its legs as separate boxes without an assembly/support link;
+`LinearMarketBuilding.make` similarly emits the assembly seating as unrelated
+boxes. Materials such as `furniture`/`timber`, chunk membership, AABB height
+and arbitrary geometric touch therefore cannot reliably identify furniture,
+its intended support, or whether contact is load-bearing.
+
+Existing layout checks may assert that furniture geometry exists, and
+`CityBuildingWalk` checks player support, collision and route traversal around
+furniture. Neither is a geometric support test between a furniture item and
+its intended host. `Building.box` rejects empty/inverted authored boxes, and
+layout, package/export and runtime checks remain useful for their existing
+geometry-integrity, collision and route claims; none is a support-contact
+check. Source boxes and exported meshes make geometric contact candidates
+enumerable, but without semantic item/group/target labels a candidate pair
+cannot be promoted to a support verdict. The current automated
+furniture-support scope is therefore **none**; do not report an automated
+pass. Until those labels exist, the workflow's per-package report
+must inventory the final evaluated geometry and support chain, and the
+reviewer must inspect actual mesh contact locations (not only images, shadows
+or bounds). Ambiguous identities or surfaces are BLOCKED pending a revised
+export or geometry inspection, not waived.
+
+A future reusable checker requires stable per-instance furniture and part
+ids, assembly membership, an intent class, support-target ids, semantic
+bearing/mounting/anchor surfaces, applied transforms and units/axes, and
+evaluated geometry identity in the exported package. It can then validate the
+support graph and narrow-phase mesh contact; visual intent and exception
+approval remain human review. Introduce that contract together with exporter/
+package changes and focused contact tests; until then there is no safe
+general-purpose checker over the existing material/chunk/box data.
+
+This workflow addition does not modify, invalidate or retrofit old package
+files. Older packages have no evidence under this new gate and are not
+retroactively certified; if an older package is used for a new stage-5/6
+verification, run the gate against its exact export or mark the result
+BLOCKED. This documentation change does not repair any building instance.
 
 ### Site-first functional planning prototype
 
@@ -1023,6 +1087,14 @@ package makes the first interaction easy to see:
 Viewer.exe --city-building "<generated-directory>"
 ```
 
+Preview and test launches hide the ImGui overlay by default: the scene fills
+the whole window without the docked panels, menu bar or dialogs, which keeps
+screenshots clean and viewport-independent. Pass `--show-imgui` (or set
+`GEFS_SHOW_IMGUI=1`) to restore the overlay when inspecting the scene graph,
+debug panel or renderer menu. The same switch works for ordinary Viewer
+launches through `--hide-imgui` / `GEFS_HIDE_IMGUI=1`; explicit command-line
+flags take precedence over environment overrides.
+
 Walk with the arrow keys, look with the right mouse button held, and press
 **U** to operate the nearest doorway you are facing. The preview places two
 copies side by side by default. Pass `--city-building` twice to walk between
@@ -1158,6 +1230,496 @@ Workbench renders of each floor and the exterior are available under
 `build/city-material-starter/library-independent-preview-wing-8b23/` and
 `build/city-material-starter/library-independent-preview-compact-8b23/`.
 They are offline previews, not native Viewer captures or visual acceptance.
+
+### Frozen library and market modeling (2026-12-25)
+
+This stage implements the approved concrete two-storey prototypes and their
+applied decorative facades only: the library wing baseline (`21.6 x 15.6 m`,
+existing `0.32 m` interior column grid retained) and the linear market
+baseline (`18.0 x 15.6 m`, **no interior columns**; exterior piers are applied
+non-structural facade relief). The corrected opening tables from the frozen
+structure briefs are used as prototype assumptions, with the upper-storey
+openings offset by the concrete storey height (`+3.20 m`). Walls, slabs, roof
+top (`6.50 m`), stair/core, single straight stair and interior door positions
+are unchanged. The market's column-free interior is a geometry/visual freeze,
+not a structural-safety conclusion. This is experimental prototype modeling,
+not a structural, fire, egress, accessibility, code or final-render/
+streaming-acceptance claim.
+
+- Approved facade systems: library **L-01 Reading Court** and market
+  **M-01 Stall Arcade** in `scripts/city_building/facade.py`. Applied finishes
+  stay within the `0.09 m` cumulative projection envelope; window frames,
+  mullions and transoms are modeled strictly inside the frozen opening bounds
+  and recessed behind the wall skin. Plinths, stringcourses, cornices,
+  pilasters/piers, corner boards, window surrounds, blind relief panels/frames,
+  door trims, sign panels/plaques and replaceable trade plates follow the
+  frozen coordinates and counts. `library.py` and `market.py` now derive both
+  wall openings and facade elements from the same frozen opening tables, and
+  `building.json` carries a `facade` summary (system, palette metadata, element
+  counts, projection and notes).
+- Material boundary: the approved palette tokens/colours are recorded in
+  metadata, but the geometry uses existing GEFS material names as explicit
+  placeholders (`infill`, `stone`, `baseboard`, `metal`, `shop_joinery`,
+  `timber`, `shop_sign`, `brick`, trade-colour placeholders). No runtime
+  procedural-material system is implemented here; that remains a separate
+  requirement card. Undimensioned approval items (sign/plaque lettering glyphs,
+  market blind-frame ochre paint stripes, optional library `STACKS` frieze,
+  brick mortar joint relief) remain finish/typography placeholders.
+- Profile and variants: the approved facade is applied to the frozen concrete
+  profiles only. Masonry remains an unfrozen optional profile with the generic
+  window trim and no L-01/M-01 applied kit. Library width/compact variants reuse
+  the same parametric opening and facade rules and are tested for envelope/
+  opening containment; only the baseline `wing` `W=21.6 m` dimensions were
+  design-reviewed.
+- Door hardware clearance (resolved without changing frozen openings or leaf
+  interaction descriptors, all exterior hardware `<= 0.09 m`): library D0
+  sliding leaves are `0.015 m` slim steel-framed glass leaves at `0.089 m`
+  hardware projection, with `0.072 m` jambs and header confined to the opening
+  width so they clear the render, pilasters, window surrounds and applied
+  trims; the D0 head trim is an `11 mm` applied plate over the header front
+  (`0.083 m` total projection). The right-pilaster plaque remains at the
+  concept-art eye-level position (`x 8.82..9.18, z 1.25..1.75`, aligned with
+  the lower window), now a `3 mm` applied plate (`0.073 m` projection) that the
+  open leaf passes with a `1 mm` rear clearance. Market D1's shutter head is a
+  `0.04 m` deep external box behind the applied head trim, ending at the sign
+  soffit (`z=2.60 m`) so it no longer covers the lower `0.07 m` of the sign;
+  the S0 service frame is recessed `5 mm` behind the wall skin. Applied
+  finishes and exterior door hardware stay within `0.09 m` (max applied
+  `0.09 m`, max hardware `0.089 m` library / `0.04 m` market). Continuous
+  motion proof: axis-aligned translations use exact swept AABBs (library D0
+  slide, market shutter vertical slide) and the market service-door rotation
+  uses an analytically bounded conservative swept AABB over the closed
+  `[0, pi/2]` angle interval (all corners plus every derivative-zero angle,
+  not dense sampling); every swept bound has zero positive-volume overlap with
+  every facade record, and the rotation bounds prove front-facade y separation
+  (`0.09` vs `-0.10`). The old five discrete poses are retained only as
+  secondary regression. Synthetic 12.5%-motion regressions (translation and
+  rotation) pass the old five samples but are caught by the swept bounds.
+  Known visual limitations recorded for later stages: with the frozen opening
+  schedule, the library's fully open leaves visually project in front of the
+  adjacent lower windows (`W1`/`W2`) and cover the right-pilaster plaque in
+  some views; this is elevation/front-view projection occlusion, not a 3D
+  intersection. The `1 mm` plaque-to-leaf gap is geometric modeling clearance
+  only, not a physical safety/code/clearance claim. The market's raised shutter
+  slats travel into the wall plane behind the shallow head box rather than a
+  modeled roll housing; neither is a positive-volume intersection.
+- Targeted checks: `python -B -m unittest discover -s ../Test/Generator -p
+  CityBuildingLayoutTest.py` from `scripts/` passes 74 tests (63 pre-existing
+  plus 11 frozen-model/facade/door-clearance/projection/continuous-sweep
+  tests). Blender 4.5.10
+  headless generation succeeded for both baseline packages under
+  `build/k42-library-market-modeling/regen-20261225-r2/` (`library-wing-concrete`,
+  `market-linear-concrete`). No native Viewer walk, final render acceptance,
+  module streaming acceptance or CircleCI pipeline was run in this stage.
+
+#### Workflow alignment, r2 evidence and limitations
+
+- **Process authority and merge location [A]:** the end-to-end K-42 workflow
+  rules (stage gates, roles, freeze/change control, evidence rules and
+  maintenance duties) are being authored in the separate, unmerged document
+  worktree `D:\GameEngineFromScratch.worktrees\k42-procedural-workflow-docs`
+  (branch `docs/k42-procedural-workflow-docs`) at
+  `docs/architecture/procedural-generation-workflow.md`. That worktree was not
+  modified here. When the workflow document merges, its implementation-guide
+  pointer header belongs in this document; this section is the modeling-stage
+  measured-evidence and known-limitations record that the workflow's Stage 3
+  and status table should consume. Process history `[F]/[A]`: an early modeling
+  draft existed before the stage-2 concept art was produced and reviewed; it
+  was treated as an unapproved exploratory draft only, not as a passed gate.
+  Concept art and the owning-reviewer consistency review were subsequently
+  completed, and only then did modeling continue to the r2 delivery. This
+  out-of-order start is recorded here as a practice deviation for the workflow
+  merge; it is not described as a clean gate sequence. Post-review correction
+  `[F]`: independent review showed the five sampled poses did not prove the
+  continuous motion interval; the earlier overclaim in the r2 report was
+  withdrawn, continuous swept-bound proofs and 12.5% mid-interval regressions
+  were added, and r2 model package bytes were not changed by this correction.
+- **Constraint change from practice [F]/[A]:** the parent/user contract for
+  modeling requires all exterior door hardware, including door leaves, to stay
+  within `0.09 m` from the wall skin and to have zero positive-volume overlap
+  with every facade record across the complete leaf motion envelope, while
+  preserving frozen openings/structure and the concept-art plaque position.
+  This is stricter than the earlier applied-finish-only `0.09 m` envelope.
+  It was resolved in r2 by the `0.015 m` library D0 leaf (`0.089 m`
+  projection), `0.072 m` jambs/header, `0.083 m` D0 head plate, and a restored
+  right-pilaster plaque at the concept-art position (`x 8.82..9.18,
+  z 1.25..1.75`) as a `3 mm` applied plate (`0.073 m` projection, `1 mm` rear
+  geometric clearance to the open leaf). Market D1 head box is `0.04 m`, S0
+  frame is recessed `5 mm`, and shutter slats stay inside wall thickness.
+  Continuous clearance against all facade records is proven by exact swept
+  AABBs for translations (library `slide`, market shutter `slide_z`) and an
+  analytically bounded conservative swept AABB for the service-door rotation
+  over `[0, pi/2]` (all corners and derivative-zero angles); all swept bounds
+  have zero positive-volume overlap with every facade record, and rotation is
+  additionally y-separated from front-facade boxes (`0.09` vs `-0.10`). The
+  five-pose regression is kept only as a secondary check, and synthetic 12.5%
+  translation/rotation cases confirm the sweep catches mid-interval collisions
+  missed by those five samples. The workflow document's Stage 3 text does not
+  yet spell out this exterior-hardware envelope and continuous swept-overlap
+  requirement; record it as a proposed workflow update for the merge target
+  above (the document worktree itself was left unchanged).
+- **Measured evidence (local-only, current machine) [F]:** from `scripts/`,
+  `python -B -m unittest discover -s ../Test/Generator -p
+  CityBuildingLayoutTest.py` -> `Ran 74 tests in 1.250s — OK` (
+  `Test/Generator/CityBuildingLayoutTest.py` SHA-256
+  `4baf2a6a7a9bad4b35c060434ccc52b90bad9a928727ef623226728d549a4df1`).
+  Blender 4.5.10 LTS re-export commands exited `0` for
+  `library-hall wing concrete seed 17` and
+  `market-hall linear concrete seed 17` into the ignored build output
+  `build/k42-library-market-modeling/regen-20261225-r2/` (`library-wing-concrete`,
+  `market-linear-concrete`; these are current-machine artifacts, not stable
+  repository links; package bytes are unchanged from the r2 pre-review
+  export). r2 modeling report (separate from artifact hashes, updated after
+  review):
+  `build/k42-library-market-modeling/regen-20261225-r2/modeling-report.md`,
+  SHA-256 `d529e93920ba1477c0c7d41e9d87d6a6936c007f30d556957a79d4f1d9ddcdfa`.
+  Package artifact SHA-256 (current-machine bytes; `.blend` hashes identify
+  these regenerated files and are not a cross-machine byte-reproducibility
+  claim): library `building.blend`
+  `15bb1012f8c566d65db26a5348baed152d48138e1d8f87aac701df494d79d68a`,
+  `building.json`
+  `7526e738f79d5be69a84725607b13580ad3f24cacb173479723df8182a394eae`,
+  `building.stream`
+  `dcbe445fb954a46faab40b81c9a3bd96bae1f1fd5e7a4614a03d4e5ca0a1b5d9`,
+  `shell.ogex`
+  `df91b35aa868869abe3f760e2c48e51131eab6ddf529ed86f168d2420d33303e`,
+  `walks.txt`
+  `9209feb0e87536b8bfd1b2d5cfc296e94eacb110f5fde21f65ff8b06988a2435`;
+  market `building.blend`
+  `320809183222aa791f53abcd51a0a0cf464506584e02066c71541d1723693ca6`,
+  `building.json`
+  `3385ff297f3c13a481752dd94f746705b42a374387f5d6dcaa88e54f5d399891`,
+  `building.stream`
+  `645c1ead6f57e83af7a41d191478ca6e53cd30b70498956e2731c89ba313bd5e`
+  (byte-identical door descriptors to r1), `shell.ogex`
+  `538a1decfd29ece93a02f3b8b2d402cd6388fa53c4581d50cef42ea40a5a6810`,
+  `walks.txt`
+  `e5370dbf863cc09ba175d106d45891aeeb902a42b9da9d6e4802e87d55f612da`.
+  Local visual checks used Cycles
+  CPU renders and `qianwen-vision` `qwen3.8-flash` on actual regenerated
+  model renders (`checks/*.png`, `vision_library_plaque_response.json`,
+  `vision_market_r2_response.json`, `vision_overall_r2_response.json` under
+  the same local build directory). Model r2 is kept unchanged pending the
+  owning reviewer's independent read-only review; no commit, push, PR,
+  CircleCI pipeline or verification record was created.
+- **Stage status [F]/[U]:** modeling is prototype implemented with local
+  checks only and independent reviewer acceptance is still pending (`[U]`);
+  interior/furniture design and collision streaming were not started in this
+  stage; rendering verification is limited to offline Blender renders and
+  vision-model assistance (not native Viewer visual acceptance); modular
+  streaming verification was not run, including `CityBuildingWalk` (no
+  configured CMake build directory in this worktree), and library/market
+  manifests remain multi-storey contract versions 3/4. Structural load
+  calculations, fire/egress, accessibility, drainage/waterproofing and code
+  compliance remain `[U]` and are not claimed.
+- **Known limitations (authoritative for this stage) [F]/[U]:** the library's
+  fully open leaves visually project in front of parts of adjacent lower
+  windows `W1`/`W2` in elevation/front view and visually cover the
+  right-pilaster plaque from some views. This is visual projection occlusion
+  only, not a 3D intersection with window, wall or plaque geometry; swept
+  bounds and sampled-pose tests show zero positive-volume overlap. The `1 mm`
+  plaque-to-leaf gap is geometric modeling clearance only, not a physical
+  safety, anti-pinch or code-clearance claim. The `0.015 m` leaf and `3 mm`
+  plaque are a compromise to preserve the concept plaque position and
+  `0.07 m` pilasters inside the `0.09 m` envelope (thicker hardware requires
+  an owning-reviewer decision to reduce front pilasters or relocate/recess
+  the plaque); the market shutter remains 14 approximate slats plus a shallow
+  head box without a detailed roll mechanism; sign/plaque glyphs, market
+  blind-frame ochre stripes, brick mortar joint relief and the optional library
+  `STACKS` frieze remain finish/typography/material placeholders, and no
+  runtime procedural material system is implemented.
+
+### Library and market interiors, surfaces and lighting (2026-12-26)
+
+This stage adds procedural interior/furniture plans and an explicit per-room
+surface and lighting design for the frozen concrete library wing
+(`21.6 x 15.6 m`, 2 storeys) and linear market (`18.0 x 15.6 m`, 2 storeys).
+Frozen structure, facade, doors, openings and storey clearances are preserved:
+in the re-exported packages `shell.ogex` and `stair0.ogex` are byte-identical
+to `regen-20261225-r2`; `building.stream` keeps the same entry/door records
+and only gains the market `detail1` chunk descriptor and chunk ordering.
+This is a procedural prototype, not a structural/fire/egress/accessibility,
+illuminance/glare/daylight-factor or code-compliance claim.
+
+- **Infinigen Indoors asset pipeline.** 14 active furniture/infill assets
+  (`desk`, `bookcase`, `large_shelf`, `cell_shelf`, `dining_table`, `chair`,
+  `office_chair`, `bar_chair`, `desk_lamp`, `book_stack`, `rug`, `pallet`,
+  `bowl`, `jar`) are generated from `D:\tools\infinigen` @ `3a33ea7` with
+  `python -m infinigen_examples.generate_individual_assets -o <raw>/<id> -f
+  <Factory> -n 1 -D <seed> -r none --export obj --export_texture_res 512`
+  using `D:\tools\infinigen-env\Scripts\python.exe`, then normalized with
+  `scripts/city_building/infinigen_preprocess.py` (weld, decimate to the
+  per-asset triangle budget, ground/center, copy to a compact mesh JSON, bake
+  RGBA 512 max GEFS maps `city_infinigen_*_{base,normal,mra}.png`). Six
+  evaluated factories are rejected with reasons in
+  `Asset/CityBuilding/Infinigen/manifest.json` (`rack_s1`,
+  `fruit_container_s1`, `monitor_s1`, `kitchen_island_s1`, `arm_chair_s1`,
+  `basket_s1`). `scripts/city_building/infinigen_library.py` registers the
+  existing placeholder material names in `appearance.COLORS/SURFACES`;
+  `export.py` emits triangle-mesh `MeshAsset` instances with UVs/smooth
+  normals into the existing collision/detail chunks and copies the baked maps
+  into each package (42 Infinigen textures per package). No runtime procedural
+  material system is added.
+- **Room programs and furniture.** `scripts/city_building/interior.py` places
+  per-room furniture using Infinigen mesh assets plus existing box joinery
+  where the asset catalog has no match (trolleys, benches, counters, wall
+  panels). Library: staff workroom, lobby/welcome desk, children room,
+  reading halls with stack rows, wing stack rooms, group study, upper hall
+  display and quiet study. Market: receiving, central aisle, two storage
+  rooms, office and upper civic assembly (80 chairs in three banks with cross
+  aisle), plus four trade-specific stall fit-outs. Placement is validated
+  against room bounds, ceiling gap, door approaches, window clear zones,
+  routes, columns, stair void and existing furniture; deterministic
+  generation is tested. A duplicate detail-box append in the detail-only
+  branch was fixed so detail geometry is emitted once.
+- **Structure/interior boundary for market stalls.** Structure authors only
+  stall boundaries/rooms, the main/secondary logistics routes, fixed walls,
+  openings and the column-free envelope. The earlier generic stall counter
+  solids/detail were in the `floor0`/`detail0` chunks (not in `shell`), but
+  are replaced by interior fit-out: `market.py` no longer injects
+  `stall.solids/detail`; `market_trade_interior.py` authors each stall's
+  counters, furniture, displays, facilities and placeholders into the same
+  collision/detail chunks during `build_market_interior`. Stable IDs are
+  `stall-LF` (left front), `stall-LR` (left rear), `stall-RF` (right front)
+  and `stall-RR` (right rear); trade selection stays the supported
+  `produce`/`dry_goods`/`crafts`/`books` set (seafood/bakery/flower not
+  selected for these four dry-trade rooms). Each stall has a distinct
+  program, e.g. produce: stepped three-tier produce island + open stock
+  shelving + bowls + passive cool-cabinet placeholder; dry goods: bulk-bin
+  counter + pantry shelving + sacks + jars + box-built scale placeholder;
+  crafts: work counter + cell cubby shelving + display table + toolboard +
+  desk/stool; books: service counter + tall wall shelving + browse table +
+  book stacks + reading chair. The tall `large_shelf` bays in the produce,
+  dry-goods and books stalls are filled with trade-appropriate goods detail
+  boxes (produce boxes, dry-goods bins and sacks, multi-colour book rows).
+  Room design lookup for floor/ceiling export is trade-aware: exported
+  `market-linear-concrete/floor0.ogex` uses epoxy (produce), vinyl (dry goods)
+  and timber (crafts/books) stall floors, concrete ceilings for the produce
+  stall and timber ceiling for the books stall. The regression
+  `test_interior_export_floor_and_ceiling_match_trade_room_designs` exercises
+  the actual `export.floor_finishes` helper for all four stalls and the shared
+  non-trade paths. `interior_stalls` records stable ID, trade,
+  room, center/facing, zones, service needs, design, exported item/asset
+  instance mapping and unimplemented items. Failure to implement cooling,
+  water/drainage, weighing electronics or hygiene functions is stated in the
+  mapping; placeholders are non-functional and no compliance is claimed.
+- **Walls, floors and ceilings.** `scripts/city_building/interior_surfaces.py`
+  defines a per-room schedule for **20 functional rooms** (10 library + 10
+  market): wall base paint or exposed concrete, optional wainscot dado and
+  skirting, floor material/form, ceiling form/material, daylight strategy and
+  artificial fixture schedule. Exportable wall finishes are non-colliding
+  detail boxes in `detail0/detail1` (paint, dado, baseboard) with door/window
+  openings kept clear; floor finishes are sliced by the existing
+  `export.floor_finishes` per room material (`timber`/`vinyl`/`epoxy`);
+  ceilings are sliced per room material (`ceiling_paint`, `timber` acoustic
+  panel placeholder, `concrete` exposed soffit placeholder) using the existing
+  finish-panel mechanism. Metadata is recorded in `interior` and emitted as
+  `interior_surfaces.json` per package. Design intent, materials and forms are
+  placeholders; ceiling geometry remains flat panels (no modeled coffers or
+  baffle slats) and wainscot uses the existing `wainscot` wood placeholder.
+- **Lighting.** `interior_surfaces.build_lighting_schedule` replaces the
+  generic room grid with a room-zoned fixture schedule (recessed panels,
+  flush industrial fixtures, track spot accents, library stack-aisle panels
+  preserved). `appearance.interior_lights` consumes it when present; export
+  emits `fixture_body`/`fixture_diffuser` boxes plus OGEX
+  `LightObject`/`LightNode` entries through the existing path (library 54
+  fixtures, market 35 including landings/common). Daylight is described from
+  frozen window openings only; no dynamic daylight simulation, lux/glare
+  calculation or code compliance is claimed.
+- **Optional static-capture mapping.** `scripts/city_building/interior_mapping.py`
+  emits an offline `interior_mapping.json` per package (rooms, inner bounds,
+  floor/ceiling z, suggested eye-level anchors, linked frozen windows/doors,
+  furniture counts/asset ids, explicit gap list). The baseline runtime has
+  **no interior mapping/cubemap capture or update pipeline**; the mapping is a
+  future input only and no runtime capture/update code was changed. Static
+  indoor capture must be generalized later for these prototypes.
+- **Geometry interior proxy for unloaded public halls.** `scripts/city_building/interior_proxy.py`
+  derives a reduced, deterministic set of existing opaque interior boxes
+  (structural walls/columns, floor and ceiling finishes, room wall finishes
+  and large furniture boxes with maximum extent >= 0.45 m) from the real
+  `floorN`/`detailN`/finish sources for `library-hall` and `market-hall`
+  packages. `export.py` embeds these boxes in the always-resident `shell`
+  chunk as `proxy_shell_*` meshes (`node_proxy_*` nodes) with no collision
+  extension, no visibility batches and no baked-lightmap receiver entry, and
+  emits the same floor fixture list as `lamp_proxy_*` lights in the shell
+  chunk plus `interior_proxy.json` metadata. `BuildingStream::Attach` treats
+  `node_proxy_*` as decorative (no Bullet body). The Viewer publishes proxy
+  nodes and binds their lights only while `Level() < 0` and neither `floor0`
+  nor `floor1` is resident; as soon as real interior chunks attach it omits
+  the proxy nodes and lights from the published scene, so real interior
+  geometry is not occluded or overlaid and there is no proxy z-fighting.
+  `GEFS_TRACE_CITY_TIMING=1` logs `CITY_VIEWER proxy=<0|1> building=<i>
+  level=<n> floor0=<0|1> floor1=<0|1> chunks=<n>` on each transition.
+  This is a **geometry fallback proxy**, not shader or ray-box interior
+  mapping: no cubemap, room texture, view-dependent room intersection or
+  capture pipeline is introduced. Infinigen mesh assets, small details and
+  interior door leaves are omitted, the proxy carries no physics, baked light
+  or lighting cells, and it is not claimed to be the complete authored
+  interior. Manifest text and resident chunk sets are unchanged. Exterior
+  wall faces remain thin boxes owned by the shell with interior linings in
+  floor finishes/detail chunks; splitting inner/outer wall faces or
+  single-sided wall culling is not changed here because it would move wall
+  ownership, material culling, collision and visibility contracts and needs
+  separate design validation.
+- **P0 shader ray-box interior mapping (opt-in, default off).**
+  `scripts/city_building/interior_map.py` adds a controlled P0 for exactly two
+  rooms: `library_lobby` (library front door) and `market_receiving` (market
+  service door). `generate_city_building.py --interior-map` (default off)
+  emits one opaque, non-colliding portal quad in `shell` per selected opening
+  as `node_interior_map_*` with material `interior_map_<room>_f0`, renders the
+  room's six authored interior faces with Blender EEVEE into a 3x2 768x512
+  atlas `city_im_<room>_f0.png`, and writes `interior_map.json` plus the
+  runtime `interior_map.txt` metadata. The portal sits 11 cm behind the wall
+  inner face so closed inward-hinged wooden doors still occlude it while
+  their glass panel and open doorways reveal the mapping; sliding glass doors
+  remain in front. The opt-in export skips the geometry proxy experiment, so
+  mapping-only packages do not mix the two fallbacks.
+  Runtime is gated by `GEFS_CITY_INTERIOR_MAPPING=1` (unset is the default):
+  `CityBuildingPreview` publishes the mapping nodes only while `Level() < 0`
+  and neither `floor0` nor `floor1` is resident, and removes them completely
+  once real interior chunks attach. The PBR fragment shader tests
+  `interiorOrigin.w`, transforms the camera ray into building-local space,
+  intersects the room AABB, selects the exit face (6 faces) and samples the
+  dedicated `interiorMap` atlas channel. Because the 3x2 atlas has no gutter
+  between cells and uses linear filtering, the shader clamps each face UV to
+  the centres of the cell's edge texels using `interiorYaw.z` (`0.5 / cell`
+  supplied at runtime from `interior_map.txt`) and samples mip 0, so linear
+  filtering never blends a neighbouring face. The atlas uses a **dedicated**
+  `SceneObjectMaterial`/`material_textures` interior-map channel (D3D12
+  `t17`, Vulkan descriptor binding 49, OpenGL texture unit 12), independent
+  of `aoMap` and baked lightmaps; `PerBatchConstants` appends four `float4`
+  values (`interiorOrigin`, `interiorYaw`, `interiorBoxMin`, `interiorBoxMax`)
+  and the D3D12 root constants grow from 24 to 40 DWORDs. Vulkan pipeline
+  descriptor set layouts expose each binding only to the shader stages that
+  statically use it (SPIR-V call-tree reflection) and omit bindings unused by
+  the pipeline; the PBR fragment stage therefore exposes 12 sampled images
+  instead of 18, vertex/compute/geometry expose 0, and layout creation checks
+  the device's per-stage limits. A regression reconstructs the earlier
+  all-stage 18-image layout, verifies it is rejected under 16/17 sampled-image
+  budgets, and verifies all production layouts fit a 16 budget. `GEFS_TRACE_CITY_TIMING=1`
+  logs `CITY_VIEWER interior_map=<0|1> building=<i> level=<n> floor0=<0|1>
+  floor1=<0|1> chunks=<n>`. The default non-flag export remains byte-identical
+  to prior packages (no portal, material, atlas or metadata). This P0 is not
+  a full interior mapping system: only two openings/rooms are covered;
+  Infinigen detail omitted by the offline capture is not represented;
+  single-sided wall ownership/culling, doors, collision, glass, lighting and
+  baked paths are unchanged. Local Windows Debug D3D12 Viewer evidence and
+  Vulkan headless shader ABI, compute, pipeline-layout, and headless graphics
+  tests are recorded under `interior-mapping-20261226/`; OpenGL runtime
+  rendering, windowed Vulkan rendering, and macOS Metal (which intentionally
+  keeps the mapping branch compiled out and unverified) are not claimed here.
+- **P1 full exterior-window and verified-entrance mapping (opt-in, default off).**
+  `interior_map.py` schema/runtime version 2 extends the same shader ray-box
+  path to every exterior shell window and verified movable entrance of the
+  concrete `library-hall` wing (10 rooms across floors 0/1, 27 portals) and
+  concrete `market-hall` linear (6 rooms, 10 portals); the scope helper,
+  export and CLI reject out-of-scope combinations such as the default legacy
+  market form or the compact library form instead of emitting a partial portal
+  set. `front0:door:1` in the
+  library and `front0:door:0` in the market are transparent glazed entrances;
+  `front0:door:2` in the market is an opaque movable shutter with its 14
+  leaves recorded as an occluding entrance. Each room is emitted as its own
+  `(floor, room)` stable material `interior_map_<room>_f<floor>` and atlas
+  `city_im_<room>_f<floor>.png`; the `room` lines in `interior_map.txt` carry
+  an explicit floor index. Openings are segmented against actual adjacent room
+  bounds (for example library `front0:window:2` splits at x=10 m into a
+  0.2 m lobby segment and the children-room segment) with exact contiguous
+  registration; unsupported opening kinds, opaque fixed doors, and openings
+  without a unique adjacent room are excluded rather than given placeholders.
+  Room AABBs inset only sides that have a physical wall. Runtime visibility is
+  per floor: `InteriorMapVisibleFloorMask` removes only portals belonging to
+  resident floors, so with floor1 resident and floor0 unloaded the library
+  still publishes 14 floor0 portals; `CITY_VIEWER interior_map=...` now also
+  reports `floors=<mask> portals=<count>`. Missing atlases are skipped at load
+  and their portals are hidden instead of shown with invalid textures;
+  portals remain non-colliding, and multi-instance placement inherits the
+  same per-instance transform as P0. Default packages (no `--interior-map`)
+  and the opt-in P1 open/closed packages preserve P0 geometry, stream, walks
+  and visibility files byte-for-byte. Evidence and 35 real D3D12 Viewer crops
+  (multi-angle windows, cross-room split, floor enter/exit, transparent doors,
+  opaque shutter open/close, default-off) with vision analysis are under
+  `interior-mapping-20261226/p1-*`; `verification-p1.json` records all checks.
+  OpenGL runtime, windowed Vulkan, macOS Metal, physical 16/17 sampled-image
+  GPUs and performance/VRAM measurements remain unverified for P1.
+- **P1R residential exterior-opening mapping (opt-in, default off).**
+  `interior_map.py` extends the same schema/runtime version 2 ray-box path to
+  the concrete sidewall-exhaust `mixed-use` and `walkup` generators. For the
+  four-storey seed-17 packages, `mixed-use` maps 18 rooms / 27 portals (2 shop
+  display windows with `transparent-display-window`, 3 glazed street doors, 6
+  glazed balcony doors with `transparent-glazed-balcony-door`, upper-floor
+  living/bedroom windows, rear core windows) and excludes 12 louvered vents;
+  `walkup` maps 20 rooms / 31 portals (1 glazed entrance, 28 windows including
+  two ground front windows split exactly at the core/living partition) and
+  excludes 16 vents. Exterior openings that enter the generator's common
+  circulation core use a `landing` proxy room per floor derived from
+  `Building.common_bounds` (validated disjoint from authored rooms); its atlas
+  renders the real stair/lobby geometry. Rooms without exterior openings
+  (kitchen/bath/utility/gallery/stock) get no material or atlas. Opaque
+  movables, unsupported kinds, unbacked holes and roof-shafts/passenger-lift
+  or masonry/non-concrete forms remain excluded or rejected explicitly instead
+  of receiving placeholders. Balcony/display glazing, walking/collision,
+  door motion, single-sided walls and baked lightmaps are unchanged; portal
+  meshes remain non-colliding. Per-floor visibility masks cover floors 0-3,
+  default-off reads no atlas, and missing atlases fail closed per portal.
+  Evidence, 29 real D3D12 Viewer crops and three Qwen vision verdicts are under
+  `interior-mapping-20261226/p1r-*`; `verification-p1r.json` records all checks.
+  OpenGL runtime, windowed Vulkan, macOS Metal, physical low-limit GPUs and
+  performance/VRAM measurements are not claimed for P1R.
+- **Floor-face capture isolation (atlas floor contamination fix).** During
+  offline atlas generation the `-Z` floor cell is rendered from an isolated
+  floor-surface layer: upward-facing polygons inside a 2 cm slab above the
+  floor plane (`FLOOR_CAPTURE_MAX_RELIEF_M = .02`, covering floor finishes at
+  +0.004 m, rugs at +0.012 m and floor mats at +0.014 m) are copied into
+  temporary capture meshes while all other scene meshes are hidden for that
+  face only. Ceiling fixtures, furniture, shelf plinths and wall linings can no
+  longer be orthographically projected onto the floor cell, while all EEVEE
+  lights remain active so baked floor illumination, normal/bump maps and floor
+  decals are preserved. Infinigen mesh assets participate only when they are
+  floor coverings (`infinigen_rug`); furniture assets (`infinigen_desk`,
+  `infinigen_dining_table`, etc.) are excluded as a whole. Wall and ceiling
+  cells keep the full-scene EEVEE capture, and the scene's hide states,
+  objects and lights are restored after each render. Floor captures do not
+  include real-time lightmap patches or cast shadows from the hidden furniture;
+  floor atlas cells therefore show the authored floor material and its direct
+  EEVEE floor lighting. `Test/Generator/CityBuildingInteriorMapAtlasTest.py`
+  is the Blender/EEVEE regression for this path; the unit regression is
+  `test_interior_map_floor_capture_selects_only_floor_surface_layer` in
+  `Test/Generator/CityBuildingLayoutTest.py`.
+- **Static interior mapping capability gap.** The offline
+  `interior_mapping.json` remains planning data; the opt-in P0/P1/P1R portal
+  path above is implemented for the two concrete public halls and the concrete
+  sidewall-exhaust mixed-use/walk-up residential types. Masonry residential
+  variants, the legacy market form, roof-shafts/passenger-lift residential
+  variants and window cubemaps still have no runtime interior mapping. Further
+  extension requires the same explicit material/asset design plus
+  three-platform verification, not a generator-only tweak.
+- **Bake and loading evidence boundary.** Normal packages export mesh/light
+  nodes only. `--bake-lighting --lightmap-size 512 --lightmap-samples 8`
+  into `interior-infinigen-20261225-r1-baked/` produces the four existing
+  `city_lm_*` maps plus mips, all non-zero for both packages (market
+  `fixture_bounce` max 217, 1.26% non-zero texels; library `fixture_bounce`
+  max 204, 0.76%; window/sky/sun bounce layers 0.10–0.36%). The first bake
+  attempt after adding the shelf-goods detail produced all-zero maps:
+  `smart_project` leaves the atlas UVs outside 0..1 once the receiver mesh
+  exceeds roughly 16,384 UV islands (market 16,653 after shelf goods; library
+  17,197, which is why its earlier bake was zero). `scripts/city_building/lightmap.py`
+  now checks the atlas UV range and retries `smart_project` with an 89° angle
+  limit, reducing islands to 14,207 (market) and 14,734 (library) and
+  restoring non-zero bakes. Runtime loading was **not executed** in this
+  worktree (no configured CMake build directory); code inspection shows
+  `BuildingStream::Attach` transforms `LightNodes` and
+  `BuildingMaterials::LoadLightmaps` reads `city_lm_*`, but no real Viewer or
+  GEFS load verification is claimed. Offline Blender cutaway/ceiling renders
+  and `qianwen-vision` analysis plus the armchair-free 14-asset contact sheet
+  are the visual evidence; they are not Viewer/streaming acceptance.
+- **Local checks.** `cd scripts; python -B -m unittest discover -s
+  ../Test/Generator -p CityBuildingLayoutTest.py` passes (85 tests), including
+  frozen-geometry preservation, per-room surface/lighting schedule checks,
+  offline mapping linkage, trade-aware export floor/ceiling regression and
+  variant coverage. Evidence lives under
+  `build/k42-library-market-modeling/interior-infinigen-20261225-r1/` and
+  `build/k42-library-market-modeling/infinigen-assets/` (report
+  `interior-report.md`).
 
 ### Superseded library prototype evidence (2026-12-22)
 
@@ -1422,15 +1984,20 @@ was not added for this case. This does not rule out a probe at an interior
 opening with stronger indirect transfer.
 
 The optional D3D12 pilot `--bake-door-window` (with `--bake-lighting`
-and `--street-doors closed`) reuses the same UVs and rebakes only window
-direct with `shopfront_0` open. The signed difference is limited to the
+and `--street-doors closed`) is available only for mixed-use packages and
+reuses the same UVs and rebakes only window direct with `shopfront_0` open. The signed difference is limited to the
 shop and fades out from three to four metres inside the entrance. Only
 affected 32-pixel tiles are packed, with gutters and chart-safe mips;
 the first rows of mip zero index the packed tiles. The Viewer preloads
 one texture and scales the signed delta by actual door openness. The
 closed atlas remains the fallback for older packages or when
-`GEFS_DISABLE_CITY_DOOR_WINDOW=1`. Night, disabled window light, sun,
-fixture lighting and the other baked layers are unaffected. Mid-motion
+`GEFS_DISABLE_CITY_DOOR_WINDOW=1`. The generator permits `--bake-lighting`
+without `--bake-door-window` for every building type, including mixed-use, so
+`CityBuildingWalk --check-baked-lighting` accepts an absent door-window patch
+on any baked package. If any `city_lm_door_window*` file is present, it must
+satisfy the strict patch validation regardless of package type; partially
+present or corrupted patch files still fail the check. Night, disabled
+window light, sun, fixture lighting and the other baked layers are unaffected. Mid-motion
 light interpolates endpoints rather than tracing the moving door.
 At 1024 pixels the test storefront used 38 tiles and 399,840 bytes of
 uncompressed texture data including mips. In a matched D3D12 floor crop,
