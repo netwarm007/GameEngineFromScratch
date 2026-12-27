@@ -670,6 +670,39 @@ baseline. For K-47:
    left for 司需's review pass — this change ships the design document only.
 8. Vulkan-native and Metal character captures on hosts without those drivers
    remain unverified and must be reported as unknown, not passed.
+9. S4 candidate `p01_s4_v1.*` / `p01_s4_v2.*` (`build-nprcheck/s13/`) known
+   limitations, for S4.5 cleanup / S5 calibration / S6 shader alignment:
+   - v34 decal finishing (`p01_s4_v2.*`) resolved the v1 neck/collar AO band,
+     temple skin-bleed, blank eye sockets, and forehead UV-island seam: face
+     base is now a contour-masked uniform skin tone with feature-only decals
+     (blue irises, solid brows, circular blush), under-jaw repaint, and silver
+     hair cleanup. Acceptance closeups (front/34/side) + fullbody pass vision.
+   - Residual: low-poly geometry faceting on bangs/nose/neck (mesh, not
+     material) and faint UV-island seam scribbles on cheek/jaw/skirt from the
+     H3.1 atlas; fix = mesh smoothing / UV repack + re-bake.
+   - UV overlap 0.303% inherited from the H3.1 atlas (contract target 0);
+     fix = UV repack + re-bake.
+   - 10 residual interior non-manifold fold edges (body surface watertight,
+     hair boundaries legal); fix = interior-fold cleanup.
+   - Shoulder-cap/armpit LBS hotspots (worst 0.23% faces, expansion 2.11,
+     armpit compression 0.085 at arm ±45°) are inherent to the 21-bone
+     template; twist bones / corrective shapes are out of template scope.
+   - Mirror asymmetry up to 3.9 cm (Tripo sculpt, informational; the 1e-3
+     symmetry gate applies to procedural meshes only).
+   - Viewer import calibration deferred to S4.5: worktree submodules are
+     uninitialized and K-38 GLB direct load is design-only. Interface ready:
+     `p01_s4_v2.glb` (six attributes, 21-joint skin, inverseBindMatrices,
+     Z-up, embedded albedo); OGEX skin path exists via
+     `scripts/OpenGex-Blender.py` `ExportSkin`; `npr.vert.hlsl`/`npr.frag.hlsl`
+     present; Viewer CLI takes a positional scene file plus `-screenshot`.
+   - v35 texture experiment (`s13/texlab/`, 60/100 credits): native Tripo
+     `/models/texture` v3.5-detailed gives the best anime eyes but retains the
+     under-jaw AO; S-v1.0-delight removes the AO but washes out eyes/mouth;
+     extreme 8K gives no meaningful gold-trim/button gain (mesh+UV bound).
+     No brush-mask texture-edit API exists (text/image/style whole-model +
+     `part_names` part-local only; brush editing is Studio-web UI). Conclusion:
+     keep the self-authored decal route (v2 eyes beat Tripo); Tripo delight
+     base is a optional reference, not a replacement.
 
 ---
 
