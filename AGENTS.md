@@ -10,6 +10,24 @@
   changes and ensure any new pinned commits are available from their configured
   remotes before proposing them.
 
+## Procedural building assets
+
+- For procedural building work (K-42 and other buildings), follow the
+  [procedural generation workflow](docs/architecture/procedural-generation-workflow.md).
+  Freeze the spatial structure before concept art, require concept-art and
+  structural-consistency review even when user approval is waived, never treat
+  concept art as a measurable drawing, and keep
+  [procedural-city-building.md](docs/architecture/procedural-city-building.md)
+  as the implementation/evidence guide. For other asset classes (for example
+  non-visual assets, materials or audio), do not force the building concept-art
+  gate; follow their applicable lifecycle and record the required stages.
+  Update the authoritative stage, evidence, limitation and maintenance sources
+  in the same change as new practice or deviations; local/ignored artifacts
+  are not stable acceptance links. Do not describe the K-42 target of
+  on-demand asset/runtime material generation or the unified multi-source asset
+  lifecycle as already implemented; existing manual asset/texture import and
+  use remain supported.
+
 ## Workspace isolation
 
 - Before starting any modification to this repository, an agent must create a

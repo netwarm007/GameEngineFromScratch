@@ -136,6 +136,13 @@ or verification of every material and camera position.
     The legacy FreeBSD binary is not covered by this upgrade.
 
 ## Architecture
+The [procedural generation workflow](docs/architecture/procedural-generation-workflow.md)
+defines the stage gates, structure freeze, concept-art review, modeling,
+interior, rendering, streaming verification, evidence rules and maintenance
+duties for procedural building assets. The
+[procedural city building guide](docs/architecture/procedural-city-building.md)
+documents the generator, package contract, runtime and measured prototype
+evidence.
 The [modularization roadmap](docs/architecture/modularization-roadmap.md)
 describes the refactoring goals, completed boundaries, proposed next checkpoints,
 and acceptance process.

@@ -2,7 +2,11 @@
 
 Status: **design proposal** for maintainer review. No production behaviour changes
 are made by this document. Owner: GEFS main dev. Tracking card: K-32
-(`bake independent + viewer-triggered + runtime fallback/reload`).
+(`bake independent + viewer-triggered + runtime fallback/reload`). This is an
+offline/cooked material pipeline design, not runtime procedural material
+generation; see the
+[procedural generation workflow](procedural-generation-workflow.md) for the
+workflow boundary and current status.
 
 ## 1. Where baking happens today (evidence)
 
