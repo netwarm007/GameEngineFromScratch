@@ -1507,6 +1507,204 @@ void Walk(const std::filesystem::path& directory, std::chrono::milliseconds dela
     }
     if (physics.BodyCount() != 0) throw std::runtime_error("Unloaded bodies are still live");
 }
+
+void CheckSchool(const std::filesystem::path& directory) {
+    EmptyScenes scenes;
+    WalkPhysics physics(scenes);
+    BuildingStream stream(directory / "building.stream", physics);
+    const Point outside{15.5, -.8, 0}, inside{15.5, .7, 0};
+    WaitForPosition(stream, {15.5, -.2, 0});
+    if (stream.Level() != -1 || !stream.Resident("shell") || stream.Resident("floor0"))
+        Fail("school street state did not stay shell-only", {15.5, -.2, 0});
+    if (stream.DoorOpenness("school_entry") != 1 ||
+        stream.DoorTargetOpen("school_entry") != true)
+        Fail("school D0 was not authored open", outside);
+    if (!stream.ToggleDoor("school_entry"))
+        Fail("school D0 was not interactive", outside);
+    stream.TickDoors(1);
+    if (stream.DoorOpenness("school_entry") != 0 || physics.Clear(outside, inside, .14))
+        Fail("closed school D0 leaked or failed to close", outside);
+    if (!stream.ToggleDoor("school_entry"))
+        Fail("school D0 did not reopen", outside);
+    stream.TickDoors(1);
+    if (stream.DoorOpenness("school_entry") != 1 || !physics.Clear(outside, inside, .14))
+        Fail("open school D0 obstructed the entry", outside);
+
+    // Shell-only bounded rear pad: supported inside the frozen 5.35 x 3.10 m
+    // footprint (x 14.35..19.70, y 15.60..18.70), unmodeled outside it. No
+    // full-width rear board (x 0..30, y 15.6..20.25) may be present.
+    if (!physics.Supported({14.5, 15.8, 0.0}) ||
+        !physics.Supported({19.5, 18.5, 0.0}))
+        Fail("school bounded rear pad was not supported inside its frozen footprint", {14.5, 15.8, 0});
+    for (const Point& outsidePad : {Point{25.2, 16.8, 0.0}, Point{5.0, 16.0, 0.0},
+                                    Point{14.30, 16.0, 0.0}, Point{19.80, 16.0, 0.0}})
+        if (physics.Supported(outsidePad))
+            Fail("school rear field outside the bounded pad must stay unmodeled", outsidePad);
+
+    WaitForPosition(stream, {15.5, .2, 0});
+    if (stream.Level() != 0 || !stream.Resident("floor0") ||
+        !stream.Resident("floor1") || !stream.Resident("stair0") ||
+        !physics.Supported({15.5, 3.0, 0}))
+        Fail("school F0 streaming did not load", {15.5, .2, 0});
+    WaitForPosition(stream, {15.5, 7.7, 0});
+    if (!physics.Supported({15.5, 7.7, 0}) ||
+        !physics.Clear({15.5, 7.9, 0}, {15.5, 5.8, 0}, .14))
+        Fail("school L0 lobby opening was not clear", {15.5, 7.7, 0});
+
+    if (stream.DoorOpenness("school_door_C1_0") != 1)
+        Fail("school C1-0 was not authored open", {8.75, 7.7, 0});
+    if (!stream.ToggleDoor("school_door_C1_0"))
+        Fail("school C1-0 was not interactive", {8.75, 7.7, 0});
+    stream.TickDoors(1);
+    if (physics.Clear({8.75, 7.0, 0}, {8.75, 6.0, 0}, .14))
+        Fail("closed school C1-0 leaked", {8.75, 7.0, 0});
+    if (!stream.ToggleDoor("school_door_C1_0"))
+        Fail("school C1-0 did not reopen", {8.75, 7.7, 0});
+    stream.TickDoors(1);
+    if (!physics.Clear({8.75, 7.0, 0}, {8.75, 6.0, 0}, .14))
+        Fail("open school C1-0 obstructed the doorway", {8.75, 7.0, 0});
+
+    // L0 effective clear passage x=13.16..17.90 keeps the retained (13,6.5)
+    // column end visible; both effective edges clear a 0.14 m capsule.
+    if (!physics.Clear({13.35, 5.8, 0}, {13.35, 7.1, 0}, .14) ||
+        !physics.Clear({17.75, 5.8, 0}, {17.75, 7.1, 0}, .14))
+        Fail("school L0 effective clear span x=13.16..17.90 blocked", {13.35, 6.5, 0});
+    if (physics.Clear({13.0, 5.8, 0}, {13.0, 7.1, 0}, .14))
+        Fail("school retained (13,6.5) L0 column end missing", {13.0, 6.5, 0});
+
+    struct SchoolDoorCheck {
+        const char* id;
+        Point inside;
+        Point outside;
+    };
+    const auto checkInteriorDoor = [&](const SchoolDoorCheck& door) {
+        if (stream.DoorOpenness(door.id) != 1)
+            Fail(std::string("school interior door was not authored open: ") + door.id, door.inside);
+        if (!stream.ToggleDoor(door.id))
+            Fail(std::string("school interior door was not interactive: ") + door.id, door.inside);
+        stream.TickDoors(1);
+        if (physics.Clear(door.inside, door.outside, .14))
+            Fail(std::string("closed school interior door leaked: ") + door.id, door.inside);
+        if (!stream.ToggleDoor(door.id))
+            Fail(std::string("school interior door did not reopen: ") + door.id, door.inside);
+        stream.TickDoors(1);
+        if (!physics.Clear(door.inside, door.outside, .14))
+            Fail(std::string("open school interior door obstructed doorway: ") + door.id, door.inside);
+    };
+    const std::array<SchoolDoorCheck, 5> f0Doors{{
+        {"school_door_T0", {2.0, 6.0, 0.0}, {2.0, 7.0, 0.0}},
+        {"school_door_C1_0", {8.75, 6.0, 0.0}, {8.75, 7.0, 0.0}},
+        {"school_door_A0", {17.5, 3.0, 0.0}, {18.5, 3.0, 0.0}},
+        {"school_door_C2_0", {25.75, 6.0, 0.0}, {25.75, 7.0, 0.0}},
+        {"school_door_C3_0", {8.75, 8.4, 0.0}, {8.75, 9.4, 0.0}},
+    }};
+    for (const auto& door : f0Doors) checkInteriorDoor(door);
+    // P-hall is a static unglazed opening with no leaf or door interaction.
+    if (stream.DoorOpenness("school_door_P_hall") || stream.DoorOpenness("school_door_P_lib"))
+        Fail("school static opening must not be an interactive door", {17.0, 8.9, 0});
+    if (!physics.Clear({17.0, 8.3, 0.0}, {17.0, 9.5, 0.0}, .14))
+        Fail("school P-hall static opening blocked on F0", {17.0, 8.9, 0});
+
+    WaitForPosition(stream, {25.2, 14.8, 0});
+    if (stream.DoorOpenness("school_rear_door") != 1)
+        Fail("school H0 was not authored open", {25.2, 15.2, 0});
+    if (!stream.ToggleDoor("school_rear_door"))
+        Fail("school H0 was not interactive", {25.2, 15.2, 0});
+    stream.TickDoors(1);
+    if (physics.Clear({25.2, 15.2, 0}, {25.2, 16.8, 0}, .14))
+        Fail("closed school H0 leaked through the rear field", {25.2, 15.2, 0});
+    if (!stream.ToggleDoor("school_rear_door"))
+        Fail("school H0 did not reopen", {25.2, 15.2, 0});
+    stream.TickDoors(1);
+    // Capsule clearance through H0 to y=16.8 only; rear-field paving/support
+    // beyond the bounded pad is unmodeled and no egress compliance is claimed.
+    if (!physics.Clear({25.2, 15.2, 0}, {25.2, 16.8, 0}, .14))
+        Fail("open school H0 obstructed the doorway through to the rear field", {25.2, 15.2, 0});
+
+    // Climb the independent left-end main stair by its step centres.
+    const double stairX = 2.4;
+    const int steps = static_cast<int>(std::ceil(3.2 / .18));
+    for (int step = 0; step < steps; ++step) {
+        const Point tread{stairX, 8.0 + (step + .5) * 5.6 / steps,
+                          (step + 1) * 3.2 / steps};
+        WaitForPosition(stream, tread);
+        if (!stream.Resident("stair0") || !physics.Supported(tread))
+            Fail("school main stair tread unsupported", tread);
+    }
+    WaitForPosition(stream, {stairX, 13.6 + .65, 3.2});
+    if (stream.Level() != 1 || !stream.Resident("floor1") || !stream.Resident("stair0"))
+        Fail("school F1 upper landing did not stream", {stairX, 14.25, 3.2});
+
+    WaitForPosition(stream, {17.0, 11.5, 3.2});
+    if (stream.Level() != 1 || !physics.Supported({17.0, 11.5, 3.2}))
+        Fail("school library F1 not supported", {17.0, 11.5, 3.2});
+    if (!physics.Clear({17.0, 8.3, 3.2}, {17.0, 9.5, 3.2}, .14))
+        Fail("school P-lib static opening blocked on F1", {17.0, 8.9, 3.2});
+    const std::array<SchoolDoorCheck, 6> f1Doors{{
+        {"school_door_T1", {2.0, 6.0, 3.2}, {2.0, 7.0, 3.2}},
+        {"school_door_C4_1", {8.75, 6.0, 3.2}, {8.75, 7.0, 3.2}},
+        {"school_door_Q1", {15.5, 6.0, 3.2}, {15.5, 7.0, 3.2}},
+        {"school_door_S1", {19.75, 6.0, 3.2}, {19.75, 7.0, 3.2}},
+        {"school_door_C5_1", {25.75, 6.0, 3.2}, {25.75, 7.0, 3.2}},
+        {"school_door_C6_1", {8.75, 8.4, 3.2}, {8.75, 9.4, 3.2}},
+    }};
+    for (const auto& door : f1Doors) checkInteriorDoor(door);
+    WaitForPosition(stream, {15.005, 14.8, 3.2});
+    if (stream.DoorOpenness("school_egress_door") != 1)
+        Fail("school E1 was not authored open", {15.005, 14.8, 3.2});
+    if (!stream.ToggleDoor("school_egress_door"))
+        Fail("school E1 was not interactive", {15.005, 14.8, 3.2});
+    stream.TickDoors(1);
+    if (physics.Clear({15.005, 15.3, 3.2}, {15.005, 15.85, 3.2}, .14))
+        Fail("closed school E1 leaked", {15.005, 15.3, 3.2});
+    if (!stream.ToggleDoor("school_egress_door"))
+        Fail("school E1 did not reopen", {15.005, 14.8, 3.2});
+    stream.TickDoors(1);
+    if (!physics.Clear({15.005, 15.3, 3.2}, {15.005, 15.85, 3.2}, .14))
+        Fail("open school E1 obstructed the doorway", {15.005, 15.3, 3.2});
+
+    // E1 platform, rear steel flights, mid landing, bounded pad and rear discharge.
+    WaitForPosition(stream, {15.005, 15.45, 3.2});
+    WaitForPosition(stream, {15.005, 15.85, 3.2});
+    if (!physics.Supported({15.005, 15.85, 3.2}))
+        Fail("school E1 platform not supported", {15.005, 15.85, 3.2});
+    if (!physics.Supported({15.0, 16.4, 3.2}) ||
+        !physics.Supported({15.7555555556, 16.4, 3.2}))
+        Fail("school rear upper flight top step not supported", {15.7556, 16.4, 3.2});
+    WaitForPosition(stream, {18.55, 16.4, 1.6});
+    if (!physics.Supported({18.55, 16.4, 1.6}))
+        Fail("school rear mid landing not supported", {18.55, 16.4, 1.6});
+    WaitForPosition(stream, {15.40, 17.925, 0.0});
+    if (stream.Level() != 0 || !physics.Supported({15.40, 17.925, 0.0}))
+        Fail("school rear bounded pad not supported", {15.40, 17.925, 0.0});
+    WaitForPosition(stream, {15.0, 18.65, 0.0});
+    if (!physics.Supported({15.0, 18.65, 0.0}))
+        Fail("school rear discharge pad not supported", {15.0, 18.65, 0.0});
+    WaitForPosition(stream, {15.0, 18.80, 0.0});
+    if (stream.Level() != -1)
+        Fail("school rear discharge did not unload interior", {15.0, 18.80, 0.0});
+
+    // Return through the rear discharge, climb the main stair back to F1,
+    // descend to F0 and leave through D0: floor switching works in both directions.
+    WaitForPosition(stream, {15.0, 18.65, 0.0});
+    if (stream.Level() != 0 || !stream.Resident("floor0") || !stream.Resident("floor1") ||
+        !stream.Resident("stair0"))
+        Fail("school rear discharge did not reload F0", {15.0, 18.65, 0.0});
+    WaitForPosition(stream, {15.5, 7.7, 0.0});
+    WaitForPosition(stream, {2.4, 13.44, 3.2});
+    if (stream.Level() != 1 || !stream.Resident("floor1") || !stream.Resident("stair0"))
+        Fail("school main stair did not switch back to F1", {2.4, 13.44, 3.2});
+    WaitForPosition(stream, {2.4, 7.8, 0.0});
+    if (stream.Level() != 0 || !stream.Resident("floor0") ||
+        !physics.Supported({2.4, 7.8, 0.0}))
+        Fail("school main stair did not switch back down to F0", {2.4, 7.8, 0.0});
+    WaitForPosition(stream, {15.5, -0.2, 0.0});
+    if (stream.Level() != -1 || !stream.Resident("shell") || stream.Resident("floor0") ||
+        stream.Resident("floor1") || stream.Resident("stair0"))
+        Fail("school street exit did not unload back to shell-only", {15.5, -0.2, 0.0});
+    std::cout << "school levels=-1,0,1 doors=D0+11interior+H0+E1 stair0=1 rear_pad=1 "
+                 "rear_parallel=1 rear_field_unmodeled=1 floor_switch=1 capsule_clear=1\n";
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1551,6 +1749,10 @@ int main(int argc, char** argv) {
             CheckLinearMarketInstances(argv[1]);
             return 0;
         }
+        if (argc == 3 && std::string_view(argv[2]) == "--check-school") {
+            CheckSchool(argv[1]);
+            return 0;
+        }
         if (argc == 3 && std::string_view(argv[2]) == "--check-library-closed") {
             CheckLibrary(argv[1], true);
             return 0;
@@ -1575,7 +1777,7 @@ int main(int argc, char** argv) {
             throw std::runtime_error(
                 "Usage: CityBuildingWalk <generated-directory> "
                 "[--door-console | --check-interactive-doors | --check-building-instances | "
-                "--check-site-first-library | "
+                "--check-site-first-library | --check-school | "
                 "--check-two-floor-market-hall | --check-market-route | --check-library-route | "
                 "--check-mixed-buildings <walkup-directory> | "
                 "[load-delay-ms] [--require-rear-escape]]");
