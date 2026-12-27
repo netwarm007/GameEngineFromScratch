@@ -463,6 +463,11 @@ bool ParseMesh(const OGEX::MeshStructure& meshStructure,
          sub = sub->Next()) {
         if (sub->GetStructureType() != OGEX::kStructureVertexArray) continue;
         const auto* vertexArray = Cast<OGEX::VertexArrayStructure>(sub);
+        // S6a known-issue (k52-s6a): the D3D12 input layout consumes only
+        // position/normal/texcoord/tangent (<=4 streams). The COLOR_1 line-control
+        // channel is retained in the OGEX data but not consumed by the engine until
+        // S6b wires npr line width; importing it as a 5th stream stalls DrawBatch.
+        if (vertexArray && ToStr(vertexArray->GetArrayAttrib()) == "color") continue;
         const auto* data =
             vertexArray ? Cast<ODDL::DataStructure<ODDL::FloatDataType>>(
                               vertexArray->GetFirstCoreSubnode())

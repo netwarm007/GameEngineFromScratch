@@ -102,6 +102,15 @@ int PipelineStateManager::Initialize() {
     pipelineState.pixelShaderName = PS_PBR_SOURCE_FILE;
     RegisterPipelineState(pipelineState);
 
+    // Double-sided variant for thin-shell / mixed-winding materials (character
+    // skirt/hair cards). pbr.frag already shades back faces with two-sided
+    // lighting; the default PBR pass stays single-sided (BACK) so the planar
+    // shadow contract is unchanged.
+    pipelineState.pipelineStateName = "PBR Double Sided";
+    pipelineState.cullFaceMode = CULL_FACE_MODE::NONE;
+    RegisterPipelineState(pipelineState);
+    pipelineState.cullFaceMode = CULL_FACE_MODE::BACK;
+
     pipelineState.pipelineStateName = "PBR BRDF CS";
     pipelineState.pipelineType = PIPELINE_TYPE::COMPUTE;
     pipelineState.vertexShaderName.clear();
