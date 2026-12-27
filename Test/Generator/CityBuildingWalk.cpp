@@ -1,22 +1,27 @@
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <map>
 #include <numbers>
 #include <optional>
+#include <random>
 #include <sstream>
 #include <stdexcept>
 #include <string_view>
 #include <thread>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
 #include "BuildingMaterials.hpp"
 #include "BuildingStream.hpp"
 #include "BuildingVisibility.hpp"
+#include "InteriorMapVisibility.hpp"
 #include "Bullet/BulletPhysicsManager.hpp"
 #include "ISceneManager.hpp"
 
@@ -117,6 +122,412 @@ std::vector<double> ReadEntries(const std::filesystem::path& manifest) {
     return entries;
 }
 
+void CheckProxyShell(const std::filesystem::path& directory, const BuildingStream& stream) {
+    const auto* shell = stream.GetChunkScene("shell");
+    if (!shell) throw std::runtime_error("Shell chunk is not resident");
+    size_t proxy = 0, lights = 0;
+    for (const auto& [key, weak] : shell->GeometryNodes) {
+        const auto node = weak.lock();
+        if (!node || !node->GetName().starts_with("node_proxy_")) continue;
+        if (node->HasSimulationTransform())
+            throw std::runtime_error("Interior proxy mesh has a physics body");
+        ++proxy;
+    }
+    for (const auto& [key, unused] : shell->Lights) {
+        if (key.find("proxy_") != std::string::npos) ++lights;
+    }
+    const bool expectsProxy = std::filesystem::exists(directory / "interior_proxy.json");
+    if (expectsProxy && (!proxy || !lights))
+        throw std::runtime_error("Interior proxy geometry or lights missing from shell");
+}
+
+void CheckInteriorMap(const std::filesystem::path& directory) {
+    EmptyScenes scenes;
+    WalkPhysics physics(scenes);
+    BuildingStream stream(directory / "building.stream", physics);
+    const double x = stream.PreferredStreetEntryX();
+    WaitForPosition(stream, {x, -1.0, 0});
+    const bool expectsMap = std::filesystem::exists(directory / "interior_map.json");
+    const auto* shell = stream.GetChunkScene("shell");
+    if (!shell) throw std::runtime_error("Shell chunk is not resident");
+    size_t mappedNodes = 0;
+    std::unordered_set<std::string> mappedMaterials, missingAtlases;
+    {
+    BuildingMaterials materials(directory);
+    for (const auto& [key, weak] : shell->GeometryNodes) {
+        const auto node = weak.lock();
+        if (!node || !node->GetName().starts_with("node_interior_map_")) continue;
+        ++mappedNodes;
+        if (node->HasSimulationTransform())
+            throw std::runtime_error("Interior-map portal mesh has a physics body");
+        const auto geometry = shell->GetGeometry(node->GetSceneObjectRef());
+        if (!geometry || geometry->CollisionType() ==
+                SceneObjectCollisionType::kSceneObjectCollisionTypeBvhMesh)
+            throw std::runtime_error("Interior-map portal mesh has collision data");
+        const auto material = shell->GetMaterial(node->GetMaterialRef(0));
+        if (!material || !material->GetName().starts_with("interior_map_"))
+            throw std::runtime_error("Interior-map portal material is missing");
+        materials.Prepare(*material);
+        const auto* info = materials.FindInteriorMap(material->GetName());
+        if (!info || !(info->boxMin[0] < info->boxMax[0] && info->boxMin[1] < info->boxMax[1] &&
+                       info->boxMin[2] < info->boxMax[2]))
+            throw std::runtime_error("Interior-map room box metadata is invalid");
+        if (info->floor < 0 || info->floor >= 32)
+            throw std::runtime_error("Interior-map floor metadata is invalid");
+        if (std::abs(info->halfTexelInset - 0.5f / 256.f) > 1e-6f)
+            throw std::runtime_error("Interior-map atlas half-texel inset is invalid");
+        if (!materials.HasInteriorMap(material->GetName()))
+            missingAtlases.insert(material->GetName());
+        else
+            mappedMaterials.insert(material->GetName());
+    }
+    }
+    const uint32_t allFloors = InteriorMapAllFloorMask(2);
+    if (InteriorMapVisibleFloorMask(allFloors, 0) != 3 ||
+        InteriorMapVisibleFloorMask(allFloors, 1) != 2 ||
+        InteriorMapVisibleFloorMask(allFloors, 2) != 1 ||
+        InteriorMapVisibleFloorMask(allFloors, 3) != 0)
+        throw std::runtime_error("Interior-map per-floor visibility mask is invalid");
+    const uint32_t fourFloors = InteriorMapAllFloorMask(4);
+    if (fourFloors != 0xfu || InteriorMapAllFloorMask(0) != 0 ||
+        InteriorMapAllFloorMask(32) != 0xffffffffu ||
+        InteriorMapVisibleFloorMask(fourFloors, 0) != 0xfu ||
+        InteriorMapVisibleFloorMask(fourFloors, 1) != 0xeu ||
+        InteriorMapVisibleFloorMask(fourFloors, 2) != 0xdu ||
+        InteriorMapVisibleFloorMask(fourFloors, 3) != 0xcu ||
+        InteriorMapVisibleFloorMask(fourFloors, 6) != 0x9u ||
+        InteriorMapVisibleFloorMask(fourFloors, 12) != 0x3u ||
+        InteriorMapVisibleFloorMask(fourFloors, 15) != 0)
+        throw std::runtime_error("Interior-map four-floor visibility mask is invalid");
+    if (expectsMap && (!mappedNodes || !std::filesystem::exists(directory / "interior_map.txt")))
+        throw std::runtime_error("Interior-map package has no portal geometry or atlas metadata");
+    if (!expectsMap && (mappedNodes || std::filesystem::exists(directory / "interior_map.txt")))
+        throw std::runtime_error("Default package unexpectedly contains interior-map data");
+    std::cout << "interior_map nodes=" << mappedNodes << " materials=" << mappedMaterials.size()
+              << " default=" << (expectsMap ? 0 : 1) << " shell_only=1"
+              << " missing_atlas=" << missingAtlases.size() << '\n';
+}
+
+void CheckInteriorMapLazy(const std::filesystem::path& directory) {
+    EmptyScenes scenes;
+    WalkPhysics physics(scenes);
+    BuildingStream stream(directory / "building.stream", physics);
+    const double x = stream.PreferredStreetEntryX();
+    WaitForPosition(stream, {x, -1.0, 0});
+    const auto* shell = stream.GetChunkScene("shell");
+    if (!shell) throw std::runtime_error("Shell chunk is not resident");
+    BuildingMaterials materials(directory);
+    std::map<std::string, std::shared_ptr<SceneObjectMaterial>> portalMaterials;
+    size_t portalNodes = 0, nonPortalMaterials = 0;
+    for (const auto& [key, material] : shell->Materials) {
+        if (material->GetName().starts_with("interior_map_"))
+            portalMaterials.emplace(material->GetName(), material);
+        else
+            ++nonPortalMaterials;
+    }
+    for (const auto& [key, weak] : shell->GeometryNodes) {
+        const auto node = weak.lock();
+        if (!node || !node->GetName().starts_with("node_interior_map_")) continue;
+        ++portalNodes;
+        const auto material = shell->Materials.find(node->GetMaterialRef(0));
+        if (material == shell->Materials.end() ||
+            !material->second->GetName().starts_with("interior_map_"))
+            throw std::runtime_error("Interior-map portal material is missing");
+        portalMaterials.try_emplace(material->second->GetName(), material->second);
+    }
+    const bool expectsMap = std::filesystem::exists(directory / "interior_map.json");
+    // The disabled/default path mirrors AddChunk: only non-portal materials are
+    // prepared, so no atlas is opened, decoded or retained.
+    for (const auto& [key, material] : shell->Materials) materials.PrepareChunkMaterial(*material);
+    if (materials.LoadedInteriorMapCount() || materials.InteriorMapReadCount())
+        throw std::runtime_error("Disabled mapping read or loaded an interior-map atlas");
+    for (const auto& [key, material] : shell->Materials) {
+        if (material->GetName().starts_with("interior_map_")) {
+            if (materials.HasInteriorMap(material->GetName()) ||
+                material->GetInteriorMap().ValueMap || material->GetBaseColor().ValueMap)
+                throw std::runtime_error("Disabled mapping prepared an interior-map material");
+        } else if (!material->GetBaseColor().ValueMap || !material->GetNormal().ValueMap ||
+                   !material->GetMetallic().ValueMap) {
+            throw std::runtime_error("Chunk material preparation changed for non-portal materials");
+        }
+    }
+    if (!expectsMap) {
+        if (!portalMaterials.empty() || portalNodes)
+            throw std::runtime_error("Default package unexpectedly contains interior-map data");
+        if (!shell->Materials.empty() &&
+            materials.PrepareInteriorMap(*shell->Materials.begin()->second, 3))
+            throw std::runtime_error("Non-interior material reported an interior map");
+        if (materials.LoadedInteriorMapCount() || materials.InteriorMapReadCount())
+            throw std::runtime_error("Default package read interior-map atlases");
+        std::cout << "interior_map_lazy default=1 portal_nodes=0 materials=0"
+                  << " non_portal=" << nonPortalMaterials
+                  << " loaded=0 reads=0 missing_atlas=0 reload_ok=1\n";
+        return;
+    }
+    if (!portalNodes || portalMaterials.empty())
+        throw std::runtime_error("Interior-map package has no portal materials");
+    // A hidden floor mask must not read atlases either.
+    for (const auto& [name, material] : portalMaterials) {
+        if (materials.PrepareInteriorMap(*material, 0))
+            throw std::runtime_error("Hidden mask enabled an interior-map portal");
+    }
+    if (materials.LoadedInteriorMapCount() || materials.InteriorMapReadCount())
+        throw std::runtime_error("Hidden floor mask read an interior-map atlas");
+    std::map<int, size_t> byFloor;
+    uint32_t floorMask = 0;
+    for (const auto& [name, material] : portalMaterials) {
+        const auto* info = materials.FindInteriorMap(name);
+        if (!info || info->floor < 0 || info->floor >= 32)
+            throw std::runtime_error("Interior-map metadata is invalid");
+        ++byFloor[info->floor];
+        floorMask |= uint32_t{1} << info->floor;
+    }
+    if (!floorMask) throw std::runtime_error("Interior-map metadata has no floors");
+    const uint32_t firstFloor = floorMask & (~floorMask + 1u);
+    size_t expectedLoaded = 0, expectedReads = 0;
+    for (const auto& [name, material] : portalMaterials) {
+        const auto* info = materials.FindInteriorMap(name);
+        const bool visible = (firstFloor & (uint32_t{1} << info->floor)) != 0;
+        const bool loaded = materials.PrepareInteriorMap(*material, firstFloor);
+        if (visible) {
+            ++expectedReads;
+            if (loaded) ++expectedLoaded;
+        } else if (loaded) {
+            throw std::runtime_error("Floor mask loaded a hidden floor atlas");
+        }
+    }
+    if (materials.LoadedInteriorMapCount() != expectedLoaded ||
+        materials.InteriorMapReadCount() != expectedReads)
+        throw std::runtime_error("Floor-visible interior-map loading count mismatch");
+    // Enabling every visible floor loads the remaining atlases; missing atlases
+    // fail closed (portal hidden) without aborting or retaining a texture.
+    size_t totalLoaded = 0, totalMissing = 0;
+    for (const auto& [name, material] : portalMaterials) {
+        const bool loaded = materials.PrepareInteriorMap(*material, floorMask);
+        if (loaded) {
+            ++totalLoaded;
+            const auto texture = material->GetInteriorMap().ValueMap;
+            const auto image = texture ? texture->GetTextureImage() : nullptr;
+            if (!image || image->Width != 768 || image->Height != 512 ||
+                image->Width / 3 != image->Height / 2)
+                throw std::runtime_error("Interior-map atlas texture or dimensions are wrong");
+        } else {
+            ++totalMissing;
+            if (materials.HasInteriorMap(name) || material->GetInteriorMap().ValueMap)
+                throw std::runtime_error("Missing interior-map atlas left a partial texture");
+        }
+    }
+    const size_t allReads = materials.InteriorMapReadCount();
+    if (totalLoaded + totalMissing != portalMaterials.size() ||
+        materials.LoadedInteriorMapCount() != totalLoaded ||
+        allReads != portalMaterials.size())
+        throw std::runtime_error("Enabled interior-map loading count mismatch");
+    // Disable, hide and re-enable: state transitions must not re-read atlases
+    // and re-enabled portals must recover exactly the loaded set.
+    for (const auto& [name, material] : portalMaterials) {
+        if (materials.PrepareInteriorMap(*material, 0))
+            throw std::runtime_error("Disabling mapping kept an interior-map portal enabled");
+    }
+    for (const auto& [name, material] : portalMaterials) {
+        const bool shouldLoad = materials.HasInteriorMap(name);
+        if (materials.PrepareInteriorMap(*material, floorMask) != shouldLoad)
+            throw std::runtime_error("Re-enabling mapping did not restore the loaded portals");
+    }
+    if (materials.InteriorMapReadCount() != allReads ||
+        materials.LoadedInteriorMapCount() != totalLoaded)
+        throw std::runtime_error("Re-enabling mapping re-read an interior-map atlas");
+    std::cout << "interior_map_lazy default=0 portal_nodes=" << portalNodes
+              << " materials=" << portalMaterials.size()
+              << " floor0=" << byFloor[0]
+              << " loaded=" << totalLoaded << " reads=" << allReads
+              << " missing_atlas=" << totalMissing << " reload_ok=1\n";
+}
+
+void CheckResidentialFloors(const std::filesystem::path& directory) {
+    std::ifstream input(directory / "walks.txt");
+    if (!input) throw std::runtime_error("Missing walks.txt");
+    std::map<std::string, std::vector<Point>> routes;
+    std::string name;
+    while (input >> name) {
+        size_t count = 0;
+        if (!(input >> count) || count < 2) throw std::runtime_error("Invalid route " + name);
+        std::vector<Point> route(count);
+        for (auto& point : route) {
+            if (!(input >> point[0] >> point[1] >> point[2]))
+                throw std::runtime_error("Truncated route " + name);
+        }
+        routes.emplace(name, std::move(route));
+    }
+    const std::string routeName = routes.contains("walkup_flat3_1") ? "walkup_flat3_1"
+                                                                   : "all_stairs_and_homes";
+    const auto points = routes.find(routeName);
+    if (points == routes.end()) throw std::runtime_error("Missing residential route " + routeName);
+    EmptyScenes scenes;
+    WalkPhysics physics(scenes);
+    BuildingStream stream(directory / "building.stream", physics);
+    const auto checkLevel = [&](int level) {
+        if (level == 0) {
+            if (!stream.Resident("floor0") || !stream.Resident("floor1") ||
+                stream.Resident("floor2") || stream.Resident("floor3"))
+                throw std::runtime_error("Residential floor0 residency is wrong");
+        } else if (level == 1) {
+            if (stream.Resident("floor0") || !stream.Resident("floor1") ||
+                !stream.Resident("floor2") || stream.Resident("floor3"))
+                throw std::runtime_error("Residential floor1 residency is wrong");
+        } else if (level == 2) {
+            if (stream.Resident("floor0") || stream.Resident("floor1") ||
+                !stream.Resident("floor2") || !stream.Resident("floor3"))
+                throw std::runtime_error("Residential floor2 residency is wrong");
+        } else if (level == 3) {
+            if (stream.Resident("floor0") || stream.Resident("floor1") ||
+                stream.Resident("floor2") || !stream.Resident("floor3"))
+                throw std::runtime_error("Residential floor3 residency is wrong");
+        }
+    };
+    WaitForPosition(stream, points->second.front());
+    if (stream.Level() != -1) throw std::runtime_error("Residential route did not start outside");
+    int lastLevel = stream.Level();
+    int maxLevel = lastLevel;
+    size_t transitions = 0;
+    const auto advance = [&](const Point& from, const Point& to) {
+        const auto distance = std::sqrt((to[0] - from[0]) * (to[0] - from[0]) +
+                                        (to[1] - from[1]) * (to[1] - from[1]) +
+                                        (to[2] - from[2]) * (to[2] - from[2]));
+        const auto steps = std::max(1, static_cast<int>(std::ceil(distance / .15)));
+        for (int step = 1; step <= steps; ++step) {
+            const double t = static_cast<double>(step) / steps;
+            WaitForPosition(stream, {std::lerp(from[0], to[0], t),
+                                     std::lerp(from[1], to[1], t),
+                                     std::lerp(from[2], to[2], t)});
+            const int level = stream.Level();
+            if (level != lastLevel) {
+                ++transitions;
+                lastLevel = level;
+                maxLevel = std::max(maxLevel, level);
+            }
+            if (level >= 0) {
+                if (!stream.Resident("floor" + std::to_string(level)) ||
+                    (level + 1 < 4 && !stream.Resident("floor" + std::to_string(level + 1))))
+                    throw std::runtime_error("Residential floor stream lost the active floor");
+            }
+        }
+    };
+    for (size_t i = 1; i < points->second.size(); ++i) {
+        const auto& point = points->second[i];
+        advance(points->second[i - 1], point);
+        const int level = stream.Level();
+        const bool stairZone = point[0] >= 7.75 && point[0] <= 9.55 &&
+                               point[1] >= 7.6 && point[1] <= 14.15;
+        if (level >= 0 && !stairZone) checkLevel(level);
+    }
+    if (maxLevel != 3 || lastLevel != -1 || transitions < 7)
+        throw std::runtime_error("Residential route did not traverse floors 0-3 and return");
+    std::cout << "residential_floors route=" << routeName << " max_level=" << maxLevel
+              << " returned=" << lastLevel << " transitions=" << transitions << '\n';
+}
+
+size_t InteriorMapNodeCount(BuildingStream& stream);
+
+void CheckResidentialInstances(const std::filesystem::path& directory) {
+    EmptyScenes scenes;
+    WalkPhysics physics(scenes);
+    {
+        BuildingStream first(directory / "building.stream", physics);
+        BuildingStream second(directory / "building.stream", physics, 0ms,
+                              {{40, 25, 4}, std::numbers::pi_v<float> / 2});
+        const auto place = [](const Point& p) -> Point { return {40 - p[1], 25 + p[0], 4 + p[2]}; };
+        const auto x = first.PreferredStreetEntryX();
+        const Point outside{x, -.8, 0}, inside{x, .2, 0};
+        WaitForPosition(first, outside);
+        WaitForPosition(second, place(outside));
+        const auto firstPortals = InteriorMapNodeCount(first);
+        if (firstPortals != InteriorMapNodeCount(second) ||
+            !std::filesystem::exists(directory / "interior_map.txt") || !firstPortals)
+            Fail("residential interior-map portals differ between rotated instances", outside);
+        if (first.DoorOpenness("residential_entrance") !=
+            second.DoorOpenness("residential_entrance"))
+            Fail("residential door state differs between instances", outside);
+        const auto initial = first.DoorOpenness("residential_entrance");
+        if (!second.ToggleDoor("residential_entrance"))
+            Fail("cannot toggle placed residential entrance", outside);
+        second.TickDoors(1);
+        if (first.DoorOpenness("residential_entrance") != initial ||
+            second.DoorOpenness("residential_entrance") == initial)
+            Fail("placed residential door affected another instance", outside);
+        WaitForPosition(second, place(inside));
+        if (second.Level() != 0 || !second.Resident("floor0") || first.Resident("floor0"))
+            Fail("placed residential floor residency is not independent", inside);
+        WaitForPosition(second, place({x, -.2, 0}));
+        WaitForPosition(second, place(outside));
+        if (second.Resident("floor0") || second.Resident("floor1"))
+            Fail("placed residential floor remained resident", outside);
+    }
+    if (physics.BodyCount() != 0) throw std::runtime_error("Residential instances left bodies");
+}
+
+void CheckInteriorProxy(const std::filesystem::path& directory) {
+    EmptyScenes scenes;
+    WalkPhysics physics(scenes);
+    BuildingStream stream(directory / "building.stream", physics);
+    const double x = stream.PreferredStreetEntryX();
+    WaitForPosition(stream, {x, -1.0, 0});
+    CheckProxyShell(directory, stream);
+    const auto* shell = stream.GetChunkScene("shell");
+    size_t proxy = 0;
+    for (const auto& [key, weak] : shell->GeometryNodes) {
+        if (const auto node = weak.lock(); node && node->GetName().starts_with("node_proxy_")) ++proxy;
+    }
+    if (!proxy) throw std::runtime_error("Package has no interior proxy nodes");
+    const std::string door = stream.DoorOpenness("library_entry") ? "library_entry" : "market_entry";
+    const auto shellBodies = physics.BodyCount();
+    if (stream.DoorOpenness(door) != 0 && stream.DoorOpenness(door) != 1)
+        throw std::runtime_error("Missing public-hall street door");
+    if (stream.DoorOpenness(door) == 1) {
+        if (!stream.ToggleDoor(door, Point{x, -1.0, 0})) throw std::runtime_error("Cannot close street door");
+        stream.TickDoors(1);
+        const auto deadline = std::chrono::steady_clock::now() + 10s;
+        while (!stream.Update({x, -1.0, 0}) || stream.ResidentCount() != 1) {
+            if (std::chrono::steady_clock::now() >= deadline)
+                throw std::runtime_error("Interior did not unload with closed street door");
+            std::this_thread::sleep_for(1ms);
+        }
+    }
+    if (stream.ResidentCount() != 1 || !stream.Resident("shell") ||
+        physics.BodyCount() != shellBodies || physics.Clear({x, -1, 0}, {x, .7, 0}, .14))
+        throw std::runtime_error("Closed exterior proxy state changed collision or residency");
+    if (!stream.ToggleDoor(door, Point{x, -1.0, 0})) throw std::runtime_error("Cannot open street door");
+    const auto deadline = std::chrono::steady_clock::now() + 10s;
+    while (!stream.Update({x, -1.0, 0}) || !stream.Resident("floor0") ||
+           !stream.Resident("floor1") || stream.DoorOpenness(door) != 1) {
+        if (std::chrono::steady_clock::now() >= deadline)
+            throw std::runtime_error("Opening street door did not load the real interior");
+        stream.TickDoors(.05);
+        std::this_thread::sleep_for(1ms);
+    }
+    CheckProxyShell(directory, stream);
+    if (!physics.Clear({x, -1, 0}, {x, .7, 0}, .14))
+        throw std::runtime_error("Open street door did not clear collision");
+    WaitForPosition(stream, {x, 0.0, 0});
+    WaitForPosition(stream, {x, 1.0, 0});
+    if (stream.Level() != 0) throw std::runtime_error("Did not enter the ground floor");
+    WaitForPosition(stream, {x, -0.2, 0});
+    WaitForPosition(stream, {x, -1.0, 0});
+    if (stream.Level() != -1) throw std::runtime_error("Did not return to the street");
+    if (!stream.ToggleDoor(door, Point{x, -1.0, 0})) throw std::runtime_error("Cannot close street door on exit");
+    stream.TickDoors(1);
+    const auto releaseDeadline = std::chrono::steady_clock::now() + 10s;
+    while (!stream.Update({x, -1.0, 0}) || stream.ResidentCount() != 1) {
+        if (std::chrono::steady_clock::now() >= releaseDeadline)
+            throw std::runtime_error("Real interior did not unload after exit");
+        std::this_thread::sleep_for(1ms);
+    }
+    if (physics.BodyCount() != shellBodies ||
+        !stream.Resident("shell") || stream.Level() != -1)
+        throw std::runtime_error("Proxy-only state did not restore shell collision");
+    CheckProxyShell(directory, stream);
+    std::cout << "interior proxy nodes=" << proxy << " shell_only=1 streaming=1 collision=1\n";
+}
+
 void CheckInteractiveEntrances(const std::filesystem::path& directory) {
     const auto manifest = directory / "building.stream";
     const auto entries = ReadEntries(manifest);
@@ -195,6 +606,7 @@ void CheckLibrary(const std::filesystem::path& directory, bool closed) {
     }
     if (rearInFootprint) WaitForPosition(stream, {x, .2, 0});
     WaitForPosition(stream, rear);
+    CheckProxyShell(directory, stream);
     if ((stream.Level() == 0) != rearInFootprint ||
         stream.Resident("floor0") != rearInFootprint || physics.Supported(rear) != rearInFootprint)
         Fail("rear footprint classification or collision does not match manifest", rear);
@@ -278,6 +690,7 @@ void CheckLinearMarket(const std::filesystem::path& directory, bool closed) {
     const auto entries = ReadEntries(directory / "building.stream");
     if (entries.size() != 2 || entries[1] != x) throw std::runtime_error("Invalid market entries");
     WaitForPosition(stream, {x, -.8, 0});
+    CheckProxyShell(directory, stream);
     for (const auto& [id, entryX] :
          std::array<std::pair<std::string, double>, 2>{{
              {"market_service_entry", entries[0]}, {"market_entry", entries[1]}}}) {
@@ -383,6 +796,18 @@ void CheckLinearMarket(const std::filesystem::path& directory, bool closed) {
     std::cout << "linear market routes=" << routeCount << " samples=" << samples << '\n';
 }
 
+size_t InteriorMapNodeCount(BuildingStream& stream) {
+    const auto* shell = stream.GetChunkScene("shell");
+    if (!shell) return 0;
+    size_t count = 0;
+    for (const auto& [key, weak] : shell->GeometryNodes) {
+        if (const auto node = weak.lock(); node && node->GetName().starts_with("node_interior_map_")) {
+            ++count;
+        }
+    }
+    return count;
+}
+
 void CheckLinearMarketInstances(const std::filesystem::path& directory) {
     EmptyScenes scenes;
     WalkPhysics physics(scenes);
@@ -395,6 +820,10 @@ void CheckLinearMarketInstances(const std::filesystem::path& directory) {
         const Point outside{x, -.8, 0}, inside{x, .7, 0};
         WaitForPosition(first, outside);
         WaitForPosition(second, place(outside));
+        const auto firstPortals = InteriorMapNodeCount(first);
+        if (firstPortals != InteriorMapNodeCount(second) ||
+            (std::filesystem::exists(directory / "interior_map.txt") && !firstPortals))
+            Fail("market interior-map portals differ between rotated instances", outside);
         if (first.DoorOpenness("market_entry") != 0 || second.DoorOpenness("market_entry") != 0 ||
             !second.ToggleDoor("market_entry")) Fail("independent market entry setup", outside);
         second.TickDoors(1);
@@ -423,6 +852,10 @@ void CheckLibraryInstances(const std::filesystem::path& directory) {
         const Point notch{first.Width() - 1, 13, 0};
         WaitForPosition(first, notch);
         WaitForPosition(second, place(notch));
+        const auto firstPortals = InteriorMapNodeCount(first);
+        if (firstPortals != InteriorMapNodeCount(second) ||
+            (std::filesystem::exists(directory / "interior_map.txt") && !firstPortals))
+            Fail("library interior-map portals differ between rotated instances", notch);
         if (first.Level() != -1 || second.Level() != -1 ||
             first.Resident("floor0") || second.Resident("floor0"))
             Fail("placed courtyard treated as interior", notch);
@@ -753,33 +1186,19 @@ void CheckAppearance(const std::filesystem::path& directory, const BuildingStrea
     }
 }
 
-void CheckBakedLighting(const std::filesystem::path& directory) {
-    BuildingMaterials materials(directory);
-    const auto maps = materials.LoadLightmaps();
-    for (const auto& map : maps) {
-        if (!map) throw std::runtime_error("Missing one of the four lighting passes");
-        const auto image = map->GetTextureImage();
-        if (image->mipmaps.size() != 3 || image->mipmaps[2].Width != image->Width / 4) {
-            throw std::runtime_error("Missing chart-safe baked lighting mip levels");
+bool HasDoorWindowPatchFiles(const std::filesystem::path& directory) {
+    for (const auto& entry : std::filesystem::directory_iterator(directory)) {
+        if (entry.is_regular_file() &&
+            entry.path().filename().string().starts_with("city_lm_door_window")) {
+            return true;
         }
-        const auto& coarse = image->mipmaps.back();
-        size_t valid = 0;
-        for (size_t i = coarse.offset + 3; i < coarse.offset + coarse.data_size; i += 4) {
-            valid += image->data[i] == 255;
-        }
-        if (!valid || valid == coarse.data_size / 4) {
-            throw std::runtime_error("Expected both valid and ambiguous baked lighting mip texels");
-        }
-        bool hasLight = false;
-        for (size_t i = 0; i + 3 < image->mipmaps[0].data_size; i += 4) {
-            if (image->data[i] || image->data[i + 1] || image->data[i + 2]) {
-                hasLight = true;
-                break;
-            }
-        }
-        if (!hasLight) throw std::runtime_error("An entire baked lighting pass is black");
     }
-    const auto atlasSize = maps[0]->GetTextureImage()->Width;
+    return false;
+}
+
+bool ValidateDoorWindowPatch(const std::filesystem::path& directory, uint32_t atlasSize) {
+    if (!HasDoorWindowPatchFiles(directory)) return false;
+    BuildingMaterials materials(directory);
     const auto patch = materials.LoadDoorWindowPatch(atlasSize);
     if (!patch.texture || patch.range <= 0.f || materials.LoadDoorWindowPatch(atlasSize * 2).texture) {
         throw std::runtime_error("Door window delta must be tied to the base atlas size");
@@ -814,6 +1233,124 @@ void CheckBakedLighting(const std::filesystem::path& directory) {
         hasNeutral |= neutral;
     }
     if (!hasDelta || !hasNeutral) throw std::runtime_error("Door map must contain both changed and untouched texels");
+    return true;
+}
+
+void CheckDoorWindowPatchContract(const std::filesystem::path& directory, uint32_t atlasSize) {
+    namespace fs = std::filesystem;
+    static std::atomic<uint64_t> sequence{0};
+    const auto tempBase = fs::temp_directory_path();
+    fs::path tempRoot;
+    for (int attempt = 0; attempt < 64 && tempRoot.empty(); ++attempt) {
+        const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+        const auto random = (uint64_t{std::random_device{}()} << 32) ^ std::random_device{}();
+        auto candidate = tempBase / ("gefs-door-window-contract-" + std::to_string(stamp) + "-" +
+                                     std::to_string(sequence.fetch_add(1)) + "-" +
+                                     std::to_string(random));
+        std::error_code error;
+        if (fs::create_directory(candidate, error)) tempRoot = std::move(candidate);
+        else if (error)
+            throw std::runtime_error("Cannot create door window contract fixture directory: " + error.message());
+    }
+    if (tempRoot.empty())
+        throw std::runtime_error("Cannot allocate a unique door window contract fixture directory");
+    struct Cleanup {
+        fs::path path;
+        ~Cleanup() {
+            std::error_code error;
+            fs::remove_all(path, error);
+        }
+    } cleanup{tempRoot};
+    const auto expectReject = [&](const fs::path& fixture, const char* label) {
+        try {
+            ValidateDoorWindowPatch(fixture, atlasSize);
+        } catch (const std::runtime_error&) {
+            return;
+        }
+        throw std::runtime_error(std::string("Door window patch contract: ") + label + " was accepted");
+    };
+    // The generator supports --bake-lighting without --bake-door-window for every
+    // building type, including mixed-use, so an absent patch is legal here.
+    const auto missing = tempRoot / "missing";
+    fs::create_directories(missing);
+    ValidateDoorWindowPatch(missing, atlasSize);
+    // A partially present or corrupted patch must still fail even when absent is legal.
+    const auto corrupt = tempRoot / "corrupt";
+    fs::create_directories(corrupt);
+    {
+        std::ofstream text(corrupt / "city_lm_door_window.txt");
+        text << "GEFS_DOOR_WINDOW 1 " << atlasSize << " 1 1 1\n";
+    }
+    expectReject(corrupt, "metadata without image");
+    {
+        std::ofstream image(corrupt / "city_lm_door_window.png", std::ios::binary);
+        image << "not a png";
+    }
+    expectReject(corrupt, "corrupt door window image");
+    const auto orphan = tempRoot / "orphan";
+    fs::create_directories(orphan);
+    {
+        std::ofstream image(orphan / "city_lm_door_window.png", std::ios::binary);
+        image << "not a png";
+    }
+    expectReject(orphan, "orphan door window image");
+    const auto wrongSize = tempRoot / "wrong-size";
+    fs::create_directories(wrongSize);
+    {
+        std::ofstream text(wrongSize / "city_lm_door_window.txt");
+        text << "GEFS_DOOR_WINDOW 1 " << (atlasSize * 2) << " 1 1 1\n";
+        std::ofstream image(wrongSize / "city_lm_door_window.png", std::ios::binary);
+        image << "not a png";
+    }
+    expectReject(wrongSize, "door window patch for another atlas size");
+    // When the inspected package carries the real mixed-use patch, strict validation
+    // must keep accepting it and reject a corrupted copy of the existing patch.
+    if (HasDoorWindowPatchFiles(directory)) {
+        const auto real = tempRoot / "real";
+        fs::create_directories(real);
+        for (const auto& entry : fs::directory_iterator(directory)) {
+            const auto name = entry.path().filename().string();
+            if (entry.is_regular_file() && name.starts_with("city_lm_door_window"))
+                fs::copy_file(entry.path(), real / name);
+        }
+        ValidateDoorWindowPatch(real, atlasSize);
+        {
+            std::ofstream text(real / "city_lm_door_window.txt");
+            text << "BROKEN\n";
+        }
+        expectReject(real, "corrupted existing door window patch");
+    }
+}
+
+void CheckBakedLighting(const std::filesystem::path& directory) {
+    BuildingMaterials materials(directory);
+    const auto maps = materials.LoadLightmaps();
+    for (const auto& map : maps) {
+        if (!map) throw std::runtime_error("Missing one of the four lighting passes");
+        const auto image = map->GetTextureImage();
+        if (image->mipmaps.size() != 3 || image->mipmaps[2].Width != image->Width / 4) {
+            throw std::runtime_error("Missing chart-safe baked lighting mip levels");
+        }
+        const auto& coarse = image->mipmaps.back();
+        size_t valid = 0;
+        for (size_t i = coarse.offset + 3; i < coarse.offset + coarse.data_size; i += 4) {
+            valid += image->data[i] == 255;
+        }
+        if (!valid || valid == coarse.data_size / 4) {
+            throw std::runtime_error("Expected both valid and ambiguous baked lighting mip texels");
+        }
+        bool hasLight = false;
+        for (size_t i = 0; i + 3 < image->mipmaps[0].data_size; i += 4) {
+            if (image->data[i] || image->data[i + 1] || image->data[i + 2]) {
+                hasLight = true;
+                break;
+            }
+        }
+        if (!hasLight) throw std::runtime_error("An entire baked lighting pass is black");
+    }
+    const auto atlasSize = maps[0]->GetTextureImage()->Width;
+    ValidateDoorWindowPatch(directory, atlasSize);
+    CheckDoorWindowPatchContract(directory, atlasSize);
     EmptyScenes scenes;
     WalkPhysics physics(scenes);
     BuildingStream stream(directory / "building.stream", physics);
@@ -880,6 +1417,7 @@ void CheckPublicRoute(const std::filesystem::path& directory, bool library) {
     BuildingStream stream(directory / "building.stream", physics);
     Point from = points.front();
     WaitForPosition(stream, from);
+    CheckProxyShell(directory, stream);
     if (!physics.Supported(from)) Fail(routeName + ": lacks initial support", from);
     size_t samples = 1;
     const auto segment = [&](const Point& target) {
@@ -1219,13 +1757,23 @@ void CheckPublicBuildingPair(const std::filesystem::path& market, const std::fil
         second.TickDoors(1);
         WaitForPosition(first, marketInside);
         WaitForPosition(second, libraryInside);
+        // 12-26 furniture re-fit moved the library stacks; sample their actual footprint.
+        // Legacy market stall counters stay at the bay centre (0..core_left=5.45)/2 = 2.725
+        // (box x 2.245..3.205, first row y 1.72..2.28, z .04....87). The library
+        // reading-room stacks row 8 occupies local x 19.70..20.12, y 7.63..9.37
+        // (width 21.6), so the shelf probe runs across that depth at y 8.4.
         const double counterX = (first.Width() / 2 - 1.75) / 2;
         const Point counterStart{counterX, 1.3, 0}, counterEnd{counterX, 2.2, 0};
-        const Point shelfStart{offset + second.Width() - 1.4, 8.4, 0};
-        const Point shelfEnd{offset + second.Width() - .75, 8.4, 0};
-        if (first.Level() != 0 || second.Level() != 0 ||
-            physics.Clear(counterStart, counterEnd, .14) || physics.Clear(shelfStart, shelfEnd, .14)) {
-            Fail("public-building furnishings did not load together", libraryInside);
+        const Point shelfStart{offset + second.Width() - 1.9, 8.4, 0};
+        const Point shelfEnd{offset + second.Width() - 1.55, 8.4, 0};
+        if (first.Level() != 0 || second.Level() != 0) {
+            Fail("public buildings did not load their ground floors together", libraryInside);
+        }
+        if (physics.Clear(counterStart, counterEnd, .14)) {
+            Fail("market stall counter did not load", libraryInside);
+        }
+        if (physics.Clear(shelfStart, shelfEnd, .14)) {
+            Fail("library stacks did not load", libraryInside);
         }
         WaitForPosition(second, libraryOutside);
         if (second.Resident("floor0") || !first.Resident("floor0") ||
@@ -1523,6 +2071,26 @@ int main(int argc, char** argv) {
             CheckBakedLighting(argv[1]);
             return 0;
         }
+        if (argc == 3 && std::string_view(argv[2]) == "--check-interior-proxy") {
+            CheckInteriorProxy(argv[1]);
+            return 0;
+        }
+        if (argc == 3 && std::string_view(argv[2]) == "--check-interior-map") {
+            CheckInteriorMap(argv[1]);
+            return 0;
+        }
+        if (argc == 3 && std::string_view(argv[2]) == "--check-interior-map-lazy") {
+            CheckInteriorMapLazy(argv[1]);
+            return 0;
+        }
+        if (argc == 3 && std::string_view(argv[2]) == "--check-residential-floors") {
+            CheckResidentialFloors(argv[1]);
+            return 0;
+        }
+        if (argc == 3 && std::string_view(argv[2]) == "--check-residential-instances") {
+            CheckResidentialInstances(argv[1]);
+            return 0;
+        }
         if (argc == 3 && std::string_view(argv[2]) == "--check-two-floor-market-hall") {
             CheckTwoFloorMarketHall(argv[1]);
             return 0;
@@ -1575,6 +2143,7 @@ int main(int argc, char** argv) {
             throw std::runtime_error(
                 "Usage: CityBuildingWalk <generated-directory> "
                 "[--door-console | --check-interactive-doors | --check-building-instances | "
+                "--check-interior-proxy | --check-interior-map | --check-interior-map-lazy | "
                 "--check-site-first-library | "
                 "--check-two-floor-market-hall | --check-market-route | --check-library-route | "
                 "--check-mixed-buildings <walkup-directory> | "

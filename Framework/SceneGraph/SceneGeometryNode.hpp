@@ -24,6 +24,13 @@ class SceneGeometryNode : public SceneNode<SceneObjectGeometry> {
     std::array<float, 4> m_BakedLightScales{};
     std::shared_ptr<SceneObjectTexture> m_DoorWindowMap;
     float m_DoorWindowScale{};
+    bool m_InteriorMapEnabled{false};
+    Vector3f m_InteriorOrigin{0.f, 0.f, 0.f};
+    float m_InteriorYawCos{1.f};
+    float m_InteriorYawSin{0.f};
+    float m_InteriorHalfTexelInset{0.5f / 256.f};
+    Vector3f m_InteriorBoxMin{0.f, 0.f, 0.f};
+    Vector3f m_InteriorBoxMax{0.f, 0.f, 0.f};
 
    protected:
     void dump(std::ostream& out) const override {
@@ -69,6 +76,24 @@ class SceneGeometryNode : public SceneNode<SceneObjectGeometry> {
     void SetDoorWindowScale(float scale) { m_DoorWindowScale = scale; }
     [[nodiscard]] const auto& DoorWindowMap() const { return m_DoorWindowMap; }
     [[nodiscard]] float DoorWindowScale() const { return m_DoorWindowScale; }
+    void SetInteriorMap(const Vector3f& origin, float yawCos, float yawSin,
+                        const Vector3f& boxMin, const Vector3f& boxMax,
+                        float halfTexelInset = 0.5f / 256.f) {
+        m_InteriorMapEnabled = true;
+        m_InteriorOrigin = origin;
+        m_InteriorYawCos = yawCos;
+        m_InteriorYawSin = yawSin;
+        m_InteriorHalfTexelInset = halfTexelInset;
+        m_InteriorBoxMin = boxMin;
+        m_InteriorBoxMax = boxMax;
+    }
+    [[nodiscard]] bool InteriorMapEnabled() const { return m_InteriorMapEnabled; }
+    [[nodiscard]] const Vector3f& InteriorOrigin() const { return m_InteriorOrigin; }
+    [[nodiscard]] float InteriorYawCos() const { return m_InteriorYawCos; }
+    [[nodiscard]] float InteriorYawSin() const { return m_InteriorYawSin; }
+    [[nodiscard]] float InteriorHalfTexelInset() const { return m_InteriorHalfTexelInset; }
+    [[nodiscard]] const Vector3f& InteriorBoxMin() const { return m_InteriorBoxMin; }
+    [[nodiscard]] const Vector3f& InteriorBoxMax() const { return m_InteriorBoxMax; }
     using SceneNodeType::AddSceneObjectRef;
     void AddMaterialRef(const std::string& key) { m_Materials.push_back(key); };
     void AddMaterialRef(const std::string&& key) {

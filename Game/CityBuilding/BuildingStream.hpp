@@ -53,6 +53,8 @@ class BuildingStream {
     void SetDetailPrefetchPriority(bool allowUpload);
     void MarkDetailDrawn(const std::string& id);
     int Level() const { return m_Level; }
+    int Floors() const { return m_Floors; }
+    const Placement& GetPlacement() const { return m_Placement; }
     double Width() const { return m_Width; }
     double FirstStreetEntryX() const { return m_FirstStreetEntryX; }
     double PreferredStreetEntryX() const { return m_PreferredStreetEntryX; }

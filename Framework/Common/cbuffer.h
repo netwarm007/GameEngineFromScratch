@@ -106,6 +106,11 @@ unistruct PerBatchConstants REGISTER(b11) {
     float bakedSunBounceScale = 0.f;
     float emissionScale = 0.f;
     float doorWindowScale = 0.f;
+    // Dedicated shader ray-box interior-map state; w enables the branch.
+    Vector4f interiorOrigin = {0.f, 0.f, 0.f, 0.f};
+    Vector4f interiorYaw = {1.f, 0.f, 0.f, 0.f};
+    Vector4f interiorBoxMin = {0.f, 0.f, 0.f, 0.f};
+    Vector4f interiorBoxMax = {0.f, 0.f, 0.f, 0.f};
     uint32_t vegetationWindMode = 0; // 4 bytes
 #else
     float ambientLightScale;
@@ -116,6 +121,10 @@ unistruct PerBatchConstants REGISTER(b11) {
     float bakedSunBounceScale;
     float emissionScale;
     float doorWindowScale;
+    Vector4f interiorOrigin;
+    Vector4f interiorYaw;
+    Vector4f interiorBoxMin;
+    Vector4f interiorBoxMax;
     uint vegetationWindMode;
 #endif
 };
@@ -266,6 +275,7 @@ struct material_textures {
     Texture2D heightMap;
     Texture2D bakedSunBounce;
     Texture2D doorWindowDelta;
+    Texture2D interiorMap;
 };
 
 struct global_textures {
@@ -306,6 +316,9 @@ Texture2D ltcMagnitude REGISTER(t15);
 StructuredBuffer<AreaLightBezierSegment> areaLightBezierSegments REGISTER(t16);
 #endif
 #endif
+#if !defined(OS_MACOS)
+Texture2D interiorMap REGISTER(t17);
+#endif
 
 // samplers
 SamplerState samp0 REGISTER(s0);
@@ -319,10 +332,10 @@ SamplerState shadowSampler REGISTER(s1);
 #define MyRS1                                           \
     "RootFlags( ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT ), " \
     "CBV(b10, space = 0, flags = DATA_STATIC), "        \
-    "RootConstants(num32BitConstants=25, b11), "        \
+    "RootConstants(num32BitConstants=44, b11), "        \
     "DescriptorTable( CBV(b12, numDescriptors = 2, "    \
     "        flags = DESCRIPTORS_VOLATILE), "           \
-    "SRV(t0, numDescriptors = 17, "                     \
+    "SRV(t0, numDescriptors = 18, "                     \
     "        flags = DESCRIPTORS_VOLATILE), "           \
     "UAV(u0, numDescriptors = unbounded, "              \
     "        flags = DESCRIPTORS_VOLATILE)), "          \

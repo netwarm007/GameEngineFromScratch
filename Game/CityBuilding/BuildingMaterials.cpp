@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
+#include <ranges>
 #include <string_view>
 
 #include "PNG.hpp"
@@ -145,6 +146,69 @@ void ReadLightmapMips(const std::filesystem::path& base, Image& image) {
 }
 }  // namespace
 
+BuildingMaterials::BuildingMaterials(std::filesystem::path directory)
+    : m_Directory(std::move(directory)) {
+    LoadInteriorMaps();
+}
+
+void BuildingMaterials::LoadInteriorMaps() {
+    std::ifstream input(m_Directory / "interior_map.txt");
+    std::string magic;
+    unsigned version;
+    if (!(input >> magic >> version) || magic != "GEFS_INTERIOR_MAP" ||
+        (version != 1 && version != 2)) return;
+    unsigned columns = 0, rows = 0, cell = 0;
+    std::string tag;
+    if (!(input >> tag >> columns >> rows >> cell) || tag != "atlas" || columns != 3 || rows != 2 ||
+        cell < 32 || cell > 340) return;
+    while (input >> tag) {
+        std::string material, atlas;
+        int floor = 0;
+        std::array<float, 3> low{}, high{};
+        if (tag != "room") return;
+        if (version == 2) {
+            if (!(input >> material >> floor >> low[0] >> low[1] >> low[2] >>
+                  high[0] >> high[1] >> high[2] >> atlas)) return;
+            if (floor < 0 || floor >= 32) return;
+        } else if (!(input >> material >> low[0] >> low[1] >> low[2] >>
+                     high[0] >> high[1] >> high[2] >> atlas)) {
+            return;
+        }
+        if (!material.starts_with("interior_map_") || atlas.empty() ||
+            atlas.find_first_of("/\\") != std::string::npos) return;
+        if (!std::ranges::all_of(low, [](float v) { return std::isfinite(v); }) ||
+            !std::ranges::all_of(high, [](float v) { return std::isfinite(v); }) ||
+            !std::ranges::all_of(std::views::iota(0, 3), [&](int i) { return low[i] < high[i]; })) return;
+        m_InteriorMaps.try_emplace(
+            material, InteriorMapInfo{Vector3f{low[0], low[1], low[2]},
+                                      Vector3f{high[0], high[1], high[2]}, atlas, floor,
+                                      0.5f / static_cast<float>(cell)});
+    }
+}
+
+const BuildingMaterials::InteriorMapInfo* BuildingMaterials::FindInteriorMap(
+    const std::string& materialName) const {
+    const auto it = m_InteriorMaps.find(materialName);
+    return it != m_InteriorMaps.end() ? &it->second : nullptr;
+}
+
+bool BuildingMaterials::HasInteriorMap(const std::string& materialName) const {
+    return m_InteriorMapLoaded.contains(materialName);
+}
+
+void BuildingMaterials::PrepareChunkMaterial(SceneObjectMaterial& material) {
+    if (!material.GetName().starts_with("interior_map_")) Prepare(material);
+}
+
+bool BuildingMaterials::PrepareInteriorMap(SceneObjectMaterial& material, uint32_t visibleFloors) {
+    const auto& name = material.GetName();
+    const auto it = m_InteriorMaps.find(name);
+    if (it == m_InteriorMaps.end() || it->second.floor < 0 || it->second.floor >= 32 ||
+        !(visibleFloors & (uint32_t{1} << it->second.floor))) return false;
+    Prepare(material);
+    return HasInteriorMap(name);
+}
+
 BuildingMaterials::Lightmaps BuildingMaterials::LoadLightmaps() {
     Lightmaps maps;
     constexpr std::array names{"window", "sky_bounce", "fixture_bounce", "sun_bounce"};
@@ -224,4 +288,17 @@ void BuildingMaterials::Prepare(SceneObjectMaterial& material) {
     material.SetTexture("metallic", Texture(name, "mra", {ToChannel(material.GetMetallic().Value),
                                                           ToChannel(rough > 0 ? rough : glazing ? .15f : .6f),
                                                           255, 255}));
+    if (name.starts_with("interior_map_")) {
+        const auto it = m_InteriorMaps.find(name);
+        if (it == m_InteriorMaps.end()) return;
+        const auto file = m_Directory / it->second.atlas;
+        ++m_InteriorMapReads;
+        auto image = ReadMap(file, 1024, 8 * 1024 * 1024);
+        if (!image.data || image.Width % 3 != 0 || image.Height % 2 != 0 ||
+            image.Width / 3 != image.Height / 2) return;
+        auto atlas = std::make_shared<SceneObjectTexture>("city_interior_map:" + file.string());
+        atlas->SetTextureImage(std::make_shared<Image>(std::move(image)));
+        material.SetTexture("interior_map", atlas);
+        m_InteriorMapLoaded.insert(name);
+    }
 }

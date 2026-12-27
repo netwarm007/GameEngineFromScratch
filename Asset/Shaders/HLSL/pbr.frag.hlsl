@@ -64,6 +64,76 @@ float3 ReadBakedLight(float3 sampleValue) {
 
 MYGE_ROOT_SIGNATURE(MyRS1) float4 pbr_frag_main(pbr_vert_output _entryPointOutput)
     : SV_Target {
+#if !defined(OS_MACOS)
+  if (interiorOrigin.w > 0.5f) {
+    float3 rayWorld = _entryPointOutput.v_world.xyz - camPos.xyz;
+    float3 rel = camPos.xyz - interiorOrigin.xyz;
+    float c = interiorYaw.x, s = interiorYaw.y;
+    float3 o = float3(rel.x * c + rel.y * s, -rel.x * s + rel.y * c, rel.z);
+    float3 d = float3(rayWorld.x * c + rayWorld.y * s,
+                      -rayWorld.x * s + rayWorld.y * c, rayWorld.z);
+    float3 safe = float3(
+        abs(d.x) < 1e-8f ? (d.x >= 0.0f ? 1e-8f : -1e-8f) : d.x,
+        abs(d.y) < 1e-8f ? (d.y >= 0.0f ? 1e-8f : -1e-8f) : d.y,
+        abs(d.z) < 1e-8f ? (d.z >= 0.0f ? 1e-8f : -1e-8f) : d.z);
+    float3 inv = 1.0f.xxx / safe;
+    float3 lo = interiorBoxMin.xyz;
+    float3 hi = interiorBoxMax.xyz;
+    float3 a = (lo - o) * inv;
+    float3 b = (hi - o) * inv;
+    float3 tmin = min(a, b);
+    float3 tmax = max(a, b);
+    float tn = max(max(tmin.x, tmin.y), tmin.z);
+    float tf = min(min(tmax.x, tmax.y), tmax.z);
+    if (tf > max(tn, 0.0f) && tf > 0.0f) {
+      float3 hit = o + d * tf;
+      float3 size = hi - lo;
+      float face;
+      float2 faceUv;
+      if (tf == tmax.x) {
+        if (d.x > 0.0f) {
+          face = 0.0f;  // +X: image right is -Y, up is +Z
+          faceUv = float2((hi.y - hit.y) / size.y, (hit.z - lo.z) / size.z);
+        } else {
+          face = 1.0f;  // -X: image right is +Y, up is +Z
+          faceUv = float2((hit.y - lo.y) / size.y, (hit.z - lo.z) / size.z);
+        }
+      } else if (tf == tmax.y) {
+        if (d.y > 0.0f) {
+          face = 2.0f;  // +Y: image right is +X, up is +Z
+          faceUv = float2((hit.x - lo.x) / size.x, (hit.z - lo.z) / size.z);
+        } else {
+          face = 3.0f;  // -Y: image right is -X, up is +Z
+          faceUv = float2((hi.x - hit.x) / size.x, (hit.z - lo.z) / size.z);
+        }
+      } else if (d.z > 0.0f) {
+        face = 4.0f;  // +Z: image right is -X, up is +Y
+        faceUv = float2((hi.x - hit.x) / size.x, (hit.y - lo.y) / size.y);
+      } else {
+        face = 5.0f;  // -Z: image right is +X, up is +Y
+        faceUv = float2((hit.x - lo.x) / size.x, (hit.y - lo.y) / size.y);
+      }
+      // Atlas cells have no gutter and the sampler filters linearly.  Clamp to
+      // the centres of each cell's edge texels (interiorYaw.z is half a texel
+      // in face UV units) so filtering never blends a neighbouring face.
+      const float inset = interiorYaw.z;
+      faceUv = clamp(faceUv, float2(inset, inset), float2(1.0f - inset, 1.0f - inset));
+      // Atlas is 3 columns x 2 rows, cells top-down, face images top-down.
+      float column = face - 3.0f * floor(face / 3.0f);
+      float row = floor(face / 3.0f);
+      float2 atlasUv = float2((column + faceUv.x) / 3.0f,
+                              (row + (1.0f - faceUv.y)) / 2.0f);
+#if defined(OS_WINDOWS) && !defined(MYGE_GLSLANG)
+      float3 mapped = interiorMap.SampleLevel(materialSampler, atlasUv, 0.0f).rgb;
+#else
+      float3 mapped = interiorMap.SampleLevel(samp0, atlasUv, 0.0f).rgb;
+#endif
+      float3 color = inverse_gamma_correction(mapped) * 1.35f;
+      color = gamma_correction(reinhard_tone_mapping(color));
+      return float4(color, 1.0f);
+    }
+  }
+#endif
   // offset texture coordinates with Parallax Mapping
   // float3 viewDir   = normalize(_entryPointOutput.camPos_tangent -
   // input.v_tangent); float2 texCoords = ParallaxMapping(_entryPointOutput.uv,
