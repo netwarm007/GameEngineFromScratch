@@ -670,8 +670,9 @@ baseline. For K-47:
    left for 司需's review pass — this change ships the design document only.
 8. Vulkan-native and Metal character captures on hosts without those drivers
    remain unverified and must be reported as unknown, not passed.
-9. S4 candidate `p01_s4_v1.*` / `v2.*` / `v3.*` / `v4.*` (`build-nprcheck/s13/`)
-   known limitations, for S4.5 cleanup / S5 calibration / S6 shader alignment:
+9. S4 candidate `p01_s4_v1.*` / `v2.*` / `v3.*` / `v4.*` / `v40.*`
+   (`build-nprcheck/s13/`) known limitations, for S4.5 cleanup / S5 calibration
+   / S6 shader alignment:
    - v34 decal finishing (`p01_s4_v2.*`) resolved the v1 neck/collar AO band,
      temple skin-bleed, blank eye sockets, and forehead UV-island seam: face
      base is now a contour-masked uniform skin tone with feature-only decals
@@ -692,6 +693,23 @@ baseline. For K-47:
      melted bow, and baked under-jaw/neck AO persist — delight+VRM does NOT
      resolve them. Verdict: viable as fallback / fast-tier / LOD / base mesh,
      not hero; keep self-authored v4 for hero/closeup.
+   - v39 OFFICIAL direct chain (`s13/official/`, 45cr H3.1 one-shot
+     multiview+quad+smart_low_poly+texture+pbr from R2v2b + 25cr native rig
+     v3.0 vrm = 70cr): three-way face comparison ranks official direct BEST
+     (eyes sharp + bow defined), v4 hero next (crisp saturated eyes but bow
+     UV-blocky), v37 retexture WORST (delight washes eyes/bow to blobs). The
+     one-shot PBR preserves high-frequency decal work; geo-first + later
+     retexture (v37) is a REGRESSION on face decals. Official arm-45 deform
+     clean. Face metallic mean 0.036 (max 0.216, 5.8% texels >0.1 — mild
+     tutorial face-metallic problem; v4 metallic=0 avoids it). Verdict:
+     official direct chain IS a viable standard production line (faithful,
+     rigs clean, fewer steps); v37 retexture route is redundant. Ship caveats:
+     fix eye desaturation + under-jaw AO + hair glitch.
+   - v40 local polish (`p01_s4_v40.*`): lash red-liner noise RESOLVED
+     (R-dominant pixels neutralized); hairline subdivide+smooth and shirt
+     smudge-lift applied. Residual hairline UV-seam scratches and chest
+     white-block/blotch persist (H3.1 atlas UV-island seams + low-poly bangs);
+     fix = UV repack + retopo + re-bake (S4.5). Albedo two-run hash reproducible.
    - Residual: low-poly hair-strand faceting and faint UV-island seam scribbles
      on cheek/jaw/skirt/gold-trim from the H3.1 atlas; fix = mesh smoothing /
      UV repack + re-bake (S4.5).
