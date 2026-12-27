@@ -55,7 +55,8 @@ void TestResourceLoading(MemoryAssets& assets) {
     auto material = std::make_shared<SceneObjectMaterial>("all channels");
     for (const char* channel :
          {"diffuse", "specular", "specular_power", "emission", "opacity",
-          "transparency", "normal", "metallic", "roughness", "ao", "height"}) {
+          "transparency", "normal", "metallic", "roughness", "ao", "height",
+          "interior_map"}) {
         material->SetTexture(channel, std::string(channel) + ".png");
     }
     scene.Materials.emplace("material", material);
@@ -68,13 +69,13 @@ void TestResourceLoading(MemoryAssets& assets) {
     Expect(assets.reads == 0,
            "constructing scenes and assigning texture names performs no IO");
     Expect(resources.Load(scene), "load all material texture channels");
-    Expect(assets.reads == 12,
+    Expect(assets.reads == 13,
            "load each texture object once, including default");
     for (const auto& texture : material->GetTextures()) {
         Expect(texture && texture->GetTextureImage(),
                "every material channel receives an image");
     }
-    Expect(resources.Load(scene) && assets.reads == 12,
+    Expect(resources.Load(scene) && assets.reads == 13,
            "prepared textures are not loaded again");
 
     shared->SetName("missing.png");
