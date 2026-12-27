@@ -233,3 +233,44 @@ build_all.py 一键重建）。
 4. **白模验收优先**：验收顺序固定为**白模三视（形）→贴花特写（面）→IoU（护栏）**，白模不过不进贴图；色带/补丁先排查材质分界根因（face/skin 双材质法线差即产生横纹，非贴图问题）。
 
 **v28 改令（已下发）**：全头单材质单贴图（缝只留后脑中线）；下颌阶梯磨平（颌缘带局部加密，侧视颌缘连续曲线，附局部放大图）；鼻/下巴/眉弓局部 relief 增益 1.5–2.0 倍（其余区域不动，剪影护栏内）；贴花收尾（眼放大至 R3 实测比例、预乘 alpha+羽化消白缝、眉颊红加深）。验收以特写看图为主、IoU/阶梯度只做护栏。
+
+## 14. 两段式参考法 + 图生3D 管线（v29–v30，用户 12-27 定案）
+
+**两段式参考法（概念设定图 → 身份锁定 T-pose 派生）**：参考图分两段生成，身份/风格在第一段锁死，第二段只改姿态/洁净度，绝不重设身份。
+- **第一段·概念设定**：qwen-image-2.0-pro 文生/图生概念立绘（p01 概念A），人审定身份（发型发色、瞳色、服装款式配色、金饰边、比例）。概念A 一旦批准即**身份锚**，后续所有派生件以它为唯一参考系（单件单系契约）。
+- **第二段·T-pose 派生**：以**批准件**（概念A 或已批准 turnaround）为 I2I 输入，prompt **只做姿态/洁净度最小修正**，明示"其余一切与原稿完全一致"。派生件过逐视剪影 IoU + 发区 IoU + 臂角量测 + 人审。
+- **prompt 要点（抄录复用）**：
+  1. 身份锁定句："角色长相、服装款式配色、金饰边、身高比例、光位、构图风格与原稿完全一致，只修正 X"。
+  2. 姿态硬约束 + **负向描述**：要 T-pose 写 "arms extended straight out horizontally to the sides, perpendicular to the torso, 0° from horizontal, palms down" + "no drooping arms, no A-pose"；要 25° 外展则明示 "~25° downward arm angle, keep exactly"。**qwen-image 纯水平臂不可达**（v29 三 seed 肩→腕仍 ~25°，上臂近水平但手垂）；最终用户裁定 **25° 外展为合格姿态**，≤8° 水平作废。
+  3. 侧视 T-pose = **纯透视缩短**："foreshortened arm pointing at viewer, only a small sleeve cuff end at shoulder height, no whole arm at body side"；侧视手与正/背同高同前后位（三视一致门）。
+  4. 头发：光滑大束锐边**少**发片、bob 外轮廓平顺收敛，"no frizzy flyaways/jagged spikes"（飞片指令会致炸毛，v29 教训）；禁头盔壳。
+  5. 手部：袖口下**必须露手** "small simple hands emerging below the sleeve cuffs, visible on front and back views"，手宽≈0.3 头宽（概念A 手头比≈0.3）；**无手参考→Tripo 必不生手**（a1 短手 chibi 上游根因）。
+  6. 洁净：纯色平涂实心赛璐璐 anime、禁写实、无水印文字边框、平坦浅灰背景可亮度分割、四边≥6% 留白、三视间距≥1.5 头宽。
+- **门数值诚实性（v29 审计教训）**：臂角用**肩峰→腕点 endpoint 法**（排除头列取肩平台膝点），勿用 shaft-fit（袖垂坠致偏低误报"水平"）；vision 判读须与像素量测互证，不可只凭 vision"T-pose"标签。**臂区从 silhouette IoU 掩影剔除**（批准件自身臂垂 ~30°，T-pose 派生为有意姿态偏离）：躯干/头/腿/裙仍对批准件≥0.95，臂姿单独量测——此基准调整须写进 snapshot/record，非门放水。
+- **终件**：p01 正式 R2 参考 = `out/char/p01/refs/R2v2b-20260630-0.png`（三视手全在、衔接自然、25° 姿态、间距/发/无水印俱佳；理由=手部质量）。R2v2c 系与 deterministic 贴手件作废留档。
+
+**图生3D 管线（v30 端点/价格探测，百炼华北2）**：
+- 生成端：`Tripo-P1.0`（单/多图无贴图 40 积分，**quad 忽略→三角汤**）；`Tripo-H3.1`（多图 20 + quad 5 + smart_low_poly 10 = **35 积分原生 quad 干净拓扑**，Ultra 几何 +20）。**P2.0/smart-mesh 百炼无端点**（P2.0 仅 Tripo 直连，原生 quad 50k 三角/25k quad）。
+- 后处理：`Tripo-Retopology` v2.0 智能 30 / v1.0 基础 10 积分（quad→FBX，bake 转移贴图/UV）；`Tripo-AutoRig`（UniRig 自动骨骼+蒙皮）**25 积分**（rig_type biped，spec tripo/mixamo，model_version v1.0-20240301 支持 90+ 预设动画）；配套 `Tripo-RigCheck`（绑前检查）、`Tripo-AnimationRetarget`（100 预设动画重定向）。
+- **管线结论**：P1.0 三角汤 bone heat **零权重不能直接绑**；retopo v2.0 → 84% quad + 关节环边 5261 + 边界 2771→164，quad 版 bone heat 可变形但需 S4 权重精修（限≤2 影响骨、补零权、Σw 归一）。H3.1 原生 quad / AutoRig 为候选改道（v30 试验结论见 s12 记录）。
+- 预算纪律：单项 >40 积分停手报用户；探测轮总预算≤120。PBR 直出（P1.0 图生 40+贴图 10=50>40）待用户批。
+
+### 14.1 v31 生产路由定案 + 门修订（用户 12-27 11:54 三案全批，预算≤75 实耗 70）
+
+**生产路由（定案）**：`R2v2b 三视 → H3.1 多图+quad+smart_low_poly（原生 quad，35）→ Tripo-AutoRig（UniRig，25）→ S4 精修`。**独立重拓扑段 C2 砍掉**（H3.1 原生 quad 全面优于 P1.0+Retopology）。**自研壳收敛路线（v26–v28 marching-cubes voxel 壳迭代）正式废弃**——形准由参考资产+量化门保证，不在下游混系修补（用户裁定）。
+
+**对比数据表（H3.1 原生 vs P1.0+retopo vs P1.0 三角）**：
+| 件 | 积分 | quad% | 关节环边 | 边界边 | 阶梯RMS(mm) | 剪影正/背 |
+|---|---|---|---|---|---|---|
+| P1.0 三角(p10v3) | 40 | 0 | 0 | 2771 | 46.9 | 0.768/0.770 |
+| P1.0+retopo v2.0 | 70 | 84 | 5261 | 164 | 32.9 | 0.821/0.822 |
+| **H3.1 原生 quad(p10v4)** | **35** | **86** | **12098** | **56** | **16.5** | **0.908/0.905** |
+
+**AutoRig（UniRig）结论**：H3.1 件跑 AutoRig（25）→ 41 骨（含 twist），**零权 0、Σw 偏差 0.0001、max 4 影响骨**，双臂+头全量 pose 可变形；**输出三角化**（quad 在蒙皮导出丢失，引擎可用）。rest-pose 臂 ~11–14°（A-pose 态，非摆平）。pose 热区：臂±45° 腋/肩 2.8% 面（stretch 极值大，S4 腋窝修），头俯仰±15° 干净 0.01%。**远胜 Blender bone heat**（同三角汤零权重全失败）→ **S4 权重精修改道 AutoRig**。rig-map v2 草案：24 骨直映（Hip→Hips、Waist/Spine01→Spine、Spine02→Chest、L_Clavicle→LeftShoulder、L_Upperarm→LeftArm、L_Forearm→LeftForeArm、L_Thigh→LeftUpLeg、L_Calf→LeftLeg…），18 twist 骨砍（21 骨模板）或留作 deform helper，命名 L_/R_→Left/Right，unmapped=[]（见 `s12/autorig_h31_analysis.json`）。
+
+**PBR 直出（H3.1 多图+quad+texture+pbr，45）结论=中**：脸 3/10（瞳色灰蓝失饱和、眼形半眯不对称、嘴平、"融化"低细节）、服装 6/10（廓形配色对、金绲边软糊、纽扣/徽章糊、裙褶浅）、发 6/10。**金属度伪影确认**：面/肤蜡质金属反光（metallic 贴图 mean0.054 但 max0.89，肤区 metallic 渗漏/roughness 偏低）；贴图 4×2048²(2K)，UV 肩/腋/脸拉伸。**裁定口径=中→脸贴花保留+服装可用 PBR**（服装细节仍需修）；贴花/planar 管线**不可全砍**，脸必须 decal。肤材质修：metallic=0、roughness 提高。**贴花管线简化提案（部分）**：服装底色可改用 PBR base_color 省服装贴花手绘，但脸贴花（眼/睫/嘴高分辨率 decal 或 unlit/emissive 眼层）+肤材质修保留；徽章/纽扣/金绲边细节仍需贴花补强。
+
+**门修订（批准人=用户，修订日期 2026-12-27）**：
+- **影响骨门 ≤2 → ≤4**（工业标准 4 影响骨；AutoRig max4 达标）。
+- **门诚实性条款**：任何数值门结论**必须附证据图**——剪影/ IoU 附红绿掩影叠加图，臂角附肩峰→腕点标注线图，pose 附热区特写图，白模附侧视突量图；不得只报数字。vision 判读须与像素量测互证。
+- 剪影 0.908 挂起（最终看效果再定 S4 修形，用户裁定）。

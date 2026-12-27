@@ -110,3 +110,11 @@
 - S6：npr.frag 对齐本手册三渲二预设（ramp 分件、倒壳线宽顶点色、发高光带）；
   引擎截图 vs Blender 预览 = linemap chamfer 同源验收。
 - S8：本手册即多角色复制模板；每角色从"概念 3 选 1"起重走 §1-§2。
+
+## 7. 两段式参考法 + 图生3D 管线路由（v29–v30 定案，详见 S3 记录 §14）
+
+- **两段式参考法**：①概念设定（qwen-image 立绘，人审锁身份=唯一参考系）→②身份锁定 T-pose 派生（以批准件 I2I，prompt 只做姿态/洁净度最小修正＋负向描述，过逐视 IoU＋发区 IoU＋臂角量测＋人审）。prompt 要点与教训抄录于 S3 §14。p01 终件参考=`R2v2b-20260630-0.png`（25° 外展为合格姿态；qwen-image 纯水平臂不可达）。
+- **门诚实性**：臂角肩峰→腕点 endpoint 法（勿用 shaft-fit）；vision 与像素互证；臂区从 IoU 剔除（批准件臂垂，T-pose 派生为有意偏离，躯干/头/腿/裙仍≥0.95）须写进 record。
+- **图生3D 路由（百炼）**：原生 quad 用 **H3.1+quad+smart_low_poly（35 积分）**——实测 86% quad、环边 12098、边界 56、阶梯 RMS16.5，**优于 P1.0+Retopology（70 积分）→ 独立重拓扑段 C2 砍掉**。P2.0/smart-mesh 百炼无端点。绑骨用 **Tripo-AutoRig（25 积分，UniRig）**——三角汤亦能焊接+干净权重（零权 0、Σw=1、max4 影响骨），远胜 Blender bone heat（三角汤零权重）→ **S4 权重精修改道 AutoRig**（≤2 影响骨门 vs 工业标准 4 待用户裁；腋窝下压热区需 S4 修）。PBR 直出（P1.0 图生+贴图=50>40）待批。
+- **v31 定案（用户 12-27 批准）**：生产路由 `R2v2b→H3.1 原生 quad(35)→AutoRig(25)→S4`；**影响骨门 ≤2→≤4**（工业标准，批准人=用户，2026-12-27）；**门诚实性条款**：数值门必附证据图（IoU 红绿叠加/臂角标注线/pose 热区特写/白模突量），不得只报数字。PBR 直出 H3.1(45)=中（脸 3/10 需 decal、服装 6/10 可用 PBR、金属度伪影确认 metallic 贴图 max0.89 肤区渗漏→肤材质 metallic=0+roughness↑）；贴花管线不可全砍，脸 decal 保留。AutoRig 输出三角化、41 骨含 twist、rest-pose A-pose ~11–14°；rig-map v2 草案 24 直映+18 twist 砍（`s12/autorig_h31_analysis.json`）。
+- **原生 Tripo3D API 备选（key 已接入，冒烟通过）**：Base openapi.tripo3d.com/v3，**P2-20260801 原生 quad≤25k 面**（百炼缺的 Smart Mesh），7 天产物保留（百炼 2h），rig v3.0-20260909 支持 **vrm/unity/unreal/actorcore** 引擎规范（免手工 rig-map）。价目：P2 多视图+quad=100 积分（H3.1 的 2.85×）、auto-rig 25、retopo 30/10、convert 5/10（两边 1 积分=¥0.07 同值直比）。**API 无免费额度**（Studio 网页 tier 的月 300 积分不适用 API），当前原生余额 0，P2 试验待充值裁定。客户端 `s12/native_tripo.py` + 端点速查 `s12/native_tripo_endpoints.md`。
