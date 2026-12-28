@@ -95,3 +95,34 @@ S6 是**源码工作**（Framework/RHI/shader），需 implementation-approval�
 - **业界共识**：角色外线用 Backface/法线外扩、场景/近景补屏幕空间检测；贴图斜线必锯齿→与脸贴花羽化教训同源。
 
 **S6b 实施建议吸收**：npr.vert 倒壳 pass 加 ①COLOR_1.R 线宽调制 ②距离 clamp 自适应 ③发尖/转角渐细；内线条暂不做（贴图已有手绘线，本村线成本否决）；靴伪影引擎实测按"外线 Backface 连续带"预期，Freestyle 式碎片不应复现。
+
+## 8. S6 实施状态（2026-12-28 S6b 席更新）
+
+§2 缺口表与 §4 任务分解的当前状态（详细证据见
+[docs/verification/k52-s6b-npr-line-weight.md](../verification/k52-s6b-npr-line-weight.md)）：
+
+| §2 项 | 状态 |
+|---|---|
+| inverted-hull 描边 | **已实现**（`outline.vert/frag` + `NPR Outline` 管线，D3D12/Vulkan/OpenGL 绘制，Metal 走 PBR 双面、pass 选择待办） |
+| COLOR_1 消费 | **已实现**（导入 5 号顶点流 → 倒壳线宽调制；未新增常量槽/root signature/descriptor，符合 k48-D44 边界） |
+| normal map 消费 | 已实现（tangent.w 手性 + `pbr.vert` bitangent；NPR cel pass 仍不吃 normal map，属风格选择） |
+| NPRConstants（b14） | **未做，阻塞在 k48/D44 决策表**（需新常量槽 → 停点上报，本席未动 SRV/root constants） |
+| OGEX 导入 / 55 骨 CPU skinning / 动画 | 已实现（S6a） |
+| 截图验收 / 相机标定 | 已实现（`s6b_capture` + s15_cameras.json 同机位） |
+
+### S6b 新增 known-issue / 跟进项
+
+1. **`DrawBatchContext` 结构体布局是 ABI 边界**：本席曾为其加一个成员（记录 color 流索引），
+   结果 Viewer 必崩（0xC0000005）且 `TEST_RhiCompositionTest`/`TEST_RhiSwitchTest` 转为失败、
+   成员读到 0 而非默认值（存在按旧布局编译的消费者）。改为"位置约定 + 导入期按名校验"
+   后两项测试与渲染恢复。**跟进**：把该结构标注为跨模块冻结，或在构建里加布局断言。
+2. **`COLOR_1` 归一化 bug（资产链）**：glTF COLOR_1 是 U16V4 归一化属性，
+   `export_p01_ogex.py` 之前写的是原值 0/32957/65535 → soft=0.5 档被压平。脚本已修，
+   但**已提交的 `p01.ogex`/`p01_noanim.ogex` 仍是旧数据**（#144 未合入前不改跟踪资产），
+   需在 rebase 后重导出。
+3. **无 COLOR_1 的 npr 材质只有 cel base、无描边**（倒壳管线声明的槽位无流可绑）。
+4. **靴口仍有极小残余碎屑**：数值上外轮廓带占 97.9–100% ink（对照 Freestyle 参考
+   largest 0.42/94 片），视觉复核仍见右上缘少量短屑 → z-bias/转角处理微调项。
+5. **发尖渐细/转角变细**仅部分由 R 通道承担，需资产侧顶点色或基于 facing 的调制。
+6. `Test/Parser/OgexParserTest.cpp` 的 `invalid index array must fail parsing` 在本分支/本机
+   属**既有失败**（改动 stash 后同样复现），越界索引数组当前可通过解析，建议单开修复卡。
