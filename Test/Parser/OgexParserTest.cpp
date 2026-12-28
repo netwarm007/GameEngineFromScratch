@@ -494,7 +494,6 @@ int main(int, char**) {
         auto geo = node ? scene->GetGeometry(node->GetSceneObjectRef()) : nullptr;
         auto mesh = geo ? geo->GetMesh().lock() : nullptr;
         int colorStreams = 0;
-        int propertyIndex = 0;
         bool padded = false;
         bool preserved = false;
         if (mesh) {
@@ -507,19 +506,20 @@ int main(int, char**) {
                     arr.GetVertexCount() != 3) {
                     continue;
                 }
-                if (propertyIndex == 1) {
-                    // float3 source: RGB kept, alpha padded opaque.
+                if (colorStreams == 1) {
+                    // float3 source at array index 1: RGB kept, alpha padded opaque.
                     padded = std::abs(d[4] - 0.5f) < 1e-6f &&
                              std::abs(d[7] - 1.0f) < 1e-6f &&
                              std::abs(d[8] - 1.0f) < 1e-6f &&
                              std::abs(d[10] - 1.0f) < 1e-6f;
-                } else if (propertyIndex == 2) {
-                    // float4 source: written through untouched.
+                } else if (colorStreams == 2) {
+                    // float4 source at array index 2: written through untouched
+                    // (RGB = 0.25/0/0 then 1/0/0, alpha stays 1).
                     preserved = std::abs(d[4] - 0.25f) < 1e-6f &&
                                 std::abs(d[8] - 1.0f) < 1e-6f &&
-                                std::abs(d[11]) < 1e-6f;
+                                std::abs(d[9]) < 1e-6f &&
+                                std::abs(d[11] - 1.0f) < 1e-6f;
                 }
-                ++propertyIndex;
             }
         }
         if (colorStreams != 2 || !padded || !preserved ||
