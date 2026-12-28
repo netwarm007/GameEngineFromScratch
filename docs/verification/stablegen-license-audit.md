@@ -3,6 +3,12 @@
 > **证据面受限**（司需 seq891/892 批注）：HF 取证经 hf-mirror.com 镜像（主站不可达）、Bria FIBO gated 未读原文、StableDelight 无独立 LICENSE 文件。**云 GPU 实例可用时须用 HF 主站复核一次**；复核前本文不当终局结论用。
 >
 > **D55 趟复核尝试（2026-12-28）**：本机直连 huggingface.co 超时不可达（20s timeout，连接失败），hf-mirror.com 正常（200）。AutoDL 实例因开发者 Token 服务端失效（AuthorizeFailed）未开成，**主站复核仍未执行，横幅维持不收窄**。当日经镜像 API 复查三模型卡 license 字段与本文一致：microsoft/TRELLIS.2-4B=`mit`（sha af44b45f）、huawei-bayerlab/marigold-v2-0=`apache-2.0`（sha cdf9810f）、Qwen/Qwen-Image-Edit-2509=`apache-2.0`（sha d3968ef9）。主站复核待 Token 重发、实例可用后补做。
+>
+> **D55 优云趟主站复核完成（2026-12-28 16:05 本地，CompShare 实例 uhost-1zfo4uko5oex 出口）**：
+> huggingface.co 主站 API 直连 200，三模型卡 license+sha 与本文及镜像**完全一致**：
+> TRELLIS.2-4B=`mit`@af44b45f、marigold-v2-0=`apache-2.0`@cdf9810f、Qwen-Image-Edit-2509=`apache-2.0`@d3968ef9。
+> **横幅收窄**：§2/§4b/§7 相关三模型的主站复核缺口已闭合；剩余证据面受限仅
+> Bria FIBO gated 原文未读、StableDelight 无独立 LICENSE 文件两项（不影响安全入树链判定）。
 
 - 日期：2026-12-28
 - 审计对象：[StableGen](https://github.com/sakalond/StableGen)（GPL-3.0 Blender 插件，经 ComfyUI 调用多模型做 3D 生成/贴图/绑骨）

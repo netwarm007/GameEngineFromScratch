@@ -233,7 +233,13 @@
   CopyCompShareCustomImage 跨区复制。**自制镜像存储 ¥0.008/GB/日，无免费额度，当日最大容量计费**
   （80GB 镜像≈¥0.64/日≈¥19.2/月——闲置沉没项，计入成本模型 §12）。
 - **30TB 预下载公共模型库**（DescribeModelRepositoryModels）：权重免下载直挂——
-  若 TRELLIS.2/Qwen-Image-Edit-2509 在库，首趟拉权重 40min 可省（待凭据实测查库）。
+  **D55 趟实证（2026-12-28）**：挂载点 **`/model`**（UPFS fuse 只读；用户情报 `/models` 不存在，实际单数）。
+  顶层：HuggingFace/ModelScope 组织树 + comfyui（chk/custom_nodes/models 预置树）+ offline/ollama/other/
+  stable-diffusion-webui。链权重全命中：TRELLIS.2（Comfy-Org bf16+shape/texture VAE+dino_v3_vit_l）、
+  Qwen-Image-Edit-2509（bf16/fp8 + Multiple-angles LoRA）、qwen_2.5_vl_7b 文本编码器、qwen_image_vae、
+  marigold-v2-0（albedo/normals/depth LoRA+VAE+embeddings+int8 基座）、Qwen3-0.6B（SkinTokens 基座）；
+  仅 SkinTokens ckpt（1.6GB）需 hf-mirror 补拉。**~78GB 权重零下载，链权重段 40min→~0**（K-56 §12 实证）。
+  库内含 Qwen-Image-2.1（NC）——红线：贴图禁用，显式 Edit-2509。
 - **磁盘**：系统盘 CLOUD_SSD 100GB 免费（在线扩容，单盘≤8TB）；扩容/数据盘 ¥0.0005/GB/h（后付费）。
   云存储 CFS ¥0.004/GB/天。无卡模式 ¥0.15/h（SupportWithoutGpuStart 字段）。
 - **实名/门槛**：手机号/邮箱注册；个人实名=大陆身份证+人脸识别，AI 审核 ~30s（人工 1-2 工作日）；
@@ -583,7 +589,15 @@ python scripts/cloudgpu/audit_check.py --ledger build-nprcheck/s15/ledger.jsonl 
 - **首趟（冷启动）**：环境 ~30min + 权重 ~40min（~78GB bf16）+ 链 90min + 复核 20min。
   CompShare 4090 ¥2.15/h × 3h ≈ **¥6.5**（若模型库覆盖 TRELLIS.2/Qwen-Edit，权重段可省，
   降至 ~2h ≈ ¥4.3）；阿里云 L20 ~¥10/h × 3h ≈ ¥30。**成本差 ~4-7 倍**。
+  **D55 实证（2026-12-28）**：CompShare `/model` 库全命中链权重，~78GB 零下载，
+  权重段 40min→~0（仅 SkinTokens 1.6GB 补拉）；4090_48G 实测 ¥3.63/h（含盘），
+  首趟环境 pip ~20min 为主要冷启动代价。
 - **后续趟（镜像热启动）**：开机+链+复核 ≈ 2h；CompShare ≈ ¥4.3/趟 vs 阿里云 ≈ ¥20/趟。
+  **D55 首趟实测（2026-12-28）**：4090_48G ¥3.63/h，14:32→17:12（2h40m，含环境排障 ~70min），
+  余额 ¥50.00→¥39.84，**实付 ¥10.16**（台账双行 actual）；链产出全齐（TRELLIS.2 网格+PBR、
+  Qwen-Edit-2509 三视+头、SkinTokens 46 关节绑骨、HF 主站复核）；质量未达入树（贴图烘焙/UV
+  崩坏，见 build-nprcheck/s16/comparison-report.md）。实例 Stop 保留（盘 ¥0.02/h），下趟热启动
+  排障脚本已固化，预计 <30min 全链。
 - **闲置沉没**：镜像存储持续计费（CompShare 80GB ≈ ¥19.2/月）——台账应记 kind=账单
   月度镜像存储行；**镜像保留/删除决策 = 月趟数 × 节省下载成本 vs 存储费**：
   每月 ≥1 趟即回本（省 40min×¥2.15≈¥1.4/趟 + 失败面；阿里云省 ~¥6.7/趟）。
@@ -591,3 +605,12 @@ python scripts/cloudgpu/audit_check.py --ledger build-nprcheck/s15/ledger.jsonl 
 - **K-56 值守载具判据**：分钟级热启动 + 关机停收（CompShare Postpay）使"按需唤醒-跑链-关机"
   值守模式经济可行；无镜像持久化则每次冷启动小时级，值守载具不成立。
   镜像存储费是值守模式的固定底噪，纳入 K-56 月度成本表。
+- **D55 策略修正实证（2026-12-28 用户令）：Stop 保留实例，不 Destroy**——
+  Postpay 关机 GPU 停收，环境+权重原地留存，下趟开机即用（冷启动≈一次开机，分钟级）。
+  **准热备载具**成立：对比 attached 环随宿主死的痛点，保留实例=跨会话持久载具。
+  **关机非绝对零费**：create 响应 `PostPayPowerOffBillingResource` 明示系统盘 ¥0.02/h
+  保留计费（≈¥0.48/日≈¥14.4/月）——GPU 零费、盘小额；关机后 1-2h 余额复查实证（待补）。
+  长期保留划算判据：月趟数×省下的冷启动（~20min pip+clone ≈¥1.2/趟）vs ¥14.4/月盘费，
+  ≥12 趟/月纯时间回本；但**权重在 /model 公共库零下载**，冷启动主代价仅 pip/clone，
+  镜像/保留的边际收益须按实际冷启动时长重算。CreateImage 降级可选（防误删/开第二台才打，
+  ¥0.008/GB/日先不花）。保留实例在册登记（防遗忘）：见 trip-log `instance_retained` 行。
