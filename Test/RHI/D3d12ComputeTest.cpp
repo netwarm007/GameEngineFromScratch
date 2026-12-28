@@ -87,7 +87,7 @@ int main(int argc, char** argv) {
     desc.Height = 2;
     desc.DepthOrArraySize = 1;
     desc.MipLevels = 1;
-    desc.Format = DXGI_FORMAT_R32G32_FLOAT;
+    desc.Format = DXGI_FORMAT_R32G32B32A32_FLOAT;
     desc.SampleDesc.Count = 1;
     desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
     ID3D12Resource* texture = nullptr;
@@ -169,9 +169,9 @@ int main(int argc, char** argv) {
         const auto* row = reinterpret_cast<const float*>(
             static_cast<const uint8_t*>(data) + layout.Offset + y * layout.Footprint.RowPitch);
         for (UINT x = 0; x < 2; ++x) {
-            valid = valid && std::isfinite(row[x * 2]) &&
-                    std::isfinite(row[x * 2 + 1]) &&
-                    (row[x * 2] > 0.0f || row[x * 2 + 1] > 0.0f);
+            valid = valid && std::isfinite(row[x * 4]) &&
+                    std::isfinite(row[x * 4 + 1]) &&
+                    (row[x * 4] > 0.0f || row[x * 4 + 1] > 0.0f);
         }
     }
     readback->Unmap(0, nullptr);
@@ -209,8 +209,8 @@ int main(int argc, char** argv) {
         const auto* row = reinterpret_cast<const float*>(
             static_cast<const uint8_t*>(data) + layout.Offset + y * layout.Footprint.RowPitch);
         for (UINT x = 0; x < 2; ++x) {
-            if (std::abs(row[x * 2] - (x == 0 ? 0.2f : 0.8f)) > 0.0001f ||
-                std::abs(row[x * 2 + 1] - (y == 0 ? 0.25f : 0.75f)) > 0.0001f) {
+            if (std::abs(row[x * 4] - (x == 0 ? 0.2f : 0.8f)) > 0.0001f ||
+                std::abs(row[x * 4 + 1] - (y == 0 ? 0.25f : 0.75f)) > 0.0001f) {
                 std::cerr << "Shadow coordinate projection is incorrect\n";
                 valid = false;
             }
@@ -462,12 +462,13 @@ int main(int argc, char** argv) {
     if (FAILED(readback->Map(0, nullptr, &data))) return 1;
     const auto* degenerateRow = reinterpret_cast<const float*>(
         static_cast<const uint8_t*>(data) + layout.Offset);
+    // RGBA32F texel stride: the second texel of row 0 starts at offset 4.
     valid = valid && std::isfinite(degenerateRow[0]) &&
             std::abs(degenerateRow[0]) < 1e-7f &&
             std::isfinite(degenerateRow[1]) && degenerateRow[1] > 0.0f &&
-            std::isfinite(degenerateRow[2]) && degenerateRow[2] > 0.0f &&
-            std::isfinite(degenerateRow[3]) &&
-            std::abs(degenerateRow[2] - degenerateRow[3]) < 1e-4f;
+            std::isfinite(degenerateRow[4]) && degenerateRow[4] > 0.0f &&
+            std::isfinite(degenerateRow[5]) &&
+            std::abs(degenerateRow[1] - degenerateRow[5]) < 1e-4f;
     const auto* clippingRow = reinterpret_cast<const float*>(
         static_cast<const uint8_t*>(data) + layout.Offset +
         layout.Footprint.RowPitch);
@@ -475,7 +476,7 @@ int main(int argc, char** argv) {
             std::abs(clippingRow[0]) > 1e-7f &&
             std::isfinite(clippingRow[1]) &&
             std::abs(clippingRow[1]) < 1e-7f;
-    valid = valid && clippingRow[2] == 1.0f && clippingRow[3] == 1.0f;
+    valid = valid && clippingRow[4] == 1.0f && clippingRow[5] == 1.0f;
     readback->Unmap(0, nullptr);
     SafeRelease(&ltcPipeline);
     SafeRelease(&ltcRoot);

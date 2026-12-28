@@ -1,7 +1,7 @@
 #include "functions.h.hlsl"
 #include "ltc_integrate.h.hlsl"
 
-RWTexture2D<float2> outputTexture : register(u0);
+RWTexture2D<float4> outputTexture : register(u0);
 
 LtcBezierCurve MakeLineCurve(float3 start, float3 end) {
     LtcBezierCurve curve;
@@ -85,16 +85,16 @@ void main(uint3 id : SV_DispatchThreadID) {
         IntegrateBezierClippedCosine(below, 1e-4f, belowValid);
 
     if (id.y == 0 && id.x == 0) {
-        outputTexture[id.xy] = float2(degenerate, bezierIntegral);
+        outputTexture[id.xy] = float4(degenerate, bezierIntegral, 0.0f, 0.0f);
     } else if (id.y == 0) {
-        outputTexture[id.xy] = float2(polygonIntegral, bezierIntegral);
+        outputTexture[id.xy] = float4(polygonIntegral, bezierIntegral, 0.0f, 0.0f);
     } else if (id.x == 0) {
-        outputTexture[id.xy] = float2(clippedCurve, belowIntegral);
+        outputTexture[id.xy] = float4(clippedCurve, belowIntegral, 0.0f, 0.0f);
     } else {
         outputTexture[id.xy] =
-            float2(float(squareValid && crossingValid && scaledCrossingValid &&
+            float4(float(squareValid && crossingValid && scaledCrossingValid &&
                          abs(clippedCurve - scaledClippedCurve) < 1e-4f &&
                          clusteredRootsValid),
-                   float(belowValid));
+                   float(belowValid), 0.0f, 0.0f);
     }
 }
