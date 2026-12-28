@@ -1,0 +1,394 @@
+# 云 GPU 按量接入与费用审计自动化设计（K-55 / D55）
+
+- 卡片：K-55，死线 D55 = 2027-01-04（司需 seq884 裁定）。
+- 背景：本机（小窗）无 NVIDIA GPU，StableGen/ComfyUI 等工具链按需接入云 GPU 按量实例；
+  司库需要统一费用审计接口，司需需要用量上报规则。
+- 本文范围：调研结论（含官方文档证据）、Provider 适配器抽象、司库审计数据模式、
+  台账字段定稿与上报规程、接入清单、安全红线。**本次交付不含任何注册/付费/建实例操作**；
+  骨架代码只实现只读调用，写操作一律 `NotImplementedError` 并注明需审批。
+- 骨架位置：`scripts/cloudgpu/`（纯 Python 标准库，无第三方依赖）。
+
+## 1. 调研结论速览（一句话/家）
+
+| 平台 | 结论 |
+| --- | --- |
+| AutoDL | **可自动化**：容器实例 Pro API 覆盖创建/开关机/释放/镜像，通用 API 可查余额；无逐条账单 API（只有累计消费），需实名认证。 |
+| 矩池云 Matpool | **部分可自动化（Beta）**：有 PaaS 开放 API（任务创建/查询/取消），但 Token 需微信联系客服人工发放、有效期 1 个月；总览宣称"查询余量"但端点文档未公开；无价格/账单 API。 |
+| 阿里云 GPU ECS | **完全可自动化**：ECS OpenAPI 全生命周期 + DescribePrice 询价；BSS OpenAPI 查余额/账单/实例账单明细，RAM 可最小权限。 |
+| Tripo3D | **完全可自动化（费用审计最完善）**：余额/用量/任务级积分与人民币金额字段 + `task.completed`/`balance.low` Webhook。 |
+| 百炼 DashScope | **无原生费用 API**：费用走阿里云 BSS 账单（产品名"大模型服务平台百炼"）或控制台 CSV 导出；调用级 token 用量在推理响应 `usage` 字段自记台账。 |
+
+## 2. 能力对比表
+
+| 能力 | AutoDL | 矩池云 | 阿里云 ECS | Tripo3D | 百炼 DashScope |
+| --- | --- | --- | --- | --- | --- |
+| 生命周期 API | 创建/开机/关机/释放（Pro API，仅按量） | 任务创建/取消（PaaS Beta） | RunInstances/Start/Stop/Delete（含自动释放时间） | 任务创建/取消（非实例） | 不适用（Serverless API） |
+| 价格查询 | 实例详情 `payg_price`；弹性部署 `gpu_stock` 价格区间筛选（企业认证） | 无公开 API，仅网页 | DescribePrice（按量/包月，Hour 单价） | 定价页静态积分表；任务响应回填实际消耗 | 定价页静态表；响应 `usage` 自估 |
+| 费用审计 | `wallet/balance`：余额+累计消费（÷1000=元）；无明细 | 总览称"查询余量"，端点未公开；无明细 | QueryAccountBalance / QueryBill / DescribeInstanceBill（18 个月，计费项粒度） | `GET /v3/account/balance`、`GET /v3/account/usage`（任务级 credits+¥） | BSS 账单按产品筛选；明细含 ApiKeyID/模型/业务空间 |
+| 鉴权 | Header `Authorization: <开发者Token>` | `Authorization: Bearer <token>`（人工发放，1 个月有效） | AccessKey + ACS3-HMAC-SHA256 签名（RAM 子账号） | `Authorization: Bearer <api_key>` | DashScope API Key（推理）；BSS 用阿里云 AK |
+| 计费粒度 | 按量秒级计时、整点+关机扣费，最低 ¥0.01 | 按任务/时长（网页口径） | 按量秒级（ECS 按小时出账） | 积分制，1 积分=¥0.07；失败/取消不扣费 | 按 token（后付费）/资源包/吞吐单元 |
+| 闲置策略 | 控制台定时关机（`timed_shutdown_at` 字段可见）；无卡模式仅网页 | 任务取消即停；`aotuRelease`/`releaseTime` 字段存在于任务 ctx | StopInstance `StoppedMode=StopCharging` 节省停机；RunInstances `AutoReleaseTime` 自动释放 | 无实例概念；`balance.low` 阈值提醒 | 无实例；预置吞吐需手动下线 |
+
+## 3. 逐家细节与证据
+
+### 3.1 AutoDL（autodl.com）
+
+- 文档：
+  - 容器实例 Pro API：<https://www.autodl.com/docs/instance_pro_api/>（镜像站 <https://docs.autodl.com/api/instance_pro_api.md>）
+  - 通用 API（余额）：<https://docs.autodl.com/api/common_api>
+  - 弹性部署 API（企业认证）：<https://docs.autodl.com/api/esd_api_doc.md>
+  - 计费规则：<https://docs.autodl.com/guide/expense/price.md>
+- HOST `https://api.autodl.com`；鉴权 `headers = {"Authorization": "<开发者Token>"}`，
+  Token 在控制台 → 账号 → 设置 → 开发者 Token 生成。**Pro API 需个人实名或企业认证**。
+- 端点（详见 §5 接入清单）：`/api/v1/dev/instance/pro/{create,snapshot,status,list,power_on,power_off,release,image/save,image/private/list}`、`/api/v1/dev/wallet/balance`。
+- 余额响应：`assets`（余额）/`accumulate`（累计消费）/`voucher_balance`（代金券），**整数 ÷1000 = 元**。
+- 价格：实例详情 `payg_price`/`origin_pay_price`（折后/折前按量价；按 wallet 同口径推测为元×1000，
+  待实测确认）；弹性部署 `gpu_stock` 支持 `price_from/price_to`（明确 元×1000）。
+- 计费方式：API 创建**仅按量**（payg）；开机计费、关机停止，整点+关机时扣费，精确到秒。
+- ComfyUI 镜像：Pro API 附录公共镜像只有 PyTorch/TF/Miniconda/TensorRT 基础镜像，**无官方 ComfyUI 公共镜像**；
+  社区有 AutoDL.Art 发布的 ComfyUI 镜像（例：<https://github.com/616tree/comfyui-autodl>，PyTorch 2.8/CUDA 12.8）。
+  推荐路径：基础镜像开机 → 装 ComfyUI → `image/save` 存私有镜像 → 之后 API 用 `image_uuid` 复用。
+  AutoDL 不支持外部 Docker 镜像导入。
+- 缺口：无逐条账单/消费明细 API；审计只能用 `accumulate` 差分（两次快照差 = 期间消费，估算口径）。
+
+### 3.2 矩池云 Matpool
+
+- 文档：<https://apidoc.matpool.com/>（Apifox 发布，llms.txt 索引 <https://apidoc.matpool.com/llms.txt>）。
+- **有开放 API，不是纯网页**，但处于 Beta：
+  - Token 需微信联系"矩池云小助手"人工获取，默认有效期 1 个月，到期人工续时；
+  - 接入指南声明"仅支持 http 调用"，而 OpenAPI spec 的 server 与 curl 示例均为 `https://paas.matpool.com`——口径冲突，接入前需向客服确认；
+  - 鉴权 `Authorization: Bearer <token>`（Header 或 Query，Query 优先——**避免 Query 方式，token 会进访问日志**）。
+- 公开端点：`POST /v1/job`（创建，form：spec.gpuName/from_image_id/cmd/ports 等）、
+  `GET /v1/job?id=`（单任务）、`GET /v1/job/stats`（状态统计）、`GET /v1/job/jobs`（分页详情）、
+  `DELETE /v1/job?id=`（取消）。
+- 总览页列出"查询余量"能力，但公开 API 文档目录中**没有对应端点页**——余额查询是否可用需客服确认（遗留问题）。
+- 无价格查询 API、无账单明细 API。结论：**任务级自动化可行但受限；费用审计自动化目前不可行，仅手动网页对账**。
+
+### 3.3 阿里云 GPU ECS + BSS
+
+- ECS OpenAPI（版本 2014-05-26，endpoint `ecs.<region>.aliyuncs.com`）：
+  - RunInstances：<https://help.aliyun.com/zh/ecs/developer-reference/api-ecs-2014-05-26-runinstances>
+    （支持 `AutoReleaseTime` 自动释放、`Amount` 批量；异步，需轮询 DescribeInstanceStatus）
+  - DescribePrice：<https://help.aliyun.com/zh/ecs/developer-reference/api-ecs-2014-05-26-describeprice>
+    （`ResourceType=instance` + `InstanceType`，默认 PostPaid，`PriceUnit=Hour` 查时价）
+  - DeleteInstance：<https://help.aliyun.com/zh/ecs/developer-reference/api-ecs-2014-05-26-deleteinstance>
+  - StartInstance / StopInstance（`StoppedMode=StopCharging` 节省停机）/ DescribeInstances / DescribeInstanceStatus：
+    同目录 <https://help.aliyun.com/zh/ecs/developer-reference/api-ecs-2014-05-26-dir-instances/>
+  - GPU 规格：gn7i（A10）、gn6i（T4）等，DescribeInstanceTypes 可查。
+- BSS OpenAPI（版本 2017-12-14，中国站 endpoint `business.aliyuncs.com`）：
+  - QueryAccountBalance：<https://help.aliyun.com/zh/user-center/developer-reference/api-bssopenapi-2017-12-14-queryaccountbalance>
+    （`Data.AvailableAmount/AvailableCashAmount/CreditAmount/Currency`；RAM Action 官方文档拼写为
+    `bss:DescribeAcccount`——三个 c，系官方原文，自定义策略时照抄或直接用系统策略）
+  - QueryBill：<https://help.aliyun.com/zh/user-center/developer-reference/api-bssopenapi-2017-12-14-querybill>
+    （`BillingCycle=YYYY-MM`，可按 `ProductCode` 过滤；返回 ProductCode/ProductName/PretaxAmount/CashAmount 等）
+  - DescribeInstanceBill：<https://help.aliyun.com/zh/user-center/developer-reference/api-bssopenapi-2017-12-14-describeinstancebill>
+    （近 18 个月，实例/计费项粒度，`IsBillingItem=true`；当月数据仅供参考，次月 3 日 12 点后出终账）
+- 鉴权：AccessKey ID/Secret + ACS3-HMAC-SHA256 签名（骨架已实现纯标准库签名，见 `aliyun.py`）。
+- **最小权限 RAM 建议**：
+  - 审计只读子账号：系统策略 `AliyunBSSReadOnlyAccess`（覆盖余额/账单，规避 Action 拼写坑）
+    + 自定义 ECS 只读：`ecs:DescribePrice`、`ecs:DescribeInstances`、`ecs:DescribeInstanceStatus`、
+    `ecs:DescribeImages`、`ecs:DescribeInstanceTypes`、`ecs:DescribeRegions`。
+  - 操作账号（审批后才建）：上述 + `ecs:RunInstances`、`ecs:StartInstance`、`ecs:StopInstance`、
+    `ecs:DeleteInstance`，Resource 限定 region/实例，Condition 限 `ecs:InstanceType` 白名单与
+    `ecs:InstanceChargeType=PostPaid`；**不授予任何 BSS 写权限/支付权限**。
+  - AK 只走环境变量 `ALIBABA_CLOUD_ACCESS_KEY_ID` / `ALIBABA_CLOUD_ACCESS_KEY_SECRET`。
+
+### 3.4 Tripo3D 原生 API
+
+- 计费文档：<https://developers.tripo3d.com/zh/docs/billing>；Webhooks：<https://developers.tripo3d.com/zh/docs/webhooks>。
+- Base `https://openapi.tripo3d.com/v3`，鉴权 `Authorization: Bearer <api_key>`。
+- 积分制：**1 积分 = ¥0.07**（2026-12-01 起控制台以人民币显示；API 向后兼容，积分字段保留并新增金额字段）。
+- 冻结模型：创建任务冻结积分 → 成功转扣除；失败/取消退回，**失败不收费**。
+- `GET /v3/account/balance` → `balance`（可用积分）、`frozen`（冻结积分）、`currency:"CNY"`、
+  `balance_amount`（= balance×0.07，字符串）、`frozen_amount`。
+- `GET /v3/account/usage` → 数组，每项 `task_id/type/credits_consumed/cost_amount/currency/created_at`。
+- 任务查询/提交响应含 `credits_consumed`、`cost_amount`、`currency`（本仓 `build-nprcheck/s15/s15_calls.jsonl`
+  已有实证：rig 任务 25 积分 / ¥1.75）。
+- Webhook（设置 → Webhooks 配置 HTTPS 端点，签名密钥 `whsec_…` 仅显示一次）：
+  - `task.completed`：data 含 `task_id/type/status/output/credits_consumed/cost_amount/currency/files_expire_at`；
+  - `task.failed`：失败/取消，含 error；
+  - `balance.low`：data 含 `balance/threshold`（**均为积分**；控制台按 ¥ 设阈值会向上取整存为积分）。
+  - 验签：`Tripo-Webhook-Signature: t=<unix>,v1=<hex>`，HMAC-SHA256(`t + "." + 原始body`)，
+    常量时间比较，±5 分钟防重放；`Tripo-Webhook-Delivery` 去重；5 秒内回 2xx。
+  - 产物 7 天保留期，收到 completed 后应立即转存。
+
+### 3.5 百炼 DashScope
+
+- 官方账单查询指引：<https://www.alibabacloud.com/help/zh/model-studio/bill-query-and-cost-management>
+  （控制台镜像 <https://docs.bailian.console.aliyun.com/zh/model-studio/bill-query-and-cost-management>）。
+- **无 DashScope 原生费用/余额 API**。程序化途径 = 阿里云 BSS：
+  - QueryBill / DescribeInstanceBill 按产品"大模型服务平台百炼"过滤；
+    商品名称区分计费类型：百炼大模型推理（token 后付费）/ 百炼大模型训练 / 百炼模型单元（按量）/
+    百炼容量预留（预付费需退订才停计费）。
+  - 出账粒度实例 ID 以 `;` 分隔编码 ApiKeyID、业务空间 ID（llm-xxx）、模型名、输入/输出规格、调用渠道——
+    可程序化拆列归一到席/键级审计。
+  - 百炼 ProductCode 具体取值未在公开文档明示（疑似 `dashscope`）：骨架做法是先不带 ProductCode 拉
+    QueryBill，按 ProductName 含"百炼"匹配并从响应读回 ProductCode/PipCode（遗留问题 §10）。
+  - 控制台"账单明细"仅支持 2026-04-01 之后数据；历史总花费需逐月导出 CSV 汇总（手动兜底）。
+- 调用级用量：推理响应 `usage`（input/output tokens）——席间调用即写台账（estimate 口径，BSS 出账后对账转 actual）。
+- 欠费按商品 Code 隔离：容量预留欠费不影响模型调用，反之亦然。
+
+## 4. Provider 适配器抽象（scripts/cloudgpu/common.py）
+
+统一接口（读操作实现，写操作 `ApprovalRequired(NotImplementedError)`）：
+
+```python
+class ProviderAdapter(ABC):
+    name: str                      # autodl | matpool | aliyun | tripo | dashscope
+    def balance(self) -> dict                  # 归一化 {provider, available, currency, credits?, raw}
+    def billing_report(self, period, **kw) -> dict   # 司库审计 envelope（§6）
+    def price_estimate(self, spec: dict) -> dict     # {hourly_cny|per_task_cny, basis, source}
+    def status(self, resource_id=None) -> dict       # 实例/任务状态（只读）
+    # —— 写操作：基类一律抛 ApprovalRequired，注明"需用户审批 + 预算校验后方可实现" ——
+    def launch(self, spec): ...
+    def start(self, rid): ...
+    def stop(self, rid): ...
+    def destroy(self, rid): ...
+```
+
+- 凭据只从环境变量读取（§9），缺失时报错并列出所需 env 名，**绝不打印值**。
+- 平台不支持的只读能力抛 `UnsupportedByProvider(NotImplementedError)`，消息附官方文档 URL 与替代口径。
+- CLI：`python scripts/cloudgpu/cli.py <provider> <balance|status|list|price|billing> [options]`，
+  另有 `python scripts/cloudgpu/cli.py audit --ledger <path>` 直通审计脚本。
+
+## 5. 接入清单（逐端点：可自动 / 需人工）——D55 交付
+
+> "可自动"= 有公开 API 且骨架已留位；"需人工"= 无 API 或前置条件必须人工完成。
+> 所有**写操作**即使 API 可自动，也一律先走用户审批（本骨架未实现）。
+
+### AutoDL
+
+| 端点/事项 | 方法 | 判定 |
+| --- | --- | --- |
+| `/api/v1/dev/wallet/balance` | POST | 可自动（只读，骨架已实现） |
+| `/api/v1/dev/instance/pro/list` | POST | 可自动（只读，已实现） |
+| `/api/v1/dev/instance/pro/status` | GET | 可自动（只读，已实现） |
+| `/api/v1/dev/instance/pro/snapshot`（含 payg_price） | GET | 可自动（只读，已实现） |
+| `/api/v1/dev/instance/pro/image/private/list` | POST | 可自动（只读，已实现） |
+| `/api/v1/dev/machine/region/gpu_stock`（弹性部署库存/价格筛选） | POST | 可自动，但需企业认证 |
+| `/api/v1/dev/instance/pro/create` | POST | API 可自动；**需审批**，骨架 NotImplementedError |
+| `/api/v1/dev/instance/pro/power_on` / `power_off` | POST | 同上（power_off 为预算保全操作，审批流程应预授权） |
+| `/api/v1/dev/instance/pro/release` | POST | 同上；释放前必须先关机 |
+| `/api/v1/dev/instance/pro/image/save` | POST | 同上 |
+| 开发者 Token 生成、实名/企业认证、充值 | 控制台 | **需人工** |
+| ComfyUI 环境准备（首台装好后存私有镜像） | 实例内 | 首次需人工/半自动，之后镜像复用可自动 |
+| 逐条消费明细 | — | **无 API，仅手动**（wallet accumulate 差分可自动估算） |
+| 定时关机设置 | 控制台 | 需人工（API 仅可见 `timed_shutdown_at` 字段） |
+
+### 矩池云 Matpool
+
+| 端点/事项 | 方法 | 判定 |
+| --- | --- | --- |
+| `GET /v1/job?id=`（单任务详情） | GET | 可自动（只读，已实现；前提拿到 Beta Token） |
+| `GET /v1/job/stats`（状态统计） | GET | 可自动（只读，已实现） |
+| `GET /v1/job/jobs`（分页详情） | GET | 可自动（只读，已实现） |
+| `POST /v1/job`（创建任务） | POST | API 可自动；**需审批**，骨架 NotImplementedError |
+| `DELETE /v1/job?id=`（取消） | DELETE | 同上 |
+| 查询余量 | ？ | 总览宣称支持但**端点文档未公开**——需客服确认，暂按不可用 |
+| Token 获取/续期（1 个月） | 微信客服 | **需人工** |
+| 价格查询、账单明细、充值 | 网页 | **需人工，无 API** |
+
+### 阿里云（ECS + BSS）
+
+| 端点/事项 | 版本 | 判定 |
+| --- | --- | --- |
+| BSS `QueryAccountBalance` | 2017-12-14 | 可自动（只读，已实现） |
+| BSS `QueryBill` | 2017-12-14 | 可自动（只读，已实现） |
+| BSS `DescribeInstanceBill` | 2017-12-14 | 可自动（只读，已实现） |
+| ECS `DescribePrice` | 2014-05-26 | 可自动（只读，已实现） |
+| ECS `DescribeInstances` / `DescribeInstanceStatus` | 2014-05-26 | 可自动（只读，已实现） |
+| ECS `RunInstances`（含 AutoReleaseTime） | 2014-05-26 | API 可自动；**需审批**，骨架 NotImplementedError |
+| ECS `StartInstance` / `StopInstance`(StopCharging) / `DeleteInstance` | 2014-05-26 | 同上 |
+| RAM 子账号/AK 创建、授权、充值 | 控制台 | **需人工**（一次性） |
+| GPU 规格库存/抢占式价格波动 | DescribePrice 可查价；库存无承诺 | 询价可自动，容量风险需人工兜底 |
+
+### Tripo3D
+
+| 端点/事项 | 方法 | 判定 |
+| --- | --- | --- |
+| `GET /v3/account/balance` | GET | 可自动（只读，已实现） |
+| `GET /v3/account/usage` | GET | 可自动（只读，已实现） |
+| `GET /v3/tasks/{task_id}`（任务查询，含 credits_consumed/cost_amount） | GET | 可自动（只读，已实现） |
+| `POST /v3/task/*`（生成/贴图/rig 等） | POST | API 可自动；**需审批**，骨架 NotImplementedError |
+| Webhook `task.completed` / `task.failed` / `balance.low` | 推送 | 可自动（需先人工在控制台配 HTTPS 端点+保存签名密钥；接收端本期未部署） |
+| API Key 创建、充值、余额提醒阈值设置 | 控制台 | **需人工** |
+
+### 百炼 DashScope
+
+| 端点/事项 | 途径 | 判定 |
+| --- | --- | --- |
+| 费用明细（按 ApiKeyID/模型/业务空间拆列） | BSS QueryBill / DescribeInstanceBill | 可自动（只读，已实现；ProductCode 待实测确认） |
+| 账户余额 | BSS QueryAccountBalance | 可自动（账户级，非百炼专属额度） |
+| 调用级 token 用量 | 推理响应 `usage` 字段 | 可自动（席间自记台账，estimate） |
+| 百炼专属余额/资源包余量 | 控制台 | **需人工，无公开 API** |
+| 2026-04-01 前历史账单 | 控制台逐月 CSV 导出 | **需人工** |
+| API Key 创建、资源包购买/退订 | 控制台 | **需人工** |
+
+## 6. 司库费用审计数据模式（JSON Schema 建议）
+
+统一 report envelope（`common.build_report()` 产出；四家口径归一）：
+
+```json
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "CloudGPU billing report",
+  "type": "object",
+  "required": ["provider", "account", "period", "items", "snapshot_hash", "generated_at", "basis"],
+  "properties": {
+    "provider": {"enum": ["autodl", "matpool", "aliyun", "tripo", "dashscope"]},
+    "account": {"type": "string", "description": "脱敏账号/键标识，如 tripo-main、ak:****abcd"},
+    "period": {"type": "string", "description": "YYYY-MM 或 ISO8601 区间 start/end"},
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["usage_kind", "quantity", "unit", "cost", "currency"],
+        "properties": {
+          "usage_kind": {"type": "string", "description": "gpu_hour|task|token|credit 等，映射台账 kind"},
+          "quantity": {"type": "number"},
+          "unit": {"enum": ["hour", "credit", "task", "token", "image"]},
+          "cost": {"type": "number", "description": "人民币元；积分口径按平台换算率折算"},
+          "currency": {"const": "CNY"},
+          "ref": {"type": "string", "description": "task_id / instance_id / 账单 RecordID"}
+        }
+      }
+    },
+    "snapshot_hash": {"type": "string", "description": "sha256(原始响应规范化 JSON)，供司库复核防篡改"},
+    "generated_at": {"type": "string", "format": "date-time"},
+    "basis": {"enum": ["actual", "estimate"]},
+    "source_endpoint": {"type": "string"}
+  }
+}
+```
+
+归一口径：
+- AutoDL：`accumulate` 差分 → 单条 `usage_kind=gpu_hour, basis=estimate`（无明细 API）。
+- 矩池云：暂不可自动（余额端点未公开）；手动对账后以同一 schema 人工录入，`basis=actual`。
+- 阿里云/百炼：DescribeInstanceBill 计费项 → items（`PretaxAmount` 为 cost，用量字段为 quantity）。
+- Tripo：usage 数组逐任务 → items（quantity=credits_consumed, unit=credit, cost=cost_amount）。
+
+## 7. 台账 jsonl 字段定稿（司需 seq884 裁定，K-55）
+
+**每调用一行**，写入席间本地 jsonl 台账（建议路径 `build-<task>/<seat>/ledger.jsonl`，与产物同目录树）。
+必填字段（`common.LEDGER_REQUIRED_FIELDS` 为唯一权威常量，audit_check 据此校验）：
+
+| 字段 | 说明 |
+| --- | --- |
+| `ts` | ISO8601 UTC 时间戳 |
+| `seat` | 席位标识（如 s15） |
+| `child_sess` | 子会话 UUID |
+| `card` | 卡片号 `K-xx`（缺失即审计④类违规） |
+| `due` | 死线 `D-xx` |
+| `provider` | autodl / matpool / aliyun / tripo / dashscope |
+| `endpoint` | 方法+路径（如 `POST /v3/task/animate_rig`） |
+| `model` | 模型或版本（如 `v3.0-20260909`、`ecs.gn7i-c8g1.2xlarge`、`pro6000-p`） |
+| `kind` | `生成` \| `贴图` \| `rig` \| `推理`；实例开机/关机行用扩展值 `实例`（见下） |
+| `cost` | `{"amount": <元>, "currency": "CNY"}` 或 `{"credits": <积分>}`；两者皆知则都写 |
+| `credits_account` | 计费键/池标识（如 tripo-main、dashscope-key-A；脱敏，不写密钥本体） |
+| `artifact_ref` | 产物 commit/PR/文件 SHA（40/64 hex）或仓内相对路径；**无产物写 `"none"`** |
+| `batch_id` | 同次试验串联 ID |
+| `basis` | `actual`（平台回填实扣）\| `estimate`（提交时预估） |
+
+示例（由 `build-nprcheck/s15/s15_calls.jsonl` 现行留痕升级）：
+
+```json
+{"ts":"2026-12-27T13:32:36Z","seat":"s15","child_sess":"3662dbb2-…","card":"K-55","due":"D55","provider":"tripo","endpoint":"POST /v3/task/animate_rig","model":"v3.0-20260909","kind":"rig","cost":{"amount":1.75,"currency":"CNY","credits":25.0},"credits_account":"tripo-main","artifact_ref":"build-nprcheck/s15/s15_rigged_model_url.fbx","batch_id":"s15-p10v5-rig-01","basis":"actual"}
+```
+
+现状提炼（规范来源）：`build-nprcheck/s12|s13` 的 `*_task.json` 与 `s13/texlab/calls.jsonl`、
+`s15/s15_calls.jsonl` 已记录 op/payload/task_id/submit/final（含 credits_consumed、cost_amount）与
+`approval` 字段（如 `"user seq855 option1 rig 25cr budget<=50"`）。定稿字段在其上补齐
+seat/card/due/batch_id/basis 等治理维度；`approval` 建议保留为选填字段延续审批留痕。
+
+**实例生命周期行**：开机/关机各写一行，`kind:"实例"`（对四类 kind 的扩展，待司需确认措辞）、
+`endpoint` 为 power_on/power_off/StopInstance 等、`cost:{"amount":0,"currency":"CNY"}`、
+`artifact_ref:"none"`、`model` 填规格；关机行是 audit_check ③类核销依据。
+
+## 8. 用量上报规则与运行规程（seq884 裁定）
+
+### 8.1 上报节奏
+
+1. **回合尾汇总**：每回合结束扫本地台账，汇总一行（期间消费 ¥/积分、笔数、异常），
+   **同一封信同时报司需+司库（收件人并列/抄送，禁止双发两封）**。
+2. **即时插报**：单席单日累计 **> ¥20 或 > 2000 积分** → 立即插报（不等回合尾）。
+3. **实例开关机**：各写一行台账，并**即时抄送司需**。
+4. **日终未关机 = 违规记账**：当日结束仍有平台侧 running 实例且无正当豁免 → 记违规行并入日报。
+
+### 8.2 额度硬顶（触线即停 + 上报）
+
+| 维度 | 上限 |
+| --- | --- |
+| 单次调用/单实例单次开机 | ≤ ¥30 |
+| 单席单日 | ≤ ¥50 |
+| 首月累计 | ≤ ¥100 |
+
+触线动作：停止发起新的付费调用/开机，立即上报司需+司库等待裁决。常量见 `common.py`
+（`SINGLE_CAP_CNY / DAILY_CAP_CNY / FIRST_MONTH_CAP_CNY / INSTANT_ALERT_CNY / INSTANT_ALERT_CREDITS`）。
+（背景原则"单次 ¥10-25 量级"仍为常态预算；¥30 是硬顶不是目标。）
+
+### 8.3 周期汇总 report envelope（给司需/司库）
+
+```json
+{"envelope":"cloudgpu-usage-report/v1","card":"K-55","due":"D55","seat":"s15",
+ "period":{"start":"…","end":"…"},
+ "totals":{"cny":0.0,"credits":0.0,"by_provider":{},"by_kind":{}},
+ "lines":0,"ledger_sha256":"…","alerts":[],"violations":[]}
+```
+
+`common.build_usage_report()` 从台账聚合产出；`ledger_sha256` 锁定台账版本供复核。
+
+### 8.4 防漏报
+
+- **无台账视为违规**：任何付费调用/实例操作若查无台账行，审计按违规处理（audit_check ①②类检出）。
+- 台账只追加不改写；修正用新行（同 batch_id，basis 修正）保留审计链。
+- 平台侧凭证消费（如 Tripo usage 全量）与台账定期 diff，缺口即补录+说明。
+
+## 9. 安全红线
+
+1. 密钥只走 env / 本机私有文件（ACL 仅当前用户）；**仓库公开，任何凭据不得入树**——
+   台账 `credits_account` 只写键别名，不写密钥本体；日志/报错不回显 Authorization 头。
+2. 最小权限：审计账号只读（AliyunBSSReadOnlyAccess + ECS Describe*）；操作权限审批后单独授予。
+3. 按量实例**强制自动关机/预算上限**：launch 实现时必须附带自动释放/定时关机
+   （ECS AutoReleaseTime / StopCharging；AutoDL 关机预案）与 §8.2 预算校验，缺一不得上线。
+4. 写操作（建实例/开机/任务提交）一律先经用户审批；本骨架全部 `NotImplementedError`。
+5. 矩池云 token 禁走 URL Query（会进日志）；其"http only"声明与 https 示例冲突，确认前不传敏感数据。
+6. Webhook 接收端必须验签（HMAC-SHA256 + 时间窗 + Delivery 去重）后才可入账。
+
+## 10. 遗留问题
+
+1. AutoDL `payg_price` 单位（推测元×1000）与逐条账单缺口：需实测/问客服；审计暂用 accumulate 差分。
+2. 矩池云"查询余量"端点未公开、http/https 口径冲突、Beta Token 人工发放——接入前需客服确认三项。
+3. 百炼在 BSS 的 ProductCode 具体取值待首份真实账单确认（骨架按 ProductName 匹配并回读 Code）。
+4. 台账 `kind:"实例"` 扩展值与生命周期行 cost=0 口径：待司需确认措辞（不影响字段结构）。
+5. Tripo Webhook 接收端本期未部署（需公网 HTTPS 端点）；暂以轮询 usage/balance 替代。
+6. 周期汇总 envelope 的投递通道（通道 A 信封格式）待与司需/司库定稿。
+
+## 11. 骨架清单与用法
+
+```
+scripts/cloudgpu/
+  common.py      # 接口抽象 + 台账/预算常量 + envelope 构造（stdlib only）
+  autodl.py      # 余额/实例列表/状态/详情/私有镜像（只读）；写操作需审批
+  matpool.py     # 任务详情/统计/列表（只读）；余额端点未公开→Unsupported
+  aliyun.py      # ACS3-HMAC-SHA256 签名 + BSS 余额/账单/实例账单 + ECS 询价/实例（只读）
+  tripo.py       # 余额/用量/任务查询（只读）
+  dashscope.py   # 复用 BSS 客户端，按产品名"百炼"过滤账单
+  cli.py         # 统一 CLI 入口（含 audit 子命令）
+  audit_check.py # 只读四类校验（见下）
+```
+
+```powershell
+# 凭据（仅示例名，勿把值写入任何文件）
+$env:AUTODL_TOKEN=…; $env:TRIPO_API_KEY=…
+$env:ALIBABA_CLOUD_ACCESS_KEY_ID=…; $env:ALIBABA_CLOUD_ACCESS_KEY_SECRET=…
+python scripts/cloudgpu/cli.py tripo balance
+python scripts/cloudgpu/cli.py aliyun billing --cycle 2026-12
+python scripts/cloudgpu/cli.py autodl list
+python scripts/cloudgpu/audit_check.py --ledger build-nprcheck/s15/ledger.jsonl --artifacts-root build-nprcheck
+```
+
+`audit_check.py`（只读，可无凭据运行）检出四类：
+①孤儿产物（artifacts-root 下模型产物无台账行覆盖，按路径/SHA256 匹配）
+②孤儿调用（台账 artifact_ref 在仓内/ git 对象库无可指对象）
+③未关机实例（平台侧 running 而台账无对应关机行；无凭据自动跳过并说明）
+④缺 card 字段的台账行。退出码：0=干净，1=有检出，2=用法错误。
