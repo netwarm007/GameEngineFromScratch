@@ -95,16 +95,52 @@ class AutoDLAdapter(ProviderAdapter):
 
     def price_estimate(self, spec):
         """Existing instance: snapshot payg_price (元*1000, 待实测确认).
-        New specs: 弹性部署 gpu_stock 价格筛选需企业认证，此处不实现。"""
+        New specs: gpu_stock 价格筛选二分（只读；D55 趟实测个人实名账号可查库存，
+        无需企业认证；deployment 创建仍需企业认证）。spec:
+          {"gpu_name": "RTX 4090", "region_sign": "neimengDC3"}
+        返回实测价格带（元*1000 口径，与 wallet 同 convention，两点实证）。"""
         iid = spec.get("instance_uuid")
-        if not iid:
+        if iid:
+            raw = self.snapshot(iid)
+            d = raw.get("data") or {}
+            return {"hourly_cny": d.get("payg_price", 0) / 1000.0, "basis": "actual",
+                    "source": "instance/pro/snapshot.payg_price", "raw": raw}
+        region = spec.get("region_sign", "neimengDC3")
+        gpu = spec.get("gpu_name", "RTX 4090")
+
+        def idle(lo, hi):
+            r = self._post("/api/v1/dev/machine/region/gpu_stock",
+                           {"region_sign": region, "cuda_v_from": 118, "cuda_v_to": 128,
+                            "gpu_name_set": [gpu], "price_from": lo, "price_to": hi})
+            self._check(r)
+            n = 0
+            for item in r.get("data") or []:
+                for name, st in item.items():
+                    if name == gpu:
+                        n += st.get("idle_gpu_num", 0)
+            return n
+
+        bands = [(100, 1000), (1000, 1500), (1500, 2000), (2000, 2500),
+                 (2500, 3000), (3000, 4000), (4000, 6000), (6000, 9000)]
+        hits = [(lo, hi) for lo, hi in bands if idle(lo, hi)]
+        if not hits:
             raise UnsupportedByProvider(
-                "autodl: 新规格询价需弹性部署 API（企业认证）/api/v1/dev/machine/region/gpu_stock。"
+                f"autodl: {region} 无 {gpu} 空闲库存（或价格超出 ¥0.1-9/h 扫描范围）。"
                 "见 https://docs.autodl.com/api/esd_api_doc.md")
-        raw = self.snapshot(iid)
-        d = raw.get("data") or {}
-        return {"hourly_cny": d.get("payg_price", 0) / 1000.0, "basis": "actual",
-                "source": "instance/pro/snapshot.payg_price", "raw": raw}
+        refined = []
+        for lo, hi in hits:
+            l, h = lo, hi
+            while h - l > 10:
+                m = (l + h) // 2
+                if idle(l, m):
+                    h = m
+                else:
+                    l = m
+            refined.append((l, h))
+        l, h = refined[0]
+        return {"hourly_cny": (l + h) / 2000.0, "band_raw": refined,
+                "basis": "actual", "gpu_name": gpu, "region_sign": region,
+                "source": "machine/region/gpu_stock price_from/price_to 二分（元*1000）"}
 
     def billing_report(self, period, **kw):
         """无逐条账单 API。审计口径：两次 balance() 的 accumulated_spend 差分（estimate）。

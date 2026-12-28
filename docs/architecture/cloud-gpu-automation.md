@@ -42,9 +42,10 @@
   Token 在控制台 → 账号 → 设置 → 开发者 Token 生成。**Pro API 需个人实名或企业认证**。
 - 端点（详见 §5 接入清单）：`/api/v1/dev/instance/pro/{create,snapshot,status,list,power_on,power_off,release,image/save,image/private/list}`、`/api/v1/dev/wallet/balance`。
 - 余额响应：`assets`（余额）/`accumulate`（累计消费）/`voucher_balance`（代金券），**整数 ÷1000 = 元**。
-- 价格：实例详情 `payg_price`/`origin_pay_price`（折后/折前按量价；按 wallet 同口径推测为元×1000，
-  待实测确认——D55 趟 2026-12-28 实测被 token `AuthorizeFailed` 阻断，未开成实例，单位仍未确认）；
-  弹性部署 `gpu_stock` 支持 `price_from/price_to`（明确 元×1000）。
+- 价格：实例详情 `payg_price`/`origin_pay_price`（折后/折前按量价；元×1000 口径已两点实证——
+  wallet ÷1000=元 + gpu_stock 价格筛选实测 4090≈¥2.08/h 与市场时价一致；`payg_price` 字段本身
+  待 Pro 创建权限开通后直测）；弹性部署 `gpu_stock` 支持 `price_from/price_to`（明确 元×1000，
+  **只读库存/价格查询个人实名账号即可用**，D55 趟实测；deployment 创建仍需企业认证）。
 - 计费方式：API 创建**仅按量**（payg）；开机计费、关机停止，整点+关机时扣费，精确到秒。
 - ComfyUI 镜像：Pro API 附录公共镜像只有 PyTorch/TF/Miniconda/TensorRT 基础镜像，**无官方 ComfyUI 公共镜像**；
   社区有 AutoDL.Art 发布的 ComfyUI 镜像（例：<https://github.com/616tree/comfyui-autodl>，PyTorch 2.8/CUDA 12.8）。
@@ -166,8 +167,8 @@ class ProviderAdapter(ABC):
 | `/api/v1/dev/instance/pro/status` | GET | 可自动（只读，已实现） |
 | `/api/v1/dev/instance/pro/snapshot`（含 payg_price） | GET | 可自动（只读，已实现） |
 | `/api/v1/dev/instance/pro/image/private/list` | POST | 可自动（只读，已实现） |
-| `/api/v1/dev/machine/region/gpu_stock`（弹性部署库存/价格筛选） | POST | 可自动，但需企业认证 |
-| `/api/v1/dev/instance/pro/create` | POST | API 可自动；**需审批**，骨架 NotImplementedError |
+| `/api/v1/dev/machine/region/gpu_stock`（弹性部署库存/价格筛选） | POST | 可自动（只读，**已实现**：个人实名账号可查；价格二分询价 basis=actual） |
+| `/api/v1/dev/instance/pro/create` | POST | API 可自动；**需审批**，骨架 NotImplementedError。**D55 趟实测：本账号返回「无当前资源访问权限」，Pro 创建权限待控制台开通** |
 | `/api/v1/dev/instance/pro/power_on` / `power_off` | POST | 同上（power_off 为预算保全操作，审批流程应预授权） |
 | `/api/v1/dev/instance/pro/release` | POST | 同上；释放前必须先关机 |
 | `/api/v1/dev/instance/pro/image/save` | POST | 同上 |
@@ -357,12 +358,22 @@ seat/card/due/batch_id/basis 等治理维度；`approval` 建议保留为选填�
 
 ## 10. 遗留问题
 
-1. AutoDL `payg_price` 单位（推测元×1000）与逐条账单缺口：需实测/问客服；审计暂用 accumulate 差分。
-   **D55 趟实测记录（2026-12-28）**：开发者 Token（ES256 JWT 完整、`aud=develop_api`、当日新签发、无 `exp`）
-   对 v1 全部只读端点返回 HTTP 200 + `code=AuthorizeFailed, data=null, msg=登录超时，请重新登录`
-   （raw/Bearer 前缀/浏览器 UA/空 body/curl 官方示例均同；`/api/v2/` 路径不存在，nginx 405）。
-   判定为服务端失效（重新生成/会话轮换），需控制台重发 Token 后再测。骨架已修：所有只读调用
-   校验 `code=="Success"`，业务错误显式抛 `RuntimeError(code/msg/request_id)`，不再把 `data=null` 当成功解析。
+1. AutoDL `payg_price` 单位与逐条账单缺口：审计暂用 accumulate 差分。
+   **D55 趟实测记录（2026-12-28，两回合）**：
+   - **元×1000 口径已两点实证**：① wallet `assets=50000`=控制台 ¥50（÷1000=元，用户侧实证）；
+     ② `gpu_stock` 价格筛选二分实测 RTX 4090（neimengDC3）价格带 raw [2077,2085] ≈ **¥2.08/h**，
+     与网页市场时价一致（`price_estimate` 已实现该只读询价，basis=actual）。
+     `payg_price` 字段本身因 Pro 创建权限受阻未能直测，按同口径推定（wallet/gpu_stock 均已实证）。
+   - **权限矩阵（当日新实名+新 Token 账号）**：wallet/balance、instance/pro/list、
+     image/private/list、machine/region/gpu_stock（非企业区）只读均 Success；
+     **instance/pro/create 一律 `BadRequest 无当前资源访问权限`**（4090D/v-48g/5090-p × 3 镜像 ×
+     cuda118/124 × 显式 data_center_list 共 8 组合同拒）；弹性部署 deployment 创建/列表同拒
+     （文档：需企业认证）。判定：账号开发者 API 只读已通，**Pro 产品线创建权限未开通**
+     （需控制台开通 Pro/联系客服），弹性部署需企业认证。
+   - **实锤：普通容器实例（非 Pro）无官方 API**（官方对比表"是否支持 API：无"），
+     网页会话 token 会话绑定不可用于自动化（用户令禁用）。
+   - 旧 Token 失效模式存档：HTTP 200 + `code=AuthorizeFailed, data=null, msg=登录超时，请重新登录`；
+     骨架已修：所有只读调用校验 `code=="Success"`，业务错误显式抛 `RuntimeError(code/msg/request_id)`。
 2. 矩池云"查询余量"端点未公开、http/https 口径冲突、Beta Token 人工发放——接入前需客服确认三项。
 3. 百炼在 BSS 的 ProductCode 具体取值待首份真实账单确认（骨架按 ProductName 匹配并回读 Code）。
 4. 台账 `kind:"实例"` 扩展值与生命周期行 cost=0 口径：待司需确认措辞（不影响字段结构）。
@@ -405,6 +416,7 @@ $env:ALIBABA_CLOUD_ACCESS_KEY_ID=…; $env:ALIBABA_CLOUD_ACCESS_KEY_SECRET=…
 python scripts/cloudgpu/cli.py tripo balance
 python scripts/cloudgpu/cli.py aliyun billing --cycle 2026-12
 python scripts/cloudgpu/cli.py autodl list
+python scripts/cloudgpu/cli.py autodl price --gpu-name "RTX 4090" --region-sign neimengDC3  # 只读询价（gpu_stock 二分）
 python scripts/cloudgpu/tripo_webhook.py --selftest   # 无需凭据；真实运行需 TRIPO_WEBHOOK_SECRET + 公网 HTTPS
 python scripts/cloudgpu/audit_check.py --ledger build-nprcheck/s15/ledger.jsonl --artifacts-root build-nprcheck
 ```

@@ -64,6 +64,8 @@ def main(argv=None):
         p.add_argument("--cycle", help="账期 YYYY-MM（billing）")
         p.add_argument("--product", help="ProductCode 过滤（billing，可选）")
         p.add_argument("--instance-type", help="ECS 规格（aliyun price）")
+        p.add_argument("--gpu-name", help="GPU 型号名（autodl price 新规格询价，如 'RTX 4090'）")
+        p.add_argument("--region-sign", help="地区标识（autodl price，如 neimengDC3）")
         p.add_argument("--region", default="cn-hangzhou")
 
     args = ap.parse_args(argv)
@@ -91,6 +93,10 @@ def main(argv=None):
                     spec["instance_uuid"] = args.id
                 if args.instance_type:
                     spec["instance_type"] = args.instance_type
+                if args.gpu_name:
+                    spec["gpu_name"] = args.gpu_name
+                if args.region_sign:
+                    spec["region_sign"] = args.region_sign
                 out = ad.price_estimate(spec)
             elif args.action == "billing":
                 if not args.cycle:
