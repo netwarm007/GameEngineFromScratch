@@ -1,5 +1,7 @@
 # StableGen 工具链逐项权重许可审计
 
+> **证据面受限**（司需 seq891/892 批注）：HF 取证经 hf-mirror.com 镜像（主站不可达）、Bria FIBO gated 未读原文、StableDelight 无独立 LICENSE 文件。**云 GPU 实例可用时须用 HF 主站复核一次**；复核前本文不当终局结论用。
+
 - 日期：2026-12-28
 - 审计对象：[StableGen](https://github.com/sakalond/StableGen)（GPL-3.0 Blender 插件，经 ComfyUI 调用多模型做 3D 生成/贴图/绑骨）
 - 项目纪律（用户 2026-12-28 令）：**进入 GEFS 开源仓库的生成资产，其上游模型权重必须允许无限制再分发（等效 MIT/Apache/CC0 级输出权利）**；非商业/限制性权重的输出仅限内部评估、不得入树。
