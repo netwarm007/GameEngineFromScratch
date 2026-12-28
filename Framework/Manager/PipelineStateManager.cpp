@@ -11,6 +11,10 @@ using namespace std;
 #define PS_BASIC_SOURCE_FILE "basic.frag"
 #define VS_PBR_SOURCE_FILE "pbr.vert"
 #define PS_PBR_SOURCE_FILE "pbr.frag"
+#define VS_NPR_SOURCE_FILE "npr.vert"
+#define PS_NPR_SOURCE_FILE "npr.frag"
+#define VS_OUTLINE_SOURCE_FILE "outline.vert"
+#define PS_OUTLINE_SOURCE_FILE "outline.frag"
 #define CS_PBR_BRDF_SOURCE_FILE "integrateBRDF.comp"
 #define VS_SHADOWMAP_SOURCE_FILE "shadowmap.vert"
 #define PS_SHADOWMAP_SOURCE_FILE "shadowmap.frag"
@@ -110,6 +114,27 @@ int PipelineStateManager::Initialize() {
     pipelineState.cullFaceMode = CULL_FACE_MODE::NONE;
     RegisterPipelineState(pipelineState);
     pipelineState.cullFaceMode = CULL_FACE_MODE::BACK;
+
+    // K-47 NPR (anime cel) base pass for character materials (k52-s6b). The
+    // character is thin-shell, so the base pass is double-sided; npr.frag shades
+    // back faces with the same two-sided convention as pbr.frag.
+    pipelineState.pipelineStateName = "NPR";
+    pipelineState.vertexShaderName = VS_NPR_SOURCE_FILE;
+    pipelineState.pixelShaderName = PS_NPR_SOURCE_FILE;
+    pipelineState.cullFaceMode = CULL_FACE_MODE::NONE;
+    RegisterPipelineState(pipelineState);
+
+    // Inverted-hull outline pass: extruded silhouette, front-face culling leaves
+    // the expanded back faces as a continuous outline band. Drawn over the NPR
+    // base pass for character batches.
+    pipelineState.pipelineStateName = "NPR Outline";
+    pipelineState.vertexShaderName = VS_OUTLINE_SOURCE_FILE;
+    pipelineState.pixelShaderName = PS_OUTLINE_SOURCE_FILE;
+    pipelineState.cullFaceMode = CULL_FACE_MODE::FRONT;
+    RegisterPipelineState(pipelineState);
+    pipelineState.cullFaceMode = CULL_FACE_MODE::BACK;
+    pipelineState.vertexShaderName = VS_PBR_SOURCE_FILE;
+    pipelineState.pixelShaderName = PS_PBR_SOURCE_FILE;
 
     pipelineState.pipelineStateName = "PBR BRDF CS";
     pipelineState.pipelineType = PIPELINE_TYPE::COMPUTE;

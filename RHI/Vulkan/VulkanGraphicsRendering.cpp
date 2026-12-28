@@ -354,6 +354,7 @@ void VulkanGraphicsManager::initializeGeometries(const Scene& scene) {
                 const auto materialKey = node->GetMaterialRef(array.GetMaterialIndex());
                 if (const auto mat = scene.GetMaterial(materialKey)) {
                     batch->doubleSided = mat->GetDoubleSided();
+                    batch->npr = mat->GetNpr();
                 }
                 if (const auto cached = material_map.find(materialKey); cached != material_map.end()) {
                     batch->material = cached->second;
@@ -680,14 +681,31 @@ void VulkanGraphicsManager::DrawBatches(const Frame& frame) {
     const auto instanceBufferIndex =
         m_rhi.HasSurface() ? m_rhi.GetCurrentFrameIndex()
                            : static_cast<uint32_t>(frame.frameIndex);
-    // Per-batch double-sided selection in the color pass (k52-s6b); shadow passes
-    // keep their single-face pipeline. The pass starts single-sided ("PBR").
-    std::shared_ptr<PipelineState> pbrSingle, pbrDouble;
-    if (m_renderColor && m_pipelines) {
-        pbrSingle = m_pipelines->GetPipelineState("PBR");
-        pbrDouble = m_pipelines->GetPipelineState("PBR Double Sided");
+    // Per-batch pipeline selection in the color pass (k52-s6b); shadow passes keep
+    // their single-face pipeline. The pass starts single-sided PBR. NPR batches
+    // draw the inverted-hull outline shell first, then the cel base on top.
+    std::shared_ptr<PipelineState> pbrSingle, pbrDouble, nprBase, nprOutline;
+    if (m_renderColor) {
+        pbrSingle = TryGetPipelineState("PBR");
+        pbrDouble = TryGetPipelineState("PBR Double Sided");
+        nprBase = TryGetPipelineState("NPR");
+        nprOutline = TryGetPipelineState("NPR Outline");
     }
-    bool currentDoubleSided = false;
+    // 0 = PBR single, 1 = PBR double-sided, 2 = NPR base, 3 = NPR outline.
+    int currentMode = 0;
+    const auto selectMode = [&](int mode) {
+        const std::shared_ptr<PipelineState>* state = nullptr;
+        switch (mode) {
+            case 1: state = &pbrDouble; break;
+            case 2: state = &nprBase; break;
+            case 3: state = &nprOutline; break;
+            default: state = &pbrSingle; break;
+        }
+        if (*state) {
+            SetPipelineState(*state, frame);
+            currentMode = mode;
+        }
+    };
     for (size_t batchIndex = 0; batchIndex < frame.batchContexts.size();
          ++batchIndex) {
         const auto& context = frame.batchContexts[batchIndex];
@@ -698,20 +716,6 @@ void VulkanGraphicsManager::DrawBatches(const Frame& frame) {
         const auto& instanceRange =
             frame.instanceTransformRanges[batchIndex];
         if (!instanceRange.count) continue;
-        if (pbrSingle && pbrDouble && batch->doubleSided != currentDoubleSided) {
-            SetPipelineState(batch->doubleSided ? pbrDouble : pbrSingle, frame);
-            currentDoubleSided = batch->doubleSided;
-        }
-        BindDraw(frame, batch->material, m_batchOffsets.at(batch->batchIndex));
-        const auto count = m_graphicsPipeline->a2vType == A2V_TYPES_POS_ONLY ? 1u : 4u;
-        std::array<vk::DeviceSize, 4> offsets{};
-        if (batch->skinBuffers) {
-            const auto slotIndex = m_rhi.HasSurface() ? m_rhi.GetCurrentFrameIndex()
-                                                      : frame.frameIndex;
-            for (size_t i = 0; i < offsets.size(); ++i)
-                offsets[i] = batch->skinBuffers->sizes[i] * slotIndex;
-        }
-        Command().bindVertexBuffers(0, {count, batch->vertices.data()}, {count, offsets.data()});
         if (instanceRange.offset > frame.instanceTransformData.size() ||
             instanceRange.count >
                 frame.instanceTransformData.size() - instanceRange.offset) {
@@ -722,10 +726,32 @@ void VulkanGraphicsManager::DrawBatches(const Frame& frame) {
         const vk::DeviceSize instanceOffset =
             static_cast<vk::DeviceSize>(instanceRange.offset) *
             sizeof(frame.instanceTransformData.front());
-        Command().bindVertexBuffers(4, {1, &instanceVertexBuffer},
-                                    {1, &instanceOffset});
-        Command().bindIndexBuffer(batch->indices, 0, batch->indexType);
-        Command().drawIndexed(batch->indexCount, instanceRange.count, 0, 0, 0);
+        std::array<vk::DeviceSize, 4> offsets{};
+        if (batch->skinBuffers) {
+            const auto slotIndex = m_rhi.HasSurface() ? m_rhi.GetCurrentFrameIndex()
+                                                      : frame.frameIndex;
+            for (size_t i = 0; i < offsets.size(); ++i)
+                offsets[i] = batch->skinBuffers->sizes[i] * slotIndex;
+        }
+        // Bind vertex/index buffers and draw with the currently bound pipeline.
+        const auto drawGeometry = [&]() {
+            BindDraw(frame, batch->material, m_batchOffsets.at(batch->batchIndex));
+            const auto count = m_graphicsPipeline->a2vType == A2V_TYPES_POS_ONLY ? 1u : 4u;
+            Command().bindVertexBuffers(0, {count, batch->vertices.data()}, {count, offsets.data()});
+            Command().bindVertexBuffers(4, {1, &instanceVertexBuffer}, {1, &instanceOffset});
+            Command().bindIndexBuffer(batch->indices, 0, batch->indexType);
+            Command().drawIndexed(batch->indexCount, instanceRange.count, 0, 0, 0);
+        };
+        if (batch->npr && nprOutline && m_renderColor) {
+            selectMode(3);
+            drawGeometry();
+            selectMode(2);
+            drawGeometry();
+        } else {
+            const int baseMode = batch->npr ? 2 : (batch->doubleSided ? 1 : 0);
+            if (baseMode != currentMode) selectMode(baseMode);
+            drawGeometry();
+        }
     }
 }
 

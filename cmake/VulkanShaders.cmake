@@ -5,6 +5,7 @@ set(MYGE_SHARED_SHADER_SOURCES
     cubemap.frag cubemaparray.frag
     pbr.vert pbr.frag
     npr.vert npr.frag
+    outline.vert outline.frag
     skybox.vert skybox.frag
     shadowmap.vert shadowmap.frag
     shadowmap_omni.vert shadowmap_omni.frag

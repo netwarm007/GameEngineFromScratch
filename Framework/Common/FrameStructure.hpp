@@ -21,6 +21,9 @@ struct DrawBatchContext : PerBatchConstants {
     // geometry); the backend DrawBatch switches to the double-sided PBR pipeline
     // for this batch only (k52-s6b).
     bool doubleSided{false};
+    // Material opts into NPR cel shading + inverted-hull outline (k52-s6b); the
+    // backend DrawBatch draws the NPR base pass plus an outline pass.
+    bool npr{false};
     std::shared_ptr<SceneGeometryNode> node;
     material_textures material;
     std::shared_ptr<SkinnedVertexStreams> skinnedVertices;

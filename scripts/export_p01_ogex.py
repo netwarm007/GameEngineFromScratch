@@ -12,6 +12,7 @@ ROOT = os.path.dirname(D)
 GLB = os.path.join(ROOT, "Asset/Characters/p01/mesh/p01.glb")
 NO_COLOR1 = "--no-color1" in sys.argv
 NO_ANIM = "--no-anim" in sys.argv
+NPR = "--npr" in sys.argv
 _outname = "p01.ogex"
 if NO_COLOR1 and NO_ANIM:
     _outname = "p01_noc1_noanim.ogex"
@@ -19,6 +20,8 @@ elif NO_COLOR1:
     _outname = "p01_noc1.ogex"
 elif NO_ANIM:
     _outname = "p01_noanim.ogex"
+if NPR:
+    _outname = _outname.replace(".ogex", "_npr.ogex")
 # --out-dir redirects generated assets to a workspace directory (S6b development
 # outputs must not touch the tracked Asset/Characters/p01/mesh files while PR #144
 # is open). Embedded texture paths stay asset-root-relative for the Viewer.
@@ -195,6 +198,9 @@ W('\tParam (attrib = "roughness") {float {0.85}}')
 # normals; render it double-sided (engine "PBR Double Sided" pipeline) so no
 # faces are culled into black holes. The default PBR pass stays single-sided.
 W('\tParam (attrib = "double_sided") {float {1.0}}')
+if NPR:
+    # NPR cel base + inverted-hull outline (engine "NPR"/"NPR Outline" pipelines).
+    W('\tParam (attrib = "npr") {float {1.0}}')
 tex_attrib = ["normal", "diffuse", "metallic"]
 for idx, attrib in enumerate(tex_attrib):
     W('\tTexture (attrib = "%s")' % attrib)

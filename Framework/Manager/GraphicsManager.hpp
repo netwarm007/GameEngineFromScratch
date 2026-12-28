@@ -1,6 +1,7 @@
 #pragma once
 #include <array>
 #include <chrono>
+#include <exception>
 #include <map>
 #include <memory>
 #include <unordered_map>
@@ -107,6 +108,17 @@ class GraphicsManager : _implements_ IGraphicsManager {
     // PBR pass) through the injected pipeline state manager (k52-s6b).
     IPipelineStateManager* GetPipelineStateManager() const {
         return m_pPipelineStateManager;
+    }
+    // Optional per-batch variants may be absent in minimal/test pipeline
+    // registries; resolve them without throwing so DrawBatch falls back to the
+    // base pass (k52-s6b).
+    std::shared_ptr<PipelineState> TryGetPipelineState(const char* name) const {
+        if (!m_pPipelineStateManager) return nullptr;
+        try {
+            return m_pPipelineStateManager->GetPipelineState(name);
+        } catch (const std::exception&) {
+            return nullptr;
+        }
     }
     virtual void BeginScene(const Scene& scene);
     virtual void EndScene();

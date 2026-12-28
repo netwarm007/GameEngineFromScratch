@@ -40,6 +40,13 @@ struct pos_only_vert_output
     float4 pos              : SV_Position;
 };
 
+// K-47 NPR inverted-hull outline: position-only output (no interpolants beyond
+// SV_Position), so it carries none of the tangent-matrix interpolation risk.
+struct outline_vert_output
+{
+    float4 pos              : SV_Position;
+};
+
 struct cube_vert_output
 {
     float4 pos              : SV_Position;

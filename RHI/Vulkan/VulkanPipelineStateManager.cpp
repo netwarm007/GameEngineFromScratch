@@ -285,10 +285,16 @@ void VulkanPipelineStateManager::CreateGraphicsPipeline(VulkanPipelineState& sta
         default: throw std::invalid_argument("Unsupported Vulkan cull mode");
     }
     // Paired with a negative-height viewport for the engine's Y-up rendering convention.
+    // Inverted-hull outline shell is pushed behind the cel base so the base
+    // overwrites the interior and the shell survives only as a silhouette band
+    // (the character's thin-shell / inward normals make depth ordering otherwise
+    // unreliable, k52-s6b).
+    const bool outlineBias = state.pipelineStateName == "NPR Outline";
     const vk::PipelineRasterizationStateCreateInfo raster(
         {}, VK_FALSE, VK_FALSE, vk::PolygonMode::eFill, cull,
         state.flag == PIPELINE_FLAG::SHADOW ? vk::FrontFace::eClockwise : vk::FrontFace::eCounterClockwise,
-        VK_FALSE, 0, 0, 0, 1);
+        outlineBias ? VK_TRUE : VK_FALSE, outlineBias ? 4000.0f : 0.0f, 0,
+        outlineBias ? 2.0f : 0.0f, 1);
     vk::PipelineMultisampleStateCreateInfo multisample({}, samples);
     // Alpha-to-coverage (roadmap step 2) for PBR cutout leaves; opaque
     // fragments keep full coverage.

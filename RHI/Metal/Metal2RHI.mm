@@ -1023,10 +1023,14 @@ static const NSUInteger GEFSMaxBuffersInFlight = GfxConfiguration::kMaxInFlightF
 
         const auto& dbc = dynamic_cast<const MtlDrawBatchContext&>(*pDbc);
         // Per-batch double-sided in the color pass (k52-s6b); shadow passes keep
-        // their front-face culling. The default color pass culls back faces.
+        // their front-face culling. The default color pass culls back faces. NPR
+        // materials are thin-shell too, so render them double-sided; the Metal
+        // cel/outline pass selection is a follow-up (NPR renders via the bound
+        // PBR pipeline here, reported unknown for S6b).
         if (!_isShadowPass) {
-            [_renderEncoder setCullMode:(dbc.doubleSided ? MTLCullModeNone
-                                                         : MTLCullModeBack)];
+            [_renderEncoder setCullMode:((dbc.doubleSided || dbc.npr)
+                                             ? MTLCullModeNone
+                                             : MTLCullModeBack)];
         }
         if (instanceRange.offset > frame.instanceTransformData.size() ||
             instanceRange.count >

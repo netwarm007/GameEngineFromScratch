@@ -282,6 +282,15 @@ HRESULT D3d12GraphicsManager::CreatePSO(D3d12PipelineState& pipelineState) {
             // The point-shadow projection flips Y, reversing triangle winding.
             rsd.FrontCounterClockwise = FALSE;
         }
+        if (pipelineState.pipelineStateName == "NPR Outline") {
+            // Push the inverted-hull shell behind the base surface so the cel base
+            // pass overwrites the interior and the shell survives only as a
+            // silhouette band. The character's thin-shell / inward-normal geometry
+            // makes pure normal extrusion unreliable in depth; a constant bias
+            // guarantees the ordering (k52-s6b).
+            rsd.DepthBias = 4000;
+            rsd.SlopeScaledDepthBias = 2.0f;
+        }
 
         const D3D12_RENDER_TARGET_BLEND_DESC defaultRenderTargetBlend{
             FALSE,
@@ -608,6 +617,7 @@ void D3d12GraphicsManager::initializeGeometries(const Scene& scene) {
 
                     dbc->node = pGeometryNode;
                     dbc->doubleSided = material && material->GetDoubleSided();
+                    dbc->npr = material && material->GetNpr();
 
                     for (auto& frame : m_Frames) {
                         frame.batchContexts.push_back(dbc);
@@ -837,15 +847,29 @@ void D3d12GraphicsManager::DrawBatch(const Frame& frame) {
     if (frame.instanceTransformRanges.size() != frame.batchContexts.size()) {
         throw std::logic_error("D3D12 instance transform ranges are missing");
     }
-    // Per-batch double-sided selection (k52-s6b): resolve both PBR variants once
-    // and switch the PSO only when a batch's material double-sided flag changes.
-    // The pass starts single-sided (GeometrySubPass bound "PBR").
-    std::shared_ptr<PipelineState> pbrSingle, pbrDouble;
-    if (auto* pipeMgr = GetPipelineStateManager()) {
-        pbrSingle = pipeMgr->GetPipelineState("PBR");
-        pbrDouble = pipeMgr->GetPipelineState("PBR Double Sided");
-    }
-    bool currentDoubleSided = false;
+    // Per-batch pipeline selection (k52-s6b): resolve the PBR / NPR variants once
+    // and switch the PSO only when a batch's shading mode changes. The pass starts
+    // single-sided PBR (GeometrySubPass bound "PBR"). NPR batches draw a cel base
+    // pass plus an inverted-hull outline pass.
+    std::shared_ptr<PipelineState> pbrSingle = TryGetPipelineState("PBR");
+    std::shared_ptr<PipelineState> pbrDouble = TryGetPipelineState("PBR Double Sided");
+    std::shared_ptr<PipelineState> nprBase = TryGetPipelineState("NPR");
+    std::shared_ptr<PipelineState> nprOutline = TryGetPipelineState("NPR Outline");
+    // 0 = PBR single, 1 = PBR double-sided, 2 = NPR base, 3 = NPR outline.
+    int currentMode = 0;
+    const auto selectMode = [&](int mode) {
+        const std::shared_ptr<PipelineState>* state = nullptr;
+        switch (mode) {
+            case 1: state = &pbrDouble; break;
+            case 2: state = &nprBase; break;
+            case 3: state = &nprOutline; break;
+            default: state = &pbrSingle; break;
+        }
+        if (*state) {
+            SetPipelineState(*state, frame);
+            currentMode = mode;
+        }
+    };
     for (size_t batchIndex = 0; batchIndex < frame.batchContexts.size();
          ++batchIndex) {
         const auto& pDbc = frame.batchContexts[batchIndex];
@@ -856,10 +880,8 @@ void D3d12GraphicsManager::DrawBatch(const Frame& frame) {
         if (!instanceRange.count) continue;
         const D3dDrawBatchContext& dbc =
             dynamic_cast<const D3dDrawBatchContext&>(*pDbc);
-        if (pbrSingle && pbrDouble && dbc.doubleSided != currentDoubleSided) {
-            SetPipelineState(dbc.doubleSided ? pbrDouble : pbrSingle, frame);
-            currentDoubleSided = dbc.doubleSided;
-        }
+        const int baseMode = dbc.npr ? 2 : (dbc.doubleSided ? 1 : 0);
+        if (baseMode != currentMode) selectMode(baseMode);
         auto* cmd = rhi.GetGraphicsCommandList();
         views.clear();
         if (dbc.property_count > 4) {
@@ -899,8 +921,22 @@ void D3d12GraphicsManager::DrawBatch(const Frame& frame) {
         cmd->IASetVertexBuffers(0, static_cast<UINT>(views.size()), views.data());
         cmd->IASetIndexBuffer(&m_IndexBuffers[dbc.index_offset].descriptor);
         cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        BindDrawResources(frame, dbc);
-        cmd->DrawIndexedInstanced(dbc.index_count, instanceRange.count, 0, 0, 0);
+        if (dbc.npr && nprOutline) {
+            // Inverted hull: draw the expanded back-face shell FIRST (depth write),
+            // then the cel base on top. The base front faces overwrite the interior
+            // (they are nearer), leaving the expanded shell visible only as a
+            // continuous silhouette band. IA bindings persist across PSO switches;
+            // only the root bindings need re-establishing per pass.
+            selectMode(3);
+            BindDrawResources(frame, dbc);
+            cmd->DrawIndexedInstanced(dbc.index_count, instanceRange.count, 0, 0, 0);
+            selectMode(2);
+            BindDrawResources(frame, dbc);
+            cmd->DrawIndexedInstanced(dbc.index_count, instanceRange.count, 0, 0, 0);
+        } else {
+            BindDrawResources(frame, dbc);
+            cmd->DrawIndexedInstanced(dbc.index_count, instanceRange.count, 0, 0, 0);
+        }
     }
 }
 
