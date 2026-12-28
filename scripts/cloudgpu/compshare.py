@@ -9,7 +9,9 @@ Docs:
 
 Auth: public_key/private_key (console.compshare.cn/uaccount/api_manage), UCloud 签名.
 Env:  COMPSHARE_PUBLIC_KEY / COMPSHARE_PRIVATE_KEY
-Hosts: https://api.compshare.cn (UCompShare actions), https://api.ucloud.cn (UBill).
+Hosts: https://api.compshare.cn (UCompShare + UBill actions). K-56 实测 2026-12-28:
+  UBill GetBalance/ListUBillDetail/ListUBillOverview 在 api.compshare.cn 域受理；
+  api.ucloud.cn 域同日拒 CompShare 控制台键（171，见 balance() 注）。
 Money: 元（float/string），非 AutoDL 的元×1000 口径。
 Key facts (D55 调研 2026-12-28): 4090-24G ¥2.15/h 按量(Postpay 关机停收,保留数据);
   无卡模式 ¥0.15/h; 秒级计费; 系统盘 100GB 免费; 自制镜像存储 ¥0.008/GB/日(无免费额度,
@@ -77,9 +79,12 @@ class CompShareAdapter(ProviderAdapter):
 
     # ---- read-only ----
     def balance(self):
-        """UBill GetBalance（api.ucloud.cn，同 UCloud 账号体系；CompShare 密钥跨 host 待实测）.
+        """UBill GetBalance。实测 2026-12-28（K-56 段A）：UBill 动作在 api.compshare.cn
+        域受理本控制台键；api.ucloud.cn 域同日已拒（171，与假键同错，D55 当天 14:33/17:12
+        曾通过，不可依赖）。AccountInfo.Amount=现金, AmountFree=赠金,
+        AmountAvailable=可用=现金+赠金-冻结（total<available 即赠金构成，K-56 项6 答案）。
         Amount/AmountAvailable 单位元."""
-        raw = self._call("GetBalance", {}, host=BILL_HOST)
+        raw = self._call("GetBalance", {}, host=HOST)
         info = raw.get("AccountInfo") or raw
         return {"provider": self.name,
                 "available": float(info.get("AmountAvailable", info.get("Amount", 0)) or 0),
@@ -129,7 +134,7 @@ class CompShareAdapter(ProviderAdapter):
     def billing_report(self, period, **kw):
         """UBill ListUBillDetail（账期 YYYY-MM，当月明细约 1 天延迟）+ ListUBillOverview."""
         raw = self._call("ListUBillDetail", {"BillingCycle": period, "Limit": 100, "Offset": 0},
-                         host=BILL_HOST)
+                         host=HOST)
         items = []
         for row in raw.get("Items", []) or []:
             items.append(report_item(row.get("ResourceType", "resource"),
@@ -138,6 +143,11 @@ class CompShareAdapter(ProviderAdapter):
                                      ref=row.get("ResourceId", "")))
         return build_report(self.name, kw.get("account", "compshare-main"), period, items,
                             raw, basis="actual", source_endpoint="UBill ListUBillDetail")
+
+    def bill_overview(self, period):
+        """UBill ListUBillOverview（账期 YYYY-MM）：总额/现金/赠金/信用/代金券构成，只读。
+        供 ubill_poll 轮询与 total<available 口径核对（K-56 D56 项6）。"""
+        return self._call("ListUBillOverview", {"BillingCycle": period}, host=HOST)
 
     # ---- write ops (need approval; deliberately unimplemented) ----
     def launch(self, spec):

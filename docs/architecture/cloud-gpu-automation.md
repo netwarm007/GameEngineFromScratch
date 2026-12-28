@@ -573,6 +573,9 @@ python scripts/cloudgpu/audit_check.py --ledger build-nprcheck/s15/ledger.jsonl 
 
 ## 12. 镜像持久化与冷启动经济性（K-56 判据输入，D55 用户令 2026-12-28）
 
+> K-56 评估已开题：见 [k56-cloudgpu-residency-eval.md](k56-cloudgpu-residency-eval.md)
+> （段A骨架）及其 [镜像经济账](k56-image-economics.md)、[30TB 库量化](k56-model-library-quantification.md)。
+
 **核心结论：云平台自定义镜像/快照能力 = 权重持久化。** 首趟装好环境+拉完权重后打自定义镜像，
 后续开机即用——冷启动代价从"小时级下载"降到"分钟级开镜像"，值守载具可行性大不同。
 
