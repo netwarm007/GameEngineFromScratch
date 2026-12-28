@@ -91,6 +91,7 @@ NPR 三阶明暗基调；袖口白翻边与外套材质分离（本段硬约束�
 - **第三方 IP 红线**：上传第三方版权角色（游戏/动漫/品牌/他人原画）仍侵权风险；只喂原创/获授权/公有领域参考。**p01 概念A 为原创 AI 立绘（原创 prompt 生成），满足原创参考要求**，商用合规。第三方 Dragalia 参考禁入输入链（沿用 §5 红线）。
 - **钱包分账（v32 实测）**：专业版订阅积分进 **Studio 网页钱包**，**API 钱包独立仍 0 积分**（`GET /v3/account/balance` 实测 balance=0.0/frozen=0.0/balance_amount="0.00"，订阅后未变；P2 探针 code 2010 Insufficient balance）。API 调用需另行充值 API 钱包；Studio 手动 UI 用订阅积分。
 - **开源仓库入册口径（用户 12-28 令，永久纪律）**：GEFS 为开源项目，**提交进仓库的资产任何人可见可下载**——故资产入册标准不是"我们可否商用"，而是**输出必须允许无限制再分发**（等效 MIT/Apache/CC0 级）。Tripo 付费 tier §5.2.2 授予含分发/转让/再许可的广泛权利，p01 入树合规。**任何基于非商业/限制性权重（CC-BY-NC、Meta DINOv3 类许可、VAST 系条款等）的生成输出，仅限内部评估（gitignore 工作区），不得入树**——评估新工具链（如 StableGen/开源模型系）时先做**权重许可审计**再谈质量对比。
+- **StableGen 工具链审计结论（K-55 A 件，详见 `docs/verification/stablegen-license-audit.md`）**：可入树链=TRELLIS.2 网格(MIT)+SkinTokens 绑骨(MIT)+LATO.2 重拓扑(MIT)+Qwen-Image-Edit-2509/Apache 贴图+Marigold V2/StableDelight(Apache) PBR；**红牌=Qwen Image 2.1（StableGen 贴图默认预设，NC！须显式换 Edit/SDXL 否则污染资产）**、Bria FIBO、DAv2 Base+、nvdiffrast 旧路径；黄牌=DINOv3（输出可入树但权重非 OSI）、SDXL/Marigold v1.1（OpenRAIL++ 用途限制）。GPL-3.0 工具不传染输出（FSF 依据已引）。
 
 ## 6. v8 轮廓对版迭代（用户 23:0x 反馈"离期待很远"后接手重建）
 
