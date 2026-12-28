@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <exception>
 #include <iterator>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -154,6 +155,111 @@ RhiBackendAvailability ProbeVulkanRuntimeAvailability() {
     } catch (const std::exception& error) {
         return {RhiBackend::Vulkan, RhiAvailability::RuntimeUnavailable,
                 error.what()};
+    }
+}
+
+std::string ProbeVulkanSwitchDiagnostics() {
+    std::ostringstream out;
+    out << "[RhiSwitch][vulkan-diag]";
+    try {
+        const auto gipa = GetVulkanLoader().GetInstanceProcAddr();
+        if (!gipa) {
+            return out.str() + " loader unavailable (no vkGetInstanceProcAddr)";
+        }
+        const auto createInstance = reinterpret_cast<PFN_vkCreateInstance>(
+            gipa(nullptr, "vkCreateInstance"));
+        const auto destroyInstance = reinterpret_cast<PFN_vkDestroyInstance>(
+            gipa(nullptr, "vkDestroyInstance"));
+        const auto enumerateDevices =
+            reinterpret_cast<PFN_vkEnumeratePhysicalDevices>(
+                gipa(nullptr, "vkEnumeratePhysicalDevices"));
+        const auto getProperties =
+            reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(
+                gipa(nullptr, "vkGetPhysicalDeviceProperties"));
+        const auto enumerateLayers =
+            reinterpret_cast<PFN_vkEnumerateInstanceLayerProperties>(
+                gipa(nullptr, "vkEnumerateInstanceLayerProperties"));
+        if (!createInstance || !destroyInstance || !enumerateDevices ||
+            !getProperties) {
+            return out.str() + " loader exports missing (instance/device enumeration)";
+        }
+
+        // Instance layers are the ICD registry view the loader sees; a switch
+        // that stalled with zero visible layers means no usable driver
+        // (K-37 attribution), which is exactly the data a manual dump needs.
+        if (enumerateLayers) {
+            uint32_t layerCount = 0;
+            if (enumerateLayers(nullptr, &layerCount, nullptr) == VK_SUCCESS &&
+                layerCount) {
+                std::vector<VkLayerProperties> layers(layerCount);
+                if (enumerateLayers(nullptr, &layerCount, layers.data()) ==
+                    VK_SUCCESS) {
+                    out << " layers(" << layerCount << "):";
+                    for (const auto& layer : layers) {
+                        out << " " << layer.layerName;
+                    }
+                }
+            } else {
+                out << " layers: none";
+            }
+        }
+
+        // An extension-free instance is deliberately minimal: the real
+        // backend already had its chance with surface extensions; this probe
+        // must survive drivers where those are the failing part.
+        VkApplicationInfo app{};
+        app.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
+        app.pApplicationName = "GEFS switch diagnostics";
+        app.apiVersion = VK_API_VERSION_1_1;
+        VkInstanceCreateInfo info{};
+        info.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
+        info.pApplicationInfo = &app;
+        VkInstance instance = nullptr;
+        const VkResult created = createInstance(&info, nullptr, &instance);
+        if (created != VK_SUCCESS || !instance) {
+            out << " vkCreateInstance(extensions-free) failed: "
+                << static_cast<int>(created);
+            return out.str();
+        }
+
+        uint32_t deviceCount = 0;
+        VkResult enumerated = enumerateDevices(instance, &deviceCount, nullptr);
+        if (enumerated != VK_SUCCESS || !deviceCount) {
+            out << " physical devices: none (enumerated="
+                << static_cast<int>(enumerated) << ")";
+            destroyInstance(instance, nullptr);
+            return out.str();
+        }
+        std::vector<VkPhysicalDevice> devices(deviceCount);
+        if (enumerateDevices(instance, &deviceCount, devices.data()) !=
+            VK_SUCCESS) {
+            out << " physical device list read failed";
+            destroyInstance(instance, nullptr);
+            return out.str();
+        }
+        out << " devices(" << deviceCount << "):";
+        for (const auto& device : devices) {
+            VkPhysicalDeviceProperties props;
+            getProperties(device, &props);
+            const char* type = "other";
+            switch (props.deviceType) {
+                case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU: type = "igpu"; break;
+                case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU: type = "dgpu"; break;
+                case VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU: type = "vgpu"; break;
+                case VK_PHYSICAL_DEVICE_TYPE_CPU: type = "cpu"; break;
+                default: break;
+            }
+            out << " [" << props.deviceName << " | " << type
+                << " | api " << VK_VERSION_MAJOR(props.apiVersion) << '.'
+                << VK_VERSION_MINOR(props.apiVersion)
+                << " | driver " << props.driverVersion << ']';
+        }
+        destroyInstance(instance, nullptr);
+        return out.str();
+    } catch (const std::exception& error) {
+        return out.str() + std::string(" exception: ") + error.what();
+    } catch (...) {
+        return out.str() + " unknown exception";
     }
 }
 

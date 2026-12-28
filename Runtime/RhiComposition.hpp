@@ -120,4 +120,13 @@ RhiBackendAvailability EvaluateVulkanInstanceExtensions(
 std::string_view RhiStartupPlatformName();
 std::string_view RhiStartupHostName(RhiBackend backend);
 
+// K-53 (D53): self-diagnostics for a Vulkan switch that never settles. Builds
+// a multi-line report (instance layers, physical devices with apiVersion /
+// driver / type) from a throwaway extension-free instance, so a headless CI
+// or field run attributes an empty-window timeout to the driver/ICD state
+// without a manual device dump. Pure diagnostics: creates no surface, no
+// device, no queue, and never throws (returns a one-line failure note).
+// Available only in HAS_VULKAN builds.
+std::string ProbeVulkanSwitchDiagnostics();
+
 }  // namespace My
