@@ -63,6 +63,7 @@
     显式 `data_center_list=[region]`）：**10 区域 24 组合全部 `BadRequest 无当前资源访问权限`，
     错误码零区域差异** → 按派工令判据（部分区域拒=区域白名单；全区域拒=账号级），
     判定为**账号/产品线级：Pro 创建权限未开通**，非区域白名单。
+    （**此判断已被第五/六回合作废**：用户确认权限够，实为库存竞争耗尽，见下定稿口径。）
   - **用户网页侧证（2026-12-28）**：网页控制台在内蒙同样创建不了；网页可造性因区域而异
     （区域级可用性/资源策略差异）。网页默认下单走**普通容器实例**产品线（无官方 API），
     与 Pro（API 产品线）可用性相互独立——"网页可造区域 vs API 可造区域"差异的根源是
@@ -79,20 +80,20 @@
     **V100 兼容性备查**（即便可造）：V100=sm70、32GB 显存达标；TRELLIS.2 README 明示
     V100 可装 xformers 设 `ATTN_BACKEND=xformers` 替代 flash-attn（非硬拒），但自定义核
     （cumesh/o-voxel/flexgemm）sm70 支持未验证；贴图链 Qwen-Image-Edit-2509 在 sm70 无
-    bf16/fp8 硬件支持（需 fp16+量化 offload，慢）。**AutoDL API 线对本账号判定不可用，
-    转阿里云 ECS 线（4090/A100，aliyun.py 骨架已备，待 ALIBABA_CLOUD 凭据）。**
-  - **第五/六回合定稿（用户再侧证：西北 B 网页可造但选 4090 不行；账号网页可造组合=
-    北京 A/B+西北 B × V100，摩尔线程除外）**：
-    - **AutoDL 区域可造性=动态库存函数**（网页侧实证：西北 B 由不可造转可造，随库存浮动，
-      非静态白名单）；**账号可造矩阵=区域动态×卡型受限，实测仅 V100 档**。
-    - 动态重试扫区（按 gpu_stock 库存顺位换区，4090 级 8 组合+V100 保底 6 组合）仍全拒；
-      定案 V100×可造区（westDC3/beijingDC1/DC2/DC3 × 9 种规格 ID 候选）36 组合亦全拒同错。
-      **累计 75 次 Pro create 零成功、错误码零区域/规格差异** → 非库存动态可解：
-      **Pro 创建权限对该账号整体未开通**（产品线级）。网页可造组合属普通实例线，
-      与 Pro API 非同一资源池——"网页与 API 同源"仅对已开通 Pro 的账号成立；
-      扫区顺位策略对只读库存/询价有效，对 permission 级拒绝无效。
-    - **定案：AutoDL 上限=V100（网页手动），API 自动化线不可用；转阿里云 ECS 线。**
-      后续若用户开通 Pro 创建权限（客服），dynamic_launch.py 扫区策略可直接复用。
+    bf16/fp8 硬件支持（需 fp16+量化 offload，慢）。（此处"API 线不可用"判断已被
+    第五/六回合用户确认修正：库存竞争而非权限，见下。）
+  - **第五/六回合（用户确认：账号权限完全够，纯粹供需竞争）——定稿口径**：
+    - **create 被拒「无当前资源访问权限」= 库存竞争耗尽的误导性错误码（非权限、非白名单）**。
+      此前"区域白名单/账号 Pro 权限未开通"推断**作废**（用户两次确认权限够；网页可造组合
+      北京 A/B+西北 B × V100 随库存动态浮动，西北 B 由不可造转可造实证）。
+    - **AutoDL 区域可造性=动态库存函数，热门卡（4090）用的人多、间歇放号需抢**；
+      扫区策略=按 idle>0 过滤+立即 create，一次失败下轮再抢。
+    - 实测记录（竞争证据，非权限证据）：r3 矩阵 24 组合 + r4 V100 15 组合 + r5 动态扫区
+      14 组合 + r6 V100 定案 36 组合，累计 75 次 create 被拒——与"放号窗口极短/Pro 池
+      独立于 elastic gpu_stock 口径"一致；elastic idle>0 不等于 Pro 池有号。
+    - **抢单策略见 `scripts/cloudgpu/snipe.py`**（D55 交付）：轮询 gpu_stock（30-60s），
+      目标卡 idle>0 立即 create，保底卡有货先开（别为热门卡死等），预算到点退出，
+      超价自动关机释放。V100 兼容性备查见上（sm70 xformers fallback）。
 
 ### 3.2 矩池云 Matpool
 
@@ -209,7 +210,7 @@ class ProviderAdapter(ABC):
 | `/api/v1/dev/instance/pro/snapshot`（含 payg_price） | GET | 可自动（只读，已实现） |
 | `/api/v1/dev/instance/pro/image/private/list` | POST | 可自动（只读，已实现） |
 | `/api/v1/dev/machine/region/gpu_stock`（弹性部署库存/价格筛选） | POST | 可自动（只读，**已实现**：个人实名账号可查；价格二分询价 basis=actual） |
-| `/api/v1/dev/instance/pro/create` | POST | API 可自动；**需审批**，骨架 NotImplementedError。**D55 趟实测：本账号返回「无当前资源访问权限」，Pro 创建权限待控制台开通** |
+| `/api/v1/dev/instance/pro/create` | POST | API 可自动；**需审批**，骨架 NotImplementedError。**D55 实测：被拒「无当前资源访问权限」=库存竞争耗尽伪装（非权限）；热门卡需 snipe.py 抢号** |
 | `/api/v1/dev/instance/pro/power_on` / `power_off` | POST | 同上（power_off 为预算保全操作，审批流程应预授权） |
 | `/api/v1/dev/instance/pro/release` | POST | 同上；释放前必须先关机 |
 | `/api/v1/dev/instance/pro/image/save` | POST | 同上 |
@@ -404,19 +405,17 @@ seat/card/due/batch_id/basis 等治理维度；`approval` 建议保留为选填�
    - **元×1000 口径已两点实证**：① wallet `assets=50000`=控制台 ¥50（÷1000=元，用户侧实证）；
      ② `gpu_stock` 价格筛选二分实测 RTX 4090（neimengDC3）价格带 raw [2077,2085] ≈ **¥2.08/h**，
      与网页市场时价一致（`price_estimate` 已实现该只读询价，basis=actual）。
-     `payg_price` 字段本身因 Pro 创建权限受阻未能直测，按同口径推定（wallet/gpu_stock 均已实证）。
-   - **权限矩阵（当日新实名+新 Token 账号）**：wallet/balance、instance/pro/list、
-     image/private/list、machine/region/gpu_stock（非企业区）只读均 Success；
-     **instance/pro/create 一律 `BadRequest 无当前资源访问权限`**（4090D/v-48g/5090-p × 3 镜像 ×
-     cuda118/124 × 显式 data_center_list 共 8 组合同拒）；弹性部署 deployment 创建/列表同拒
-     （文档：需企业认证）。判定：账号开发者 API 只读已通，**Pro 产品线创建权限未开通**
-     （需控制台开通 Pro/联系客服），弹性部署需企业认证。
-     **第三回合区域矩阵复核（用户情报更正后）**：10 区域 × 24 组合 Pro create 全拒、
-     错误码零区域差异 → 排除区域白名单，坐实账号/产品线级；用户网页侧证内蒙亦不可造、
-     网页可造性区域差异属普通实例产品线（与 Pro 独立）。详见 §3.1 区域矩阵实测。
-     **第六回合定案**：动态扫区+V100 定案矩阵累计 75 次 Pro create 零成功零差异；
-     账号网页可造=北京 A/B+西北 B × V100（动态库存×卡型受限），属普通实例线；
-     **AutoDL API 自动化线定案不可用，转阿里云 ECS 线**（§3.1 第五/六回合定稿块）。
+     `payg_price` 字段本身因 create 库存竞争未开成实例未能直测，按同口径推定（wallet/gpu_stock 均已实证）。
+   - **create 错误码定稿（用户两次确认：账号权限完全够，纯粹供需竞争）**：
+     wallet/balance、instance/pro/list、image/private/list、gpu_stock（非企业区）只读均 Success；
+     **instance/pro/create 被拒 `BadRequest 无当前资源访问权限` = 库存竞争耗尽的误导性错误码
+     （非权限、非白名单）**。此前"区域白名单/账号 Pro 权限未开通"推断作废。
+     实测 75 次 create 被拒（r3 矩阵 24+r4 V100 15+r5 动态扫区 14+r6 V100 定案 36）=
+     热门卡放号窗口极短/Pro 池独立于 elastic gpu_stock 口径的竞争证据；
+     elastic idle>0 不等于 Pro 池有号。**AutoDL 热门卡需抢号：`scripts/cloudgpu/snipe.py`**
+     （轮询 gpu_stock 30-60s→idle>0 立即 create→保底卡有货先开→预算到点退出→超价自动释放）。
+     区域可造性=动态库存函数（网页侧实证西北 B 转可造）；账号网页可造组合随库存浮动
+     （北京 A/B+西北 B × V100 档实证）。弹性部署 deployment 创建需企业认证（文档）。
    - **实锤：普通容器实例（非 Pro）无官方 API**（官方对比表"是否支持 API：无"），
      网页会话 token 会话绑定不可用于自动化（用户令禁用）。
    - 旧 Token 失效模式存档：HTTP 200 + `code=AuthorizeFailed, data=null, msg=登录超时，请重新登录`；
@@ -451,6 +450,7 @@ scripts/cloudgpu/
   aliyun.py      # ACS3-HMAC-SHA256 签名 + BSS 余额/账单/实例账单 + ECS 询价/实例（只读）
   tripo.py       # 余额/用量/任务查询（只读）
   tripo_webhook.py # Tripo webhook 接收端（验签+去重+kind=账单落账；--selftest 本机自测）
+  snipe.py       # AutoDL 动态库存抢单（轮询 gpu_stock→idle>0 立即 create；保底卡先开；超价自动释放）
   dashscope.py   # 复用 BSS 客户端，按产品名"百炼"过滤账单
   cli.py         # 统一 CLI 入口（含 audit 子命令）
   audit_check.py # 只读四类校验（见下）
