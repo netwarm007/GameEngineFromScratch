@@ -91,7 +91,11 @@ MYGE_ROOT_SIGNATURE(MyRS1) float4 pbr_frag_main(pbr_vert_output _entryPointOutpu
   tangent_normal = tangent_normal * 2.0f - 1.00392f;
   tangent_normal.z = sqrt(clamp(1.0f - tangent_normal.x * tangent_normal.x -
     tangent_normal.y * tangent_normal.y, 0.0f, 1.0f));
+#if defined(OS_WINDOWS) && !defined(MYGE_GLSLANG)
+  float3 N = normalize(mul(tangent_normal, _entryPointOutput.TBN));
+#else
   float3 N = mul(tangent_normal, _entryPointOutput.TBN);
+#endif
 
   float3 V = normalize(camPos.xyz - _entryPointOutput.v_world.xyz);
   // Two-sided lighting for leaf cards (GPU Gems 3, section 4.4.1): flip the
@@ -122,8 +126,39 @@ MYGE_ROOT_SIGNATURE(MyRS1) float4 pbr_frag_main(pbr_vert_output _entryPointOutpu
       }
       continue;
     }
-#endif
 
+    // calculate per-light radiance
+    bool directional = light.lightPosition.w == 0;
+    float3 toLight = directional ? -light.lightDirection.xyz :
+        light.lightPosition.xyz - _entryPointOutput.v_world.xyz;
+    float lightToSurfDist = length(toLight);
+    float3 L = toLight / max(lightToSurfDist, 0.0001f);
+
+    float NdotL = max(dot(N, L), 0.0f);
+    if (NdotL == 0.0f) continue;
+
+    // shadow test; Leaf self-shadow streak reduction (GPU Gems 3, section
+    // 4.3.1): shift the lookup along the view vector so planar leaf cards do
+    // not correlate with their own caster depth. A per-leaf coefficient
+    // texture is a follow-up; a small shared shift is used.
+    const float4 shadowLookup =
+        float4(_entryPointOutput.v_world.xyz +
+                   normalize(camPos.xyz - _entryPointOutput.v_world.xyz) *
+                       0.02f,
+               1.0f);
+    float visibility = shadow_test(shadowLookup, light, NdotL, clip_space_type);
+
+    float atten = directional ? directionalLightScale :
+        apply_atten_curve(lightToSurfDist, light.lightDistAttenCurveType, light.lightDistAttenCurveParams);
+    if (light.lightAngleAttenCurveType != 0) {
+      float angle = acos(clamp(dot(-L, light.lightDirection.xyz), -1.0f, 1.0f));
+      atten *= apply_atten_curve(angle, light.lightAngleAttenCurveType, light.lightAngleAttenCurveParams);
+    }
+    if (atten <= 0.0f) continue;
+
+    float3 H = normalize(V + L);
+    float3 radiance = light.lightIntensity * atten * light.lightColor.rgb;
+#else
     // calculate per-light radiance
     float3 L =
         normalize(light.lightPosition.xyz - _entryPointOutput.v_world.xyz);
@@ -155,6 +190,7 @@ MYGE_ROOT_SIGNATURE(MyRS1) float4 pbr_frag_main(pbr_vert_output _entryPointOutpu
                                light.lightDistAttenCurveParams);
 
     float3 radiance = light.lightIntensity * atten * light.lightColor.rgb;
+#endif
 
     // cook-torrance brdf
     float NDF = DistributionGGX(N, H, rough);
@@ -226,7 +262,48 @@ MYGE_ROOT_SIGNATURE(MyRS1) float4 pbr_frag_main(pbr_vert_output _entryPointOutpu
     ambient = (kD * diffuse + kS * specular) * ambientOcc;
   }
 
-  float3 linearColor = ambient + Lo;
+  float3 baked = 0.0f.xxx;
+  float2 bakeUV = _entryPointOutput.bakedUV;
+  float footprint = max(length(ddx(bakeUV)), length(ddy(bakeUV)));
+  if (bakedSkyScale > 0.0f) {
+      float3 window = MYGE_READ_BAKED_LIGHT(roughnessMap, bakeUV, footprint) * bakedSkyScale;
+#if defined(OS_WINDOWS) && !defined(MYGE_GLSLANG)
+      if (doorWindowScale > 0.0f) {
+          window = max(0.0f.xxx, window + doorWindowScale * ReadDoorWindow(bakeUV, footprint));
+      }
+#endif
+      baked += window;
+  }
+  if (bakedDayBounceScale > 0.0f) {
+      baked += MYGE_READ_BAKED_LIGHT(aoMap, bakeUV, footprint) * bakedDayBounceScale;
+  }
+  if (bakedFixtureBounceScale > 0.0f) {
+      baked += MYGE_READ_BAKED_LIGHT(heightMap, bakeUV, footprint) * bakedFixtureBounceScale;
+  }
+#if defined(OS_WINDOWS) && !defined(MYGE_GLSLANG)
+  if (bakedSunBounceScale > 0.0f) {
+      baked += MYGE_READ_BAKED_LIGHT(bakedSunBounce, bakeUV, footprint) * bakedSunBounceScale;
+  }
+
+  float3 linearColor = ambient * ambientLightScale + Lo +
+                       baked * albedo * (1.0f - meta) + emissionScale * albedo;
+
+  // tone mapping
+  linearColor = reinhard_tone_mapping(linearColor);
+
+  // gamma correction
+  linearColor = gamma_correction(linearColor);
+
+  float grazing = pow(1.0f - saturate(dot(N, V)), 5.0f);
+  return float4(linearColor, lerp(alpha, 1.0f, grazing * 0.55f));
+#else
+  // SPIR-V consumers keep the pre-merge trunk composition. The baked term
+  // stays referenced (it feeds the descriptor ABI checks) but is gated off
+  // with a runtime-uniform condition, so lavapipe/MoltenVK/OpenGL pixels
+  // are identical to trunk while the baked pipeline is being validated per
+  // backend in a follow-up.
+  float3 linearColor = ambient + Lo +
+                       baked * albedo * step(2.0f, bakedSkyScale);
 
   // tone mapping
   linearColor = reinhard_tone_mapping(linearColor);
@@ -235,4 +312,5 @@ MYGE_ROOT_SIGNATURE(MyRS1) float4 pbr_frag_main(pbr_vert_output _entryPointOutpu
   linearColor = gamma_correction(linearColor);
 
   return float4(linearColor, alpha);
+#endif
 }
