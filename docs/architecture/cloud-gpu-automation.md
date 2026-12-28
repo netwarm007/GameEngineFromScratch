@@ -43,7 +43,8 @@
 - 端点（详见 §5 接入清单）：`/api/v1/dev/instance/pro/{create,snapshot,status,list,power_on,power_off,release,image/save,image/private/list}`、`/api/v1/dev/wallet/balance`。
 - 余额响应：`assets`（余额）/`accumulate`（累计消费）/`voucher_balance`（代金券），**整数 ÷1000 = 元**。
 - 价格：实例详情 `payg_price`/`origin_pay_price`（折后/折前按量价；按 wallet 同口径推测为元×1000，
-  待实测确认）；弹性部署 `gpu_stock` 支持 `price_from/price_to`（明确 元×1000）。
+  待实测确认——D55 趟 2026-12-28 实测被 token `AuthorizeFailed` 阻断，未开成实例，单位仍未确认）；
+  弹性部署 `gpu_stock` 支持 `price_from/price_to`（明确 元×1000）。
 - 计费方式：API 创建**仅按量**（payg）；开机计费、关机停止，整点+关机时扣费，精确到秒。
 - ComfyUI 镜像：Pro API 附录公共镜像只有 PyTorch/TF/Miniconda/TensorRT 基础镜像，**无官方 ComfyUI 公共镜像**；
   社区有 AutoDL.Art 发布的 ComfyUI 镜像（例：<https://github.com/616tree/comfyui-autodl>，PyTorch 2.8/CUDA 12.8）。
@@ -357,10 +358,22 @@ seat/card/due/batch_id/basis 等治理维度；`approval` 建议保留为选填�
 ## 10. 遗留问题
 
 1. AutoDL `payg_price` 单位（推测元×1000）与逐条账单缺口：需实测/问客服；审计暂用 accumulate 差分。
+   **D55 趟实测记录（2026-12-28）**：开发者 Token（ES256 JWT 完整、`aud=develop_api`、当日新签发、无 `exp`）
+   对 v1 全部只读端点返回 HTTP 200 + `code=AuthorizeFailed, data=null, msg=登录超时，请重新登录`
+   （raw/Bearer 前缀/浏览器 UA/空 body/curl 官方示例均同；`/api/v2/` 路径不存在，nginx 405）。
+   判定为服务端失效（重新生成/会话轮换），需控制台重发 Token 后再测。骨架已修：所有只读调用
+   校验 `code=="Success"`，业务错误显式抛 `RuntimeError(code/msg/request_id)`，不再把 `data=null` 当成功解析。
 2. 矩池云"查询余量"端点未公开、http/https 口径冲突、Beta Token 人工发放——接入前需客服确认三项。
 3. 百炼在 BSS 的 ProductCode 具体取值待首份真实账单确认（骨架按 ProductName 匹配并回读 Code）。
 4. 台账 `kind:"实例"` 扩展值与生命周期行 cost=0 口径：待司需确认措辞（不影响字段结构）。
-5. Tripo Webhook 接收端本期未部署（需公网 HTTPS 端点）；暂以轮询 usage/balance 替代。
+   D55 趟派工令（2026-12-28）新增 `kind:"账单"`（平台账单/webhook 行），已入 `LEDGER_KINDS`。
+5. Tripo Webhook 接收端：**已实现** `scripts/cloudgpu/tripo_webhook.py`（stdlib：HMAC-SHA256 验签
+   `t=<unix>,v1=<hex>` ±300s 时间窗 + 常量时间比较、`Tripo-Webhook-Delivery` 去重、
+   `task.completed(success)` 落台账 `kind=账单` 含 `cost_amount/currency/credits_consumed`，basis=actual；
+   `--selftest` 合成签名载荷自测通过：验签/去重/时间窗/落账四项）。**真实投递未验证**：端点只能在
+   Tripo 控制台配置（设置→Webhooks，无注册 API；签名密钥 `whsec_…` 仅显示一次），且需公网 HTTPS URL——
+   本机在 NAT 后不可达，**需公网 IP 实例侧接收**（或隧道）。D55 趟以 `GET /v3/account/usage` 轮询回填
+   一行 `kind=账单`（animate_rig ¥1.75/25 积分，actual）验证 cost_amount/currency 落账路径。
 6. 周期汇总 envelope 的投递通道（通道 A 信封格式）待与司需/司库定稿。
 
 ## 11. 骨架清单与用法
@@ -372,6 +385,7 @@ scripts/cloudgpu/
   matpool.py     # 任务详情/统计/列表（只读）；余额端点未公开→Unsupported
   aliyun.py      # ACS3-HMAC-SHA256 签名 + BSS 余额/账单/实例账单 + ECS 询价/实例（只读）
   tripo.py       # 余额/用量/任务查询（只读）
+  tripo_webhook.py # Tripo webhook 接收端（验签+去重+kind=账单落账；--selftest 本机自测）
   dashscope.py   # 复用 BSS 客户端，按产品名"百炼"过滤账单
   cli.py         # 统一 CLI 入口（含 audit 子命令）
   audit_check.py # 只读四类校验（见下）
@@ -384,6 +398,7 @@ $env:ALIBABA_CLOUD_ACCESS_KEY_ID=…; $env:ALIBABA_CLOUD_ACCESS_KEY_SECRET=…
 python scripts/cloudgpu/cli.py tripo balance
 python scripts/cloudgpu/cli.py aliyun billing --cycle 2026-12
 python scripts/cloudgpu/cli.py autodl list
+python scripts/cloudgpu/tripo_webhook.py --selftest   # 无需凭据；真实运行需 TRIPO_WEBHOOK_SECRET + 公网 HTTPS
 python scripts/cloudgpu/audit_check.py --ledger build-nprcheck/s15/ledger.jsonl --artifacts-root build-nprcheck
 ```
 

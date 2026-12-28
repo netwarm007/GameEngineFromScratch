@@ -1,6 +1,8 @@
 # StableGen 工具链逐项权重许可审计
 
 > **证据面受限**（司需 seq891/892 批注）：HF 取证经 hf-mirror.com 镜像（主站不可达）、Bria FIBO gated 未读原文、StableDelight 无独立 LICENSE 文件。**云 GPU 实例可用时须用 HF 主站复核一次**；复核前本文不当终局结论用。
+>
+> **D55 趟复核尝试（2026-12-28）**：本机直连 huggingface.co 超时不可达（20s timeout，连接失败），hf-mirror.com 正常（200）。AutoDL 实例因开发者 Token 服务端失效（AuthorizeFailed）未开成，**主站复核仍未执行，横幅维持不收窄**。当日经镜像 API 复查三模型卡 license 字段与本文一致：microsoft/TRELLIS.2-4B=`mit`（sha af44b45f）、huawei-bayerlab/marigold-v2-0=`apache-2.0`（sha cdf9810f）、Qwen/Qwen-Image-Edit-2509=`apache-2.0`（sha d3968ef9）。主站复核待 Token 重发、实例可用后补做。
 
 - 日期：2026-12-28
 - 审计对象：[StableGen](https://github.com/sakalond/StableGen)（GPL-3.0 Blender 插件，经 ComfyUI 调用多模型做 3D 生成/贴图/绑骨）
@@ -164,7 +166,7 @@
 
 ## 13. 缺口与不确定性
 
-- huggingface.co 直连在本机网络不可达（DNS/TLS 失败），全部 HF 证据经 **hf-mirror.com** 读取原始文件/API；镜像与主站内容一致，但严格意义上应以主站可访问时复核一次（URL 均已给出主站形式）。
+- huggingface.co 直连在本机网络不可达（DNS/TLS 失败），全部 HF 证据经 **hf-mirror.com** 读取原始文件/API；镜像与主站内容一致，但严格意义上应以主站可访问时复核一次（URL 均已给出主站形式）。2026-12-28 D55 趟复核尝试：本机主站仍超时不可达，云实例未开成（AutoDL Token 失效），主站复核顺延；当日镜像复查 TRELLIS.2-4B/marigold-v2-0/Qwen-Image-Edit-2509 license 字段无变化（见横幅注）。
 - `briaai/Fibo-2.0-edit-turbo` 为 gated 仓库，模型卡正文无法读取；其非商业定性依据 StableGen README/installer 标注 + HF API `license_name: bria-fibo`，未读到 Bria 许可原文。
 - StableDelight 的 YOSO 权重谱系（是否由 SD 系初始化）模型卡未披露；以 HF `apache-2.0` 声明为准。
 - Marigold v1.1 仓库 LICENSE-MODEL.txt 的 Attachment A 为占位符，实际限制以 HF `openrail++` 标准文本为准。

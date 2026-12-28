@@ -10,7 +10,14 @@ Docs:
 Auth: header Authorization: <developer token>  (console → 账号 → 设置 → 开发者Token)
 Env:  AUTODL_TOKEN
 Money units: wallet integers are 元*1000 (divide by 1000). payg_price in instance
-snapshot is assumed same convention (待实测确认, design doc §10).
+snapshot is assumed same convention (待实测确认, design doc §10；D55 趟 2026-12-28
+实测被 token AuthorizeFailed 阻断，未能确认).
+
+Failure mode (D55 趟实测 2026-12-28): AutoDL returns HTTP 200 with
+{"code": "AuthorizeFailed", "data": null, "msg": "登录超时，请重新登录"} when the
+developer token is invalid/revoked server-side. All read calls therefore check
+code=="Success" and raise RuntimeError with code/msg/request_id instead of
+parsing data=null (the old balance() crashed / yielded None on that path).
 """
 
 from common import (ProviderAdapter, ApprovalRequired, UnsupportedByProvider,
@@ -36,11 +43,22 @@ class AutoDLAdapter(ProviderAdapter):
         # AutoDL documents GET with a JSON request body (snapshot/status).
         return http_json(HOST + path, "GET", self._headers(), json_body=body or {})
 
+    @staticmethod
+    def _check(raw):
+        """Business errors arrive as HTTP 200 + code!=Success (often data=null).
+        Surface them as RuntimeError; return the data object on success."""
+        code = raw.get("code") if isinstance(raw, dict) else None
+        if code != "Success":
+            msg = raw.get("msg", "") if isinstance(raw, dict) else str(raw)[:200]
+            rid = raw.get("request_id", "") if isinstance(raw, dict) else ""
+            raise RuntimeError(f"autodl API code={code}: {msg} (request_id={rid})")
+        return raw.get("data")
+
     # ---- read-only ----
     def balance(self):
         """POST /api/v1/dev/wallet/balance — assets/accumulate/voucher_balance ÷1000 = 元."""
         raw = self._post("/api/v1/dev/wallet/balance")
-        d = raw.get("data", {})
+        d = self._check(raw) or {}
         return {"provider": self.name,
                 "available": d.get("assets", 0) / 1000.0,
                 "accumulated_spend": d.get("accumulate", 0) / 1000.0,
@@ -49,23 +67,31 @@ class AutoDLAdapter(ProviderAdapter):
 
     def list_instances(self, page_index=1, page_size=50):
         """POST /api/v1/dev/instance/pro/list"""
-        return self._post("/api/v1/dev/instance/pro/list",
-                          {"page_index": page_index, "page_size": page_size})
+        raw = self._post("/api/v1/dev/instance/pro/list",
+                         {"page_index": page_index, "page_size": page_size})
+        self._check(raw)
+        return raw
 
     def status(self, resource_id=None):
         """GET /api/v1/dev/instance/pro/status (single) or list (all)."""
         if resource_id is None:
             return self.list_instances()
-        return self._get("/api/v1/dev/instance/pro/status", {"instance_uuid": resource_id})
+        raw = self._get("/api/v1/dev/instance/pro/status", {"instance_uuid": resource_id})
+        self._check(raw)
+        return raw
 
     def snapshot(self, instance_uuid):
         """GET /api/v1/dev/instance/pro/snapshot — details incl. payg_price, ssh info."""
-        return self._get("/api/v1/dev/instance/pro/snapshot", {"instance_uuid": instance_uuid})
+        raw = self._get("/api/v1/dev/instance/pro/snapshot", {"instance_uuid": instance_uuid})
+        self._check(raw)
+        return raw
 
     def list_images(self, page_index=1, page_size=50):
         """POST /api/v1/dev/instance/pro/image/private/list — ComfyUI 环境存私有镜像后在此复用."""
-        return self._post("/api/v1/dev/instance/pro/image/private/list",
-                          {"page_index": page_index, "page_size": page_size})
+        raw = self._post("/api/v1/dev/instance/pro/image/private/list",
+                         {"page_index": page_index, "page_size": page_size})
+        self._check(raw)
+        return raw
 
     def price_estimate(self, spec):
         """Existing instance: snapshot payg_price (元*1000, 待实测确认).
@@ -76,7 +102,7 @@ class AutoDLAdapter(ProviderAdapter):
                 "autodl: 新规格询价需弹性部署 API（企业认证）/api/v1/dev/machine/region/gpu_stock。"
                 "见 https://docs.autodl.com/api/esd_api_doc.md")
         raw = self.snapshot(iid)
-        d = raw.get("data", {})
+        d = raw.get("data") or {}
         return {"hourly_cny": d.get("payg_price", 0) / 1000.0, "basis": "actual",
                 "source": "instance/pro/snapshot.payg_price", "raw": raw}
 

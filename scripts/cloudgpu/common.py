@@ -36,7 +36,9 @@ LEDGER_REQUIRED_FIELDS = (
     "batch_id",         # groups one experiment
     "basis",            # "actual" | "estimate"
 )
-LEDGER_KINDS = ("生成", "贴图", "rig", "推理", "实例")  # "实例" = lifecycle lines (extension pending 司需 wording确认)
+# "实例" = lifecycle lines; "账单" = platform billing/webhook lines (D55 趟派工令
+# 2026-12-28: webhook cost_amount/currency 落 kind=账单). Wording确认 still pending 司需 (§10.4).
+LEDGER_KINDS = ("生成", "贴图", "rig", "推理", "实例", "账单")
 LEDGER_BASES = ("actual", "estimate")
 PROVIDERS = ("autodl", "matpool", "aliyun", "tripo", "dashscope")
 
