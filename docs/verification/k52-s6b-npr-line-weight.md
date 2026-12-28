@@ -230,21 +230,27 @@ passes on this host.
 
 ## CI status
 
-**Not verified yet.** The branch is pushed and PR #150 is open, but no CircleCI pipeline
-was created for it: the push webhook produced zero pipelines for `agents/k52-s6b`
-(`GET /project/gh/netwarm007/GameEngineFromScratch/pipeline?branch=agents/k52-s6b` →
-`items: []`, and `check-runs` for the head is empty while the Codecov check suite is
-queued, so GitHub delivery itself worked). An API trigger is not possible from this seat:
-the available CircleCI token is read-only and `POST .../pipeline` returns
-`403 Permission denied`. **Action needed from outside this seat:** start the full-scope
-pipeline for the head revision from the CircleCI UI (or with a token that may trigger),
-then this record's CI section is completed.
+**Verified.** All enabled platforms passed for the pushed head revision
+`a3be98dea8a664b3ed30ecff3e49c46a6594a432`; the per-platform job table, the artifact
+observations and the failure/rerun history are in the revision-specific record
+[a3be98dea…](a3be98dea8a664b3ed30ecff3e49c46a6594a432.md).
 
-Per the project rules the full-scope result on Windows / Linux / macOS for the exact
-revision is the verification gate; local Windows D3D12 evidence (this record) does not
-replace it. Vulkan and Metal paths are compiled but not exercised on this host (the AMD
-driver lacks the surface/swapchain extensions, see the washout evidence, and there is no
-macOS environment).
+- Pipeline `517576ee-1c94-4163-9236-d10c33d31870`, workflow `build-and-test`
+  `4e05134c-4e4a-4b7b-895e-c4beef7d73e2`: `build_windows`, `build_linux`, `build_macos`,
+  `windows_unit_debug` and all 11 `windows_matrix_*` jobs **success**.
+- `windows_regression` failed on its first attempt (`build/` absent in that VM, i.e. the
+  transferred workspace was missing) and **passed** when rerun on the identical revision
+  (workflow `d089fba9-98cf-4428-be4f-8eb31a437a94` → success). Infrastructure, not code.
+- The immediately preceding revision `de8531295f4a…` failed on Linux and macOS because of
+  this seat's own new `OgexParserTest` COLOR_1 assertion (wrong counter base, wrong
+  component index). Locally that case aborts earlier on the pre-existing index-array
+  assertion, so the new assertions never ran before CI exposed them; fixed in `a3be98dea`.
+- Two pushes whose head was an **empty commit** produced no pipeline at all; the branch
+  therefore carries two empty commits (`7d428ccee`, `a0b475750`). Noted for whoever squashes.
+
+Vulkan and Metal paths are compiled but were not exercised on this host (the AMD driver
+lacks the surface/swapchain extensions, see the washout evidence, and there is no macOS
+environment); their coverage is the CI matrix jobs and `build_macos`.
 
 ## Reproducing
 
