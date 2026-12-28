@@ -74,3 +74,24 @@ S6 是**源码工作**（Framework/RHI/shader），需 implementation-approval�
 - **S6b NPR shader 补全+截图对版**（inverted-hull/COLOR_1/normal/NPRConstants+三后端+chamfer 验收）——核心技术风险，需跨后端验证。
 
 视觉验收（引擎截图）先呈用户审再报司需核（用户 22:15 纪律）；非视觉账面/构建直接做。
+
+## 7. S6b 参考资料（网易雷火《二次元描边技术现状和发展》上下篇，用户 12-28 提供）
+
+- 上篇：https://game.academy.163.com/course/careerArticle?course=772
+- 下篇：https://game.academy.163.com/course/careerArticle?course=771
+
+**描边本质**：线条=增强对比、维护遮挡关系；NPR 是 2D 绘画的模拟（追求风格特性，非物理共性）。均匀线宽"毫无风格可言"，美术控制力是核心命题。
+
+**三大技术路线**（对照 S6b 选型）：
+1. **基于模型结构**：Triangle Shell（法线外扩/inverted-hull，GGXrd 系，手游主流）/ GS 折线补绘（米哈游贺甲：硬表面尖锐折线预处理 4 元组 Rect Mesh）/ CPU Freestyle（离线，CG 品质）；
+2. **手绘线条**：贴图内描边（七大罪/赛马娘；斜线必锯齿）→ **本村线**（UV 内线条只走横竖防锯齿，成本 ~3 月/角色，不采用）；
+3. **图像空间检测**：Sobel depth/normal 后处理（二之国/蓝色协议，deferred 向）——线宽难控，近景角色不宜单用。
+
+**对我们直接可抄的工程要点**：
+- **inverted-hull 线宽控制**（=COLOR_1 契约的行业先例）：顶点色/UV mask 调制线宽（发尖渐细）+ z bias 控可见性 + **相机距离自适应**（screen-space 线宽 clamp，远不变细/近不变粗）；
+- **硬边/转角处理**：平滑法线 bake 到切线空间存顶点色；转角变细顶点色控制——**对应 S6b 的 tangent.w 与双法线问题**；第二套法线不随 skin 动的解法=CPU skin 扩展或切线空间烘焙；
+- **二之国内线条**：同 mesh 边缘强度=顶点色 R 通道、跨 mesh 边界=MeshID G 通道、外线=depth 阈值——验证 COLOR_1 单通道线控合理性，且提示可扩 G 通道做**部件间内线**（我们 10 语义件天然有部件 ID）；
+- **蓝色协议组合拳**：外线 depth + 顶点色内线 + 世界法线关节线 + 小件（下巴/嘴/耳/发）单独法线外扩线模型；
+- **业界共识**：角色外线用 Backface/法线外扩、场景/近景补屏幕空间检测；贴图斜线必锯齿→与脸贴花羽化教训同源。
+
+**S6b 实施建议吸收**：npr.vert 倒壳 pass 加 ①COLOR_1.R 线宽调制 ②距离 clamp 自适应 ③发尖/转角渐细；内线条暂不做（贴图已有手绘线，本村线成本否决）；靴伪影引擎实测按"外线 Backface 连续带"预期，Freestyle 式碎片不应复现。
