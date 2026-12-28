@@ -73,7 +73,11 @@ if(OS_WINDOWS)
             "${CMAKE_CURRENT_SOURCE_DIR}/ShadowCoordinatesTest.comp.hlsl"
         VERBATIM)
     add_custom_command(TARGET D3d12ComputeTest PRE_BUILD
-        COMMAND dxc.exe -T cs_6_1 -E main -D LTC_INTEGRATION_TEST=1
+        # -O0: legacy Basic Render Driver returns E_OUTMEMORY from
+        # CreateComputePipelineState for optimized DXIL of this large test
+        # shader (verified against the same BRD adapter locally); unoptimized
+        # DXIL compiles and runs, and float semantics are unchanged.
+        COMMAND dxc.exe -O0 -T cs_6_1 -E main -D LTC_INTEGRATION_TEST=1
             -I "${PROJECT_SOURCE_DIR}" -I "${PROJECT_SOURCE_DIR}/Framework/Common"
             -I "${PROJECT_SOURCE_DIR}/Asset/Shaders/HLSL"
             -Fo "${CMAKE_CURRENT_BINARY_DIR}/LtcBezierIntegralTest.cso"
