@@ -91,7 +91,7 @@ MYGE_ROOT_SIGNATURE(MyRS1) float4 pbr_frag_main(pbr_vert_output _entryPointOutpu
   tangent_normal = tangent_normal * 2.0f - 1.00392f;
   tangent_normal.z = sqrt(clamp(1.0f - tangent_normal.x * tangent_normal.x -
     tangent_normal.y * tangent_normal.y, 0.0f, 1.0f));
-#if defined(OS_WINDOWS) && !defined(MYGE_GLSLANG)
+#if defined(OS_WINDOWS)
   float3 N = normalize(mul(tangent_normal, _entryPointOutput.TBN));
 #else
   float3 N = mul(tangent_normal, _entryPointOutput.TBN);
@@ -112,6 +112,7 @@ MYGE_ROOT_SIGNATURE(MyRS1) float4 pbr_frag_main(pbr_vert_output _entryPointOutpu
   float3 Lo = 0.0f.xxx;
   for (int i = 0; i < numLights; i++) {
     Light light = lights[i];
+#if defined(OS_WINDOWS)
 #if defined(OS_WINDOWS) && !defined(MYGE_GLSLANG)
     if (light.lightType == 3 && ltcAreaLights != 0) {
       float3 diffuseColor = albedo * (1.0f - F0) * (1.0f - meta);
@@ -126,6 +127,7 @@ MYGE_ROOT_SIGNATURE(MyRS1) float4 pbr_frag_main(pbr_vert_output _entryPointOutpu
       }
       continue;
     }
+#endif
 
     // calculate per-light radiance
     bool directional = light.lightPosition.w == 0;
@@ -280,10 +282,12 @@ MYGE_ROOT_SIGNATURE(MyRS1) float4 pbr_frag_main(pbr_vert_output _entryPointOutpu
   if (bakedFixtureBounceScale > 0.0f) {
       baked += MYGE_READ_BAKED_LIGHT(heightMap, bakeUV, footprint) * bakedFixtureBounceScale;
   }
+#if defined(OS_WINDOWS)
 #if defined(OS_WINDOWS) && !defined(MYGE_GLSLANG)
   if (bakedSunBounceScale > 0.0f) {
       baked += MYGE_READ_BAKED_LIGHT(bakedSunBounce, bakeUV, footprint) * bakedSunBounceScale;
   }
+#endif
 
   float3 linearColor = ambient * ambientLightScale + Lo +
                        baked * albedo * (1.0f - meta) + emissionScale * albedo;
@@ -297,11 +301,11 @@ MYGE_ROOT_SIGNATURE(MyRS1) float4 pbr_frag_main(pbr_vert_output _entryPointOutpu
   float grazing = pow(1.0f - saturate(dot(N, V)), 5.0f);
   return float4(linearColor, lerp(alpha, 1.0f, grazing * 0.55f));
 #else
-  // SPIR-V consumers keep the pre-merge trunk composition. The baked term
-  // stays referenced (it feeds the descriptor ABI checks) but is gated off
-  // with a runtime-uniform condition, so lavapipe/MoltenVK/OpenGL pixels
-  // are identical to trunk while the baked pipeline is being validated per
-  // backend in a follow-up.
+  // Non-Windows SPIR-V/MSL consumers keep the pre-merge trunk composition.
+  // The baked term stays referenced (it feeds the descriptor ABI checks) but
+  // is gated off with a runtime-uniform condition, so lavapipe/MoltenVK and
+  // non-Windows OpenGL pixels are identical to trunk while the baked
+  // pipeline is being validated per backend in a follow-up.
   float3 linearColor = ambient + Lo +
                        baked * albedo * step(2.0f, bakedSkyScale);
 
