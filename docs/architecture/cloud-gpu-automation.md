@@ -591,7 +591,11 @@ python scripts/cloudgpu/audit_check.py --ledger build-nprcheck/s15/ledger.jsonl 
 
 - **首趟（冷启动）**：环境 ~30min + 权重 ~40min（~78GB bf16）+ 链 90min + 复核 20min。
   CompShare 4090 ¥2.15/h × 3h ≈ **¥6.5**（若模型库覆盖 TRELLIS.2/Qwen-Edit，权重段可省，
-  降至 ~2h ≈ ¥4.3）；阿里云 L20 ~¥10/h × 3h ≈ ¥30。**成本差 ~4-7 倍**。
+  降至 ~2h ≈ ¥4.3）；阿里云 L20 实测 **¥14.457/h** × 3h ≈ ¥43。**成本差 ~8-10 倍**。
+  **L20 实测定案（2026-12-28，鹅席 DescribePrice）**：gn8is.2xlarge（1×L20 48G）按量
+  时价 ¥14.457/h、4xlarge ¥15.899/h，**沪/杭/京+张家口三区域同价＝全网挂牌无区域差**
+  （省掉日后区域差价询价）；**该账号无竞价/抢占池**（四区域+对照组 ecs.g6 近1h/2h/7d 全 0 行，
+  接口 200 非权限拒）——阿里云 L20 只作 GPU 兜底数据，常态线走 CompShare。
   **D55 实证（2026-12-28）**：CompShare `/model` 库全命中链权重，~78GB 零下载，
   权重段 40min→~0（仅 SkinTokens 1.6GB 补拉）；4090_48G 实测 ¥3.63/h（含盘），
   首趟环境 pip ~20min 为主要冷启动代价。
