@@ -77,3 +77,5 @@ Proprietary
 .circleci/state*.json
 .circleci/impact*.json
 out/
+
+__pycache__/
