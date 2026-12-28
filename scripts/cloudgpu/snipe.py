@@ -27,20 +27,25 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from autodl import AutoDLAdapter
 
 REGIONS = ["westDC3", "westDC2", "beijingDC1", "beijingDC2", "beijingDC3", "beijingDC4",
-           "neimengDC1", "neimengDC3", "foshanDC1", "chongqingDC1", "yangzhouDC1"]
+           "neimengDC1", "neimengDC2", "neimengDC3", "foshanDC1", "chongqingDC1", "yangzhouDC1",
+           "shanghaiDC1"]
 
-# gpu_stock 返回名 → Pro create gpu_spec_uuid 候选（附录+实测候选；错误码=库存伪装，
-# 候选逐个试，成功即止）
+# Pro create 仅支持两区（GPUScout regions.rs PRO_REGIONS，源自控制台 region/list）：
+PRO_REGIONS = ["westDC3", "beijingDC2"]
+
+# gpu_stock 返回名 → Pro create gpu_spec_uuid（**仅 Pro 附录 7 规格**；A800/6000D/V100/
+# 普通 4090-24G 不在 Pro 产品线，属普通实例网页卡，API 不可造——D55 实测定案）。
+# elastic gpu_stock 库存与 Pro 池独立：idle>0 仅作放号参考，create 被拒=Pro 池无号（竞争）。
 SPEC_CANDIDATES = {
-    "RTX 4090": ["4090", "4090D", "4090-p", "v-24g"],
     "RTX 4090D": ["4090D"],
-    "RTX 4090-48GB": ["v-48g"],
-    "V100-32GB": ["v100-32g", "v100", "V100-32GB", "v100-p"],
-    "V100-16GB": ["v100-16g", "v100"],
-    "A100-PCIE-40GB": ["a100-40g", "a100"],
-    "A100-SXM4-80GB": ["a100-80g", "a100"],
     "RTX 5090": ["5090-p"],
+    "RTX 5090 D": ["5090-p"],
     "RTX PRO 6000": ["pro6000-p"],
+    "H800": ["h800"],
+    "RTX 4090-48GB": ["v-48g"],
+    "vGPU-48GB": ["v-48g"],
+    "RTX 4080 SUPER": ["v-32g-p"],
+    "RTX 3090-48GB": ["v-48g-350w"],
 }
 
 
@@ -140,8 +145,8 @@ def finalize(a, args, iid, region, spec, gpu_name):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="AutoDL 动态库存抢单（库存竞争耗尽=错误码伪装）")
-    ap.add_argument("--gpu", default="RTX 4090", help="主目标（gpu_stock 返回名）")
-    ap.add_argument("--fallback-gpu", default="V100-32GB", help="保底卡（有货先开）")
+    ap.add_argument("--gpu", default="RTX 4090D", help="主目标（Pro 附录规格名）")
+    ap.add_argument("--fallback-gpu", default="RTX 5090", help="保底卡（Pro 附录规格名）")
     ap.add_argument("--regions", default=",".join(REGIONS))
     ap.add_argument("--interval", type=int, default=45, help="轮询间隔秒")
     ap.add_argument("--budget-minutes", type=float, default=20.0)
@@ -160,16 +165,16 @@ def main(argv=None):
     deadline = time.time() + args.budget_minutes * 60
     rnd = 0
     log_line(args.log, {"event": "snipe_start", "gpu": args.gpu, "fallback": args.fallback_gpu,
-                        "budget_minutes": args.budget_minutes, "interval": args.interval})
+                        "budget_minutes": args.budget_minutes, "interval": args.interval,
+                        "pro_regions": PRO_REGIONS})
     while time.time() < deadline:
         rnd += 1
         hits = stock_hits(a, regions, args.cuda_from, args.cuda_to)
-        primary = [(r, g[args.gpu]) for r, g in hits.items() if args.gpu in g]
-        fallback = [(r, g[args.fallback_gpu]) for r, g in hits.items() if args.fallback_gpu in g]
+        # elastic 库存仅放号参考；Pro create 只打 PRO_REGIONS（Pro 池独立，无库存 API）
         log_line(args.log, {"event": "round", "round": rnd,
-                            "primary_idle": primary, "fallback_idle": fallback})
-        # 主目标优先抢（按空闲数降序）
-        for r, idle in sorted(primary, key=lambda x: -x[1]):
+                            "elastic_stock_hint": {r: g for r, g in hits.items()
+                                                   if args.gpu in g or args.fallback_gpu in g}})
+        for r in PRO_REGIONS:
             iid, spec = try_create(a, args, r, args.gpu)
             if iid:
                 info = finalize(a, args, iid, r, spec, args.gpu)
@@ -179,8 +184,7 @@ def main(argv=None):
                     log_line(args.log, {"event": "snipe_success", **{k: info[k] for k in
                              ("instance_uuid", "region", "spec", "gpu_name", "hourly_cny", "region_sign")}})
                     return 0
-        # 保底卡有货先开（别为热门卡死等）
-        for r, idle in sorted(fallback, key=lambda x: -x[1]):
+        for r in PRO_REGIONS:
             iid, spec = try_create(a, args, r, args.fallback_gpu)
             if iid:
                 info = finalize(a, args, iid, r, spec, args.fallback_gpu)

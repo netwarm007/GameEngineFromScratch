@@ -94,6 +94,20 @@
     - **抢单策略见 `scripts/cloudgpu/snipe.py`**（D55 交付）：轮询 gpu_stock（30-60s），
       目标卡 idle>0 立即 create，保底卡有货先开（别为热门卡死等），预算到点退出，
       超价自动关机释放。V100 兼容性备查见上（sm70 xformers fallback）。
+  - **第七回合定案（Pro 产品线边界，GPUScout regions.rs 源+官方附录交叉实证）**：
+    - **Pro create 仅两区：westDC3（西北B）/beijingDC2（北京B）**（PRO_REGIONS）；
+      **仅 7 规格：5090-p/4090D/v-48g/v-32g-p/v-48g-350w/pro6000-p/h800**。
+    - **A800/6000D/V100/普通 4090-24G/摩尔线程均不在 Pro 产品线**——属普通容器实例
+      （网页手动），API 不可造。A800 专区=neimengDC2、V100 专区=beijingDC3、
+      摩尔线程专区=shanghaiDC1（区域码探测+GPUScout 实证），但均非 Pro 区。
+    - 此前 84+ 次 create 被拒全解释：非 Pro 区/非 Pro 规格组合=资源不存在（错误码伪装）；
+      合法组合（westDC3/beijingDC2 × 4090D/pro6000-p/5090-p）被拒=Pro 池库存竞争耗尽
+      （elastic gpu_stock 是独立池，其 idle 不代表 Pro 有号；Pro 无库存 API，只能抢）。
+    - **用户报价 A800 ¥5.59/h、6000D ¥6.46/h、5090 ¥2.98/h 均为普通实例网页价**；
+      A800-80GB 实测 elastic 价带 ¥5.88/h（neimengDC2，idle 5）。
+    - **可行路线**：① 混合——用户网页手动开 A800 专区实例（¥5.59/h，4h≈¥22.4）交 SSH，
+      实例内链全自动（推荐，确定性）；② Pro 抢单 4090D/5090-p（snipe.py，仅两 Pro 区，
+      24GB 卡需 fp8 权重变体）；③ 阿里云 ECS 线。
 
 ### 3.2 矩池云 Matpool
 
