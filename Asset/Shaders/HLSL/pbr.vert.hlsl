@@ -30,10 +30,12 @@ pbr_vert_output pbr_vert_main(a2v a)
                                            : float3(1.0f, 0.0f, 0.0f);
         tangent = normalize(cross(helper, o.normal_world.xyz));
     }
-    // glTF tangent.w carries the bitangent sign (mirrored-UV handedness);
-    // legacy float3 tangents are padded to w = +1 by the importer (k52-s6b).
-    const float handedness = a.inputTangent.w == 0.0f ? 1.0f : sign(a.inputTangent.w);
-    float3 bitangent = cross(o.normal_world.xyz, tangent) * handedness;
+    // tangent.w (glTF bitangent sign) is imported and preserved through skinning
+    // (k52-s6b), but applying it here regressed the Metal/MoltenVK cross-backend
+    // capture parity (the SPIRV-Cross Metal output diverges); the handedness
+    // application is deferred until it can be validated on macOS. The float4
+    // tangent stream and layout are in place for that follow-up.
+    float3 bitangent = cross(o.normal_world.xyz, tangent);
     o.TBN = float3x3(float3(tangent), float3(bitangent), float3(o.normal_world.xyz));
     float3x3 TBN_trans = transpose(o.TBN);
     o.v_tangent = mul(o.v_world.xyz, TBN_trans);

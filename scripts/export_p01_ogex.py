@@ -13,6 +13,26 @@ GLB = os.path.join(ROOT, "Asset/Characters/p01/mesh/p01.glb")
 NO_COLOR1 = "--no-color1" in sys.argv
 NO_ANIM = "--no-anim" in sys.argv
 NPR = "--npr" in sys.argv
+
+
+def _argvec(name, default):
+    for _i, _a in enumerate(sys.argv):
+        if _a == name and _i + 1 < len(sys.argv):
+            return [float(x) for x in sys.argv[_i + 1].split(",")]
+    return default
+
+
+def _argfloat(name, default):
+    for _i, _a in enumerate(sys.argv):
+        if _a == name and _i + 1 < len(sys.argv):
+            return float(sys.argv[_i + 1])
+    return default
+
+
+# Camera overrides for view calibration (front/side/back/head close-up).
+CAM_LOC = _argvec("--cam-loc", [3.5, 0.0, 0.9])
+CAM_TARGET = _argvec("--cam-target", [0.0, 0.0, 0.85])
+CAM_FOV = _argfloat("--cam-fov", 0.5)
 _outname = "p01.ogex"
 if NO_COLOR1 and NO_ANIM:
     _outname = "p01_noc1_noanim.ogex"
@@ -452,18 +472,18 @@ W('\t\t{')
 W('\t\t\t{1.0, 0.0, 0.0, 0.0,')
 W('\t\t\t 0.0, 1.0, 0.0, 0.0,')
 W('\t\t\t 0.0, 0.0, 1.0, 0.0,')
-W('\t\t\t 3.5, 0.0, 0.9, 1.0}')
+W('\t\t\t %.6f, %.6f, %.6f, 1.0}' % (CAM_LOC[0], CAM_LOC[1], CAM_LOC[2]))
 W('\t\t}')
 W('\t}')
 W('\tExtension (applic = "MyGameEngine", type = "camera_target")')
 W('\t{')
-W('\t\tfloat[3] {{0.0, 0.0, 0.85}}')
+W('\t\tfloat[3] {{%.6f, %.6f, %.6f}}' % (CAM_TARGET[0], CAM_TARGET[1], CAM_TARGET[2]))
 W('\t}')
 W('}')
 W('')
 W('CameraObject $p01camobj')
 W('{')
-W('\tParam (attrib = "fov") {float {0.5}}')
+W('\tParam (attrib = "fov") {float {%.6f}}' % CAM_FOV)
 W('\tParam (attrib = "near") {float {0.1}}')
 W('\tParam (attrib = "far") {float {100.0}}')
 W('}')
