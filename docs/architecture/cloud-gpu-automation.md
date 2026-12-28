@@ -367,14 +367,21 @@ seat/card/due/batch_id/basis 等治理维度；`approval` 建议保留为选填�
 3. 百炼在 BSS 的 ProductCode 具体取值待首份真实账单确认（骨架按 ProductName 匹配并回读 Code）。
 4. 台账 `kind:"实例"` 扩展值与生命周期行 cost=0 口径：待司需确认措辞（不影响字段结构）。
    D55 趟派工令（2026-12-28）新增 `kind:"账单"`（平台账单/webhook 行），已入 `LEDGER_KINDS`。
-5. Tripo Webhook 接收端：**已实现** `scripts/cloudgpu/tripo_webhook.py`（stdlib：HMAC-SHA256 验签
+5. **AutoDL 双 Token 体系（2026-12-28 社区实证补充，autodl-cli/ComputeCube/autodl_control 三源交叉）**：
+   - **开发者 Token**（控制台→账号→设置→开发者 Token，`aud=develop_api` JWT，长期有效）：官方开放 API 只覆盖 **余额（/api/v1/dev/wallet/balance）/ NFS / 容器实例 Pro / 弹性部署**。社区 2026-12-24 实测开发者 Token 对 balance 端点返 Success，但**对普通按量实例的市场/网页端点（/api/v1/user/machine/list、/api/v1/instance）返 AuthorizeFailed**——普通按量容器实例无官方 API，需**网页登录 Token**。
+   - **网页登录 Token**（浏览器 localStorage.token，与登录会话绑定，重登即作废旧 token，约 60 天）：可操作普通容器实例（网页内部接口），但**会话绑定特性不适合无人值守自动化**（重登=静默断链，与值守持久性冲突）。
+   - **弹性部署（ESD）= 企业认证功能**，非本线目标。
+   - 官方 API 前提=**账号完成实名认证（个人或企业）**；未实名时 dev 端点亦可能拒。
+   - 我方 D55 趟 dev 端点全拒（token 为真开发者 JWT）→ 首要嫌疑=**实名认证未完成**，次为 token 被重置。复核路径：控制台完成实名→重生成开发者 Token→`wallet/balance` 冒烟。
+   - **自动化含义**：若实名后 dev API 仍不覆盖我们所需的普通按量 4090 实例，AutoDL 自动化只剩两条腿——(a) 网页登录 Token 方案（脆弱，重登失效）；(b) 改走 **阿里云 GPU ECS**（STS 已授小企鹅，全生命周期官方 API）为主力，AutoDL 降级为手动备用。D55 续趟按此优先级。
+6. Tripo Webhook 接收端：**已实现** `scripts/cloudgpu/tripo_webhook.py`（stdlib：HMAC-SHA256 验签
    `t=<unix>,v1=<hex>` ±300s 时间窗 + 常量时间比较、`Tripo-Webhook-Delivery` 去重、
    `task.completed(success)` 落台账 `kind=账单` 含 `cost_amount/currency/credits_consumed`，basis=actual；
    `--selftest` 合成签名载荷自测通过：验签/去重/时间窗/落账四项）。**真实投递未验证**：端点只能在
    Tripo 控制台配置（设置→Webhooks，无注册 API；签名密钥 `whsec_…` 仅显示一次），且需公网 HTTPS URL——
    本机在 NAT 后不可达，**需公网 IP 实例侧接收**（或隧道）。D55 趟以 `GET /v3/account/usage` 轮询回填
    一行 `kind=账单`（animate_rig ¥1.75/25 积分，actual）验证 cost_amount/currency 落账路径。
-6. 周期汇总 envelope 的投递通道（通道 A 信封格式）待与司需/司库定稿。
+7. 周期汇总 envelope 的投递通道（通道 A 信封格式）待与司需/司库定稿。
 
 ## 11. 骨架清单与用法
 
