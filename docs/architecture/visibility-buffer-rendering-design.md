@@ -31,8 +31,14 @@ Related work:
    fetch the triangle's vertices, reconstruct perspective-correct attributes
    with derivatives, evaluate the material, write the same G-buffer layout the
    K-33 deferred path defines.
-3. A **Lighting pass** (compute) consumes the GBuffer, unchanged from the K-33
-   deferred lighting design.
+3. A **Lighting pass** (compute) consumes the GBuffer as a **buffer/UAV
+   product per the K-48 global resource decisions**
+   (`render-global-resource-constraints.md`, D-A route 3 and D-C): the
+   material pass writes GBuffer data through UAV buffers rather than extra
+   color attachments or new SRV slots, and any depth read in the visibility
+   pipeline aliases t11 under the t11 one-purpose-per-pass hard rule — the
+   implementation PR must declare which phase (write or read) claims t11 and
+   commit the alias together with its binding code.
 4. The Visibility path must be selectable at run time (forward / deferred /
    visibility) with the existing frame-boundary and session-reconstruction
    invariants, and must keep forward as the compatibility mode.

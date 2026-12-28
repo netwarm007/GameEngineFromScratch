@@ -119,6 +119,8 @@ backend source, not assumed:
    Vulkan pipeline layout binds exactly 12 sampled images
    (`RHI/Vulkan/VulkanPipelineStateManager.cpp:175-176`). A thirteenth is
    possible but is a declared change to every backend, not a free slot.
+   Resolved by the merged K-48 decision (D-A): no thirteenth slot — the
+   interior set grows as extra layers inside `t10` (see 2.3 Slots).
 
 ### 1.3 What is offline today, and must stay labelled offline
 
@@ -283,44 +285,54 @@ Nothing in this table exists yet; these are the proposed values.
   which is also why K-44 section 10 requires **authored** levels rather than a driver
   `GenerateMipmaps`. Widen only if the visual gate demands it. This requires
   closing gaps 1.2-3 and 1.2-4 first.
-- **Layout.** A new `TextureCubeArray` (`Framework/Common/cbuffer.h:218-219`)
-  with **`size = 2 x probe count`**: cube layer `2i` is probe `i`'s prefiltered
-  radiance chain and cube layer `2i + 1` is the same probe's irradiance. Each
-  probe therefore occupies two cubes, and radiance and irradiance are separate
-  **layers**, never the same cube's mip 0 and mip 1. That split is required by
-  K-44's hazard H-K40 (section 4 row 3): the existing loader's irradiance-is-mip-1
-  arrangement is an accident of `slice = i % 6, mip = i / 6` with an asserted
-  half resolution (`RHI/D3d/D3d12GraphicsManager.cpp:645-655`), and inheriting it
-  would import a resolution coupling a capture does not need. The interior set is
-  also never packed into `frame.skybox`, whose sampling site is global
-  (`Asset/Shaders/HLSL/pbr.frag.hlsl:128`) and would therefore overwrite the
-  exterior irradiance term for every material in the scene.
-- **Slots.** `interiorProbe` at `t12`, appended to `global_textures`
-  (`cbuffer.h:230-234`) and to the `REGISTER` block (`:242-258`). This is a
-  genuine widening, not a free slot: `SRV(t0, numDescriptors = 12)` (`:275`),
-  the Vulkan `texture < 12` binding loop
-  (`RHI/Vulkan/VulkanPipelineStateManager.cpp:175-176`) and the Vulkan per-draw
-  pool of `12 * block` sampled images (`RHI/Vulkan/VulkanGraphicsRendering.cpp:618-622`)
-  all move together, and the D3D12 per-draw array is a fixed 12-entry list
-  (`RHI/D3d/D3d12GraphicsManager.cpp:955-961`). K-44's
-  stated consequence is accepted as the cost driver here: *"the binding budget,
-  not the algorithm, is the expensive part"* (section 1 consequence 1). **Prefer an alias
-  first.** K-33 already demonstrated the cheaper route - it obtained its two
-  extra sampled textures by binding over `aoMap` and `heightMap`, slots no
-  compiled shader samples (section 3.4) - so K45.4 must first check whether an
-  unsampled slot exists for the interior array and widen `t12` only if none does.
-  A WebAssembly `Texture2DArray` variant is mandatory because `cubeShadowMap` and
-  `skybox` already carry one (`cbuffer.h:251-253`) and K-44 E8 records that WASM
-  has no cube type at all, so the interior array needs the same hand-written face
-  selection.
-- **When the slot decision is made.** Not now. K-44's own sequencing closes with
-  item 6: decide the E3 slot growth and the E4 per-draw channel *"then"*, informed
-  by measured VRAM and ALU numbers, *"because that decision is shared with the
-  rest of the engine (K-33/K-43 material work will want the same slots)"*. This
-  plan therefore treats 2.3's binding route as an **open choice between alias and
-  widening, deferred to the end of K45.3**, and puts the measurement it needs into
-  criteria 2 and 5 rather than pre-committing. K-33's `t4`/`t5` alias precedent
-  (3.4) is the current evidence that the cheaper route usually exists.
+- **Layout.** Per the K-48 global resource decisions (merged 2026-12-28,
+  `render-global-resource-constraints.md` D-A row t10), the interior set is
+  **not a new binding and not a standalone array**: it rides the existing
+  `frame.skybox` `TextureCubeArray` at `t10` as **appended cube layers**
+  beyond the loader's current packing. Within that array the original
+  discipline stands: **`size = 2 x probe count`** pairs — cube layer `2i` is
+  probe `i`'s prefiltered radiance chain and cube layer `2i + 1` is the same
+  probe's irradiance; radiance and irradiance are separate **layers**, never
+  the same cube's mip 0 and mip 1 (K-44 hazard H-K40: the loader's
+  irradiance-is-mip-1 arrangement is an accident of
+  `slice = i % 6, mip = i / 6` with an asserted half resolution
+  (`RHI/D3d/D3d12GraphicsManager.cpp:645-655`) and must not be inherited by
+  interior layers). The former "never pack into `frame.skybox`" objection
+  assumed unconditional global sampling of layers 0/1
+  (`Asset/Shaders/HLSL/pbr.frag.hlsl:128`); it is resolved by the per-material
+  base-layer selection below (K-48 D-B material-carrying block, budget slot
+  (3)), not by a new slot.
+- **Slots (original sketch, superseded below).** The plan initially assumed an
+  `interiorProbe` array at a new `t12`, appended to `global_textures`
+  (`cbuffer.h:230-234`) and the `REGISTER` block (`:242-258`) — a genuine
+  widening, since `SRV(t0, numDescriptors = 12)` (`:275`), the Vulkan
+  `texture < 12` binding loop
+  (`RHI/Vulkan/VulkanPipelineStateManager.cpp:175-176`), the Vulkan per-draw
+  pool of `12 * block` sampled images
+  (`RHI/Vulkan/VulkanGraphicsRendering.cpp:618-622`) and the D3D12 fixed
+  12-entry per-draw array (`RHI/D3d/D3d12GraphicsManager.cpp:955-961`) would
+  all have to move together. K-44's consequence was accepted as the cost
+  driver: *"the binding budget, not the algorithm, is the expensive part."*
+  A WebAssembly `Texture2DArray` variant stays mandatory either way, because
+  `cubeShadowMap` and `skybox` already carry one (`cbuffer.h:251-253`) and
+  K-44 E8 records that WASM has no cube type at all, so the interior layers
+  need the same hand-written face selection.
+- **Slots — decided by K-48 (no widening).** The `t12` sketch above is
+  superseded: K-48 D-A froze the twelve-slot contract across backends and
+  assigned the interior set to **route 1 (array growth) inside `t10`**, with
+  the per-material base-layer index carried through the b12 material CBV
+  table under D-B budget slot (3) (N is pinned at 6; interior style block is
+  one of the six). No `numDescriptors` change, no Vulkan loop/pool edit, no
+  D3D12 12-entry array widening is part of this plan anymore; if measured
+  VRAM or layer budgets ever exceed what `t10` growth can carry, that is a
+  K-48 revision (N/layers change only there), not a feature-PR decision.
+- **When the slot decision is made.** Done — 2026-12-28, by the merged K-48
+  decision record, ahead of the "end of K45.3" fallback this section
+  originally set. The measurements criteria 2 and 5 still feed the *layer
+  budget* (probe count, face size, recapture interval), just not the slot
+  route. K-33's `t4`/`t5` alias precedent (3.4) remains the model for how a
+  pass-scoped alias must declare itself (t11 hard rule applies to any future
+  depth reuse).
 - **Selection in the shader.** Per-material, not per-draw. K-44 E4 is decisive
   and I accept it: the D3D12 root signature declares
   `RootConstants(num32BitConstants = 17, b11)` (`cbuffer.h:272`) and
@@ -618,13 +630,22 @@ document authorizes none of them.
 | K45.1 | Close gaps 1.2-1, 1.2-2 and 1.2-3: an HDR color render target and a color cube array with mips on all four backends; no rendering behavior change | K45.0 accepted | Focused resource tests per backend; criterion 4 |
 | K45.2 | `InteriorProbePass` plus `BeginProbeFace`/`EndProbeFace` as a third per-pass target-state flag (3.4); one probe captured, faces amortized, sampled by nothing | K45.1 accepted | Criterion 1 on one backend |
 | K45.3 | Filter chain: cube mip generator, irradiance convolution and roughness prefilter into the two-layer H-K40 layout of 2.3, replacing the `cmft` step for the interior path only. Also produces the measured VRAM and ALU numbers K-44 sequencing item 6 requires before any slot decision | K45.2 accepted | Criteria 1 and 2 on all four backends, plus the measurement set |
-| K45.4 | Consumption: interior array bound by alias if an unsampled slot exists, else the `t12` widening of 2.3; material-carried set index with a "no set" sentinel; the 3.3-2 energy partition and the 3.3-3 fallback | K45.3 accepted, **and** `k33:implementation-landed` for the deferred resolve hook of 3.4, **and** K45.0b accepted | Criteria 1, 3, 4 and 5 |
+| K45.4 | Consumption: interior layers appended to the `t10` skybox array (K-48 D-A route 1; the former alias-or-`t12` choice is closed), material-carried base-layer index with a "no set" sentinel through the b12 block (K-48 D-B slot (3)); the 3.3-2 energy partition and the 3.3-3 fallback | K45.3 accepted, **and** `k33:implementation-landed` for the deferred resolve hook of 3.4, **and** K45.0b accepted | Criteria 1, 3, 4 and 5 |
 | K45.5 | Multi-room residency, the 8+1 promotion budget of 2.4, the dwell and hysteresis of 3.2, and the 3.3-7 exclusion of interior-mapped panes from capture | K45.4 accepted | Criteria 2, 5 and 6 |
 | K45.6 | Deferred: 256 px quality tier, readback-based automated comparison (gap 1.2-7), a cooked cache instead of a volatile per-session set (section 4 row 7), WebAssembly variant, probe sharing across adjacent rooms | Separate authorization | Out of K-45 scope |
 
 Note that K45.0b may be absorbed by K-44's own follow-up or by K-33's transparency
 row instead of becoming K-45 work; the dependency, not the ownership, is what this
 plan asserts.
+
+**Cross-window degradation (K-48 D-A, name it in every acceptance view).** Because
+the interior set shares the single `t10` binding, a view through one window into
+a room that itself shows another interior has no second array to sample: the
+shading **degrades to the single nearest interior's layers** for that window,
+never to two interiors. This is a pinned behavior change versus the plan's
+pre-K-45 draft assumption of independent per-window interior sets, and any
+staging demo or visual gate that could observe it must cite this paragraph
+rather than treat the degradation as a bug.
 
 ## 7. Risks and fallback
 

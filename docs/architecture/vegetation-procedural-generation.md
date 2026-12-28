@@ -546,7 +546,12 @@ three-platform CI plus retained, reviewed Viewer screenshots.
    specular fades out between 25 m and 100 m and the normal-map sample
    biases up to +3 mip levels with distance in `pbr.frag.hlsl`.
 6. **Cascaded shadow maps** (section 4.3.2) with per-cascade update
-   frequency, once streaming (P6) produces larger scenes.
+   frequency, once streaming (P6) produces larger scenes. Resource note
+   (K-48 D-A, backfilled 2026-12-28): cascades grow **in-slot** — extra
+   layers of the existing `globalShadowMap` array at `t8`, not a new
+   binding. The step-6 implementation (PR #137) already conforms
+   (zero new SRV/root-constant slots); any future need beyond the 8-layer
+   budget extends `layers` in place, per the frozen twelve-slot contract.
 7. **Silhouette detail** (section 4.2): geometry-shader fin extrusion with
    height-trace clipping and distance falloff for trunk silhouettes, plus
    relief mapping for bark parallax — the most expensive item, last.
