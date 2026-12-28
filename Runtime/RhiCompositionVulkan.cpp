@@ -189,10 +189,10 @@ std::string ProbeVulkanSwitchDiagnostics() {
         // (K-37 attribution), which is exactly the data a manual dump needs.
         if (enumerateLayers) {
             uint32_t layerCount = 0;
-            if (enumerateLayers(nullptr, &layerCount, nullptr) == VK_SUCCESS &&
+            if (enumerateLayers(&layerCount, nullptr) == VK_SUCCESS &&
                 layerCount) {
                 std::vector<VkLayerProperties> layers(layerCount);
-                if (enumerateLayers(nullptr, &layerCount, layers.data()) ==
+                if (enumerateLayers(&layerCount, layers.data()) ==
                     VK_SUCCESS) {
                     out << " layers(" << layerCount << "):";
                     for (const auto& layer : layers) {
