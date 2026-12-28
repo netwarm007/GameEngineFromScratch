@@ -63,7 +63,13 @@ bool IsValidBezierContour(
 
 bool My::PrepareSceneLights(const Scene& scene, bool openGLProjection,
                             LightingFrame& lighting) {
-    LightingFrame result;
+    // Value-initialize: trailing Light fields (directionalGlazing for
+    // regionless suns, area-LTC data for non-area lights, shadow indices
+    // when a light casts no shadow) are only assigned for the light types
+    // that own them; stack residue there feeds the all-platform glazing
+    // branch of shadow_test and produced driver/run-dependent darkened
+    // captures in the Viewer matrix comparisons.
+    LightingFrame result{};
     result.clipSpaceType = openGLProjection ? 0 : 1;
     uint32_t shadowmapCount = 0;
     uint32_t globalShadowmapCount = 0;
