@@ -3,8 +3,9 @@
 - 任务：K-40 D30「线性 HDR 离线烘焙」成果六项验收（司需 12-28 01:11Z 函，MID b9c9347b，窗侧派席）
 - 验收席（worker）：Copilot 会话 082674b9-2541-4d01-829d-38634204d918（窗机/小窗），派工账 parent=c3f037ea-9cd8-49fb-88db-d3067ad2e5f5
 - 日期：2026-12-28（UTC+8 窗机）
-- 被验代码基线：`netwarm007/GameEngineFromScratch` 分支 `feat/k40-hdr-skybox` tip **7773aad0**（含 9befdb7d Scene::SetEnvironment+严格加载、21760991 environment Metric、rebase 后全平台 CI 记录 0e9fb1a/7773aad，pipeline 1303/1317 各 17/17 绿）
+- 被验代码基线：`netwarm007/GameEngineFromScratch` 分支 `feat/k40-hdr-skybox` tip **7773aad0**（含 9befdb7d Scene::SetEnvironment+严格加载、21760991 environment Metric、rebase 后全平台 CI 记录 0e9fb1a/7773aad，pipeline 1303/1317 各 17/17 绿；pipeline↔提交映射与 workflow id 实测对平见附录B）
 - 说明：K-40 线二（场景级环境选择）代码在特性分支，尚未合入 master（master@20fb24d5 不含上述 commit，`git merge-base --is-ancestor` 实测）。本验收在该分支验证态上执行，与司需 12-28 定稿口径一致。
+- 适用范围（补记②，司需 12-28 原话写死）：**本结论适用范围=Debug／D3D12／窗机本机；Release 与三后端一致态由 7773aad 的 CI 记录承担，引用本报告不得写成“全平台 Release 已验收”**。所指 CI 记录实测对平（具体 pipeline/run/workflow id 与 URL 见附录B）：7773aad0 为 docs-only `[ci skip]` 提交，其落档的 `docs/verification/0e9fb1af61ce29cf8efc7d2f2bad78913dc8fa9c.md` 记录 0e9fb1a 全平台 17/17 绿（pipeline **1317**，workflow `build-and-test` id `d7f2807b-a3a9-4c5c-9723-3d829c7c85e3`，job run 7020–7036）；7773aad0 自身无独立 pipeline。
 - 素材（输入哈希，SHA-256）：
   - `D:\BlenderStudio\GEFS-Grand-Tour\Skybox\px.exr` 928719d1…b402fe8c（12 599 632 B）
   - nx.exr bce2feba…b44dda95、py.exr fc573a51…848eb9bb、ny.exr 44a6a1fe…e8440d9c（各 12 599 661 B）
@@ -86,3 +87,77 @@ python gt_bake.py asis grand_tour <repo>/Asset/Textures/hdr
 - 18+18 DDS（asis / flip180 判别组）：`<repo>\Asset\Textures\hdr\grand_tour{,_f180}_*.dds`
 - 截图：`D:\k40-d30-acceptance\evidence\*.png`；视觉判读存档：`evidence\vision_*.json`
 - fixture 场景（8 个 k40_gt_*.ogex + diag 标定场景 k40_diag_*/k40_dg*）：`<repo>\Asset\Scene\`
+
+---
+
+## 附录A（补记①）：36 个 DDS 产物对平凭据
+
+测量：2026-12-28（UTC+8，窗机），PowerShell `Get-FileHash -Algorithm SHA256`，哈希条数口径 **36**（司需验收口径）。
+
+- 实测盘位：`D:\GameEngineFromScratch.worktrees\k40-d30-acceptance\Asset\Textures\hdr\`（正文证据索引 `<repo>` 占位符即指该 worktree；派工简报另写的 `D:\k40-d30-acceptance` 系盘位笔误——该目录全树仅 2 个 2.7 KB 测试 `.dds`，非本批产物，已在回报中如实标注）。
+- 字节数勘误：irradiance 实测每文件 **2 097 280 B**（128 B 头 + 512²×rgba16f 对齐后），正文「一」节表格「2 097 276」系笔误，以本附录实测为准；visible / radiance 字节数与正文一致。
+
+### A.1 asis 组（验收结论主体，18 件）
+
+| 文件 | 字节数 | SHA-256 |
+| --- | ---: | --- |
+| grand_tour_posx.dds | 8 388 736 | 1F3258EAD27E641BF988CA1F7683B620BC4805AFC2C4CCC3D234459F44E63348 |
+| grand_tour_negx.dds | 8 388 736 | E15E90D99348D6B64326996A1D5FBC24EDEEFB14767657C5AFEE6A863A2AAF6A |
+| grand_tour_posy.dds | 8 388 736 | 0092BC188249CBC7C6E8B5739B5FAC86500AA4BE0695F43FBA0CD6BA2B214838 |
+| grand_tour_negy.dds | 8 388 736 | 6D3182C30D0564D6F7B07169BD8CED67DB44E6E781E8DACFDDDE15661A6A2E8D |
+| grand_tour_posz.dds | 8 388 736 | 7BA95C31C7AE6E67A943B8A87AD5216A9B82F32243130D70151044013C3A9B28 |
+| grand_tour_negz.dds | 8 388 736 | 284888BB9234DC7B727D61BD35100196C3FAB577A2CFC229BD40887172608C99 |
+| grand_tour_irradiance_posx.dds | 2 097 280 | CFD5AE88DF75CD80C5A5E951D1F9CE024CBDB87C665918927E6EEB463C275667 |
+| grand_tour_irradiance_negx.dds | 2 097 280 | 6F38945266F35CA4B01E0BAA671740A7D5F27F6F055EF3B8501BD8AC33E1C6CC |
+| grand_tour_irradiance_posy.dds | 2 097 280 | 95D61FEB5FAB91960A0B3A67364F635209AC2D2E8428BD0F1E043E31A45D7DDE |
+| grand_tour_irradiance_negy.dds | 2 097 280 | A6271A08A6EC895199154D599BD72F20778CE3D6FB685A48363D3154FC35C6CE |
+| grand_tour_irradiance_posz.dds | 2 097 280 | 536A9F2F00F12EEE0E46D4205060145B7786B3FBE2306968AE44DC653C52228F |
+| grand_tour_irradiance_negz.dds | 2 097 280 | E9B34FC5C8A0B0E313587308D25F20CF489347463DD17CB1CB218D93D135CC4C |
+| grand_tour_radiance_posx.dds | 11 184 896 | 68E38F8697376A32EF88B0275FD4D747758DC3344DB1CD5032EC0A94B025514A |
+| grand_tour_radiance_negx.dds | 11 184 896 | 064315BBF2B9BD9BCDA4CAABEAB141CFEA402EC08360A3DC4BE055A6F51B9E07 |
+| grand_tour_radiance_posy.dds | 11 184 896 | 81544C4D55E90FE51EEDB95761582DE7A513AF7C506267353D96EE6AC0B8C5C6 |
+| grand_tour_radiance_negy.dds | 11 184 896 | C4F58BCB8C7099FA3B87C51FD0EA80C72DB6FD223AED4CFDD085E750DA58B3D6 |
+| grand_tour_radiance_posz.dds | 11 184 896 | 61E02587F4E209EE5F52C0E3AFA7AD7DC0A829820E346DEE3D42936825D865AE |
+| grand_tour_radiance_negz.dds | 11 184 896 | 9F38B6B88C65D05D2A890067849E3160CFBB5F09E5937D9B846BCDFD62F79CCC |
+
+### A.2 flip180 组（180° 转置判别对照组，18 件）
+
+| 文件 | 字节数 | SHA-256 |
+| --- | ---: | --- |
+| grand_tour_f180_posx.dds | 8 388 736 | 204451C47735A4A93E605F3C5CC655DCB6E2B603022423447126965EEBC1C812 |
+| grand_tour_f180_negx.dds | 8 388 736 | 13D87BC34656B42DC2FB5F98EA0C05CEFF5159EF0DA0D637F00506CCBC490FB0 |
+| grand_tour_f180_posy.dds | 8 388 736 | 2049278753929E1270A9EDE74234B5498AF2B6563E376C816D4F398687C9B7DA |
+| grand_tour_f180_negy.dds | 8 388 736 | 16D6704BB51299D488B6BDEBB9274023C8D5D2E173BA1ABB02B092A95F86E4E2 |
+| grand_tour_f180_posz.dds | 8 388 736 | F7761A5209BD6D3D644913DAF5146486A877B085AE99F3A6181AB45EE0F3B9C8 |
+| grand_tour_f180_negz.dds | 8 388 736 | 5F1319E00BDC17BA0BDC3964FB454646F637646687C9B718BBF29E9D25AC004B |
+| grand_tour_f180_irradiance_posx.dds | 2 097 280 | 670BDA7F5A2F0A9BD61108F1ECF9280F60ED0AF9C470E72A972543E2E4E80535 |
+| grand_tour_f180_irradiance_negx.dds | 2 097 280 | EA0AD03CE4B6BB746CD736022A92DED43ADB4CF9B37F2E8E234A0B7E8E2F0A63 |
+| grand_tour_f180_irradiance_posy.dds | 2 097 280 | 555ACB41DE27A54BE2C7A635ACDA11CF74A7E9277F1B694B4BD0A8B4F0F08F1B |
+| grand_tour_f180_irradiance_negy.dds | 2 097 280 | 6A82C590B8063EA291FB01FFE54A9C32C8447C70A4748FCE5BD39C07CEB5ED1B |
+| grand_tour_f180_irradiance_posz.dds | 2 097 280 | F534344C44249B6738D75BD7A84AB17F1ADE23B1FA550CDBBAF2E640C60B5A13 |
+| grand_tour_f180_irradiance_negz.dds | 2 097 280 | A57E41F9C72FA2263382491A19ADECC1AA745587FE25F5CC23C0CC1926AA175C |
+| grand_tour_f180_radiance_posx.dds | 11 184 896 | 4370F4D0B7F417F11A1F7504AE114C121717D77BA816CAF26A8AF23FEC1D65FC |
+| grand_tour_f180_radiance_negx.dds | 11 184 896 | B4B130D9800BB6C4DE7C4AD1CD9698E3FAF064CBC190BC86A1230C6B754DB914 |
+| grand_tour_f180_radiance_posy.dds | 11 184 896 | 4F0C701CF3F41BD97E493F5569FFD05DB47AA6544D3A3A8DF654EB3FC15889E3 |
+| grand_tour_f180_radiance_negy.dds | 11 184 896 | 26F9FD019898D328E375F6B82FC9C968000C6492460008EA173EC8278D9EE200 |
+| grand_tour_f180_radiance_posz.dds | 11 184 896 | 4E640D107FB0FE95E1DEA963C8112A341F4CA05C95D8F7B78F8C8FB91105C361 |
+| grand_tour_f180_radiance_negz.dds | 11 184 896 | 6C4805532929D2D929A4D7971243ED496BADFEC70DBBE16F69F925B1C15A9AB3 |
+
+## 附录B（补记②）：CI 记录对平凭据（pipeline/run/workflow id 与 URL）
+
+实测：2026-12-28，CircleCI v2 API（只读）+ MCP 双源核对。项目 `gh/netwarm007/GameEngineFromScratch`；workflow URL 通式：
+`https://app.circleci.com/pipelines/gh/netwarm007/GameEngineFromScratch/<pipeline号>/workflows/<workflow_id>`
+
+| pipeline | pipeline uid | vcs revision | workflow（名） | workflow id | 结果 | 时间（UTC，12-25） |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1303 | e490a3ee-6515-426a-9ab8-b94067dff271 | 316021f | classify-and-continue | 7c002c8a-f28d-4aeb-b6df-07e2c0a3eb8d | succeeded | 05:07 |
+| 1303 | 同上 | 316021f | build-and-test（首跑） | 49ed9fdc-4935-4ddc-a890-3f4995b882ca | **failed** | 05:07→05:54 |
+| 1303 | 同上 | 316021f | build-and-test（重跑） | c9e6c6c8-2ee1-4906-ae3d-c3d2f7abc512 | succeeded，17/17 | 06:28→06:40 |
+| 1317 | 214bc182-87de-4fad-b8f2-0349ae417171 | 0e9fb1a | classify-and-continue | 2b7752fe-2e8c-4a41-b180-8e5fe03028a0 | succeeded | 09:21 |
+| 1317 | 同上 | 0e9fb1a | build-and-test（本条为 Release/三后端一致态承担凭据；job run 号 7020–7036 逐列见落档记录） | d7f2807b-a3a9-4c5c-9723-3d829c7c85e3 | succeeded，17/17 | 09:21→11:51 |
+
+- **0e9fb1a 全平台绿 = pipeline 1317 / workflow `d7f2807b-a3a9-4c5c-9723-3d829c7c85e3`**：build_linux(7035)、build_macos(7036)、build_windows(7020) + 12 个 windows matrix/regression 作业 + windows_unit_debug(7030) 共 17 作业全部 succeeded。逐 job 号表在 7773aad0 落档的 `docs/verification/0e9fb1af61ce29cf8efc7d2f2bad78913dc8fa9c.md`。
+- **7773aad0（分支 tip）自身无独立 pipeline**：实测为 docs-only `[ci skip]` 提交（仅新增上述 verification 记录文件）。首部“Release 与三后端一致态由 7773aad 的 CI 记录承担”即指它落档的 1317/0e9fb1a 全平台记录；引用 CI 凭据的正确写法为「0e9fb1a（pipeline 1317 / workflow d7f2807b-a3a9-4c5c-9723-3d829c7c85e3，17/17 绿）由 docs-only 提交 7773aad0 落档」。
+- **1303 ↔ 316021f 为 rebase 前线提交**：`git merge-base --is-ancestor 316021f 7773aad0` 实测 false；且其 build-and-test 首跑 49ed9fdc 失败、重跑 c9e6c6c8 才 17/17 绿。首部「pipeline 1303/1317 各 17/17 绿」的准确语义=两条 pipeline 的**最终有效 workflow** 各 17/17（1303 含一次失败首跑记录），且 1303 仅作 rebase 内容一致性的历史佐证，不得引作「rebase 后」绿态凭据。
+- 引用铁律（重申，见首部「适用范围」）：不得把本报告写成「全平台 Release 已验收」。
+- 补记执行：c46cc74d-3221-4cc2-9bef-73bfc709e99b（窗机 K-40 D30 补记席，接替 082674b9；派工账 parent=c3f037ea）。
