@@ -37,10 +37,23 @@ using namespace std;
 
 namespace {
 constexpr uint32_t kDescriptorsPerDraw = 14;
+// D3D12 feature limit for a single shader-visible CBV/SRV/UAV heap. The
+// theoretical batch-budget product (scene objects x mesh LODs x slots x
+// descriptors) exceeds it since kMaxDrawBatchCount counts every LOD of every
+// object, while BeginFrame resets the per-frame allocator, so a frame renders
+// at most one LOD per object. Cap the heap at the feature limit; the
+// allocation assert below still bounds any frame that exceeds the capacity.
+constexpr uint32_t kShaderVisibleHeapDescriptorLimit = 1000000;
 constexpr uint32_t kMaxDrawDescriptors =
-    GfxConfiguration::kMaxDrawBatchCount *
-    (2 * GfxConfiguration::kMaxShadowMapCount +
-     GfxConfiguration::kMaxCubeShadowMapCount + 1) * kDescriptorsPerDraw;
+    (GfxConfiguration::kMaxDrawBatchCount *
+     (2 * GfxConfiguration::kMaxShadowMapCount +
+      GfxConfiguration::kMaxCubeShadowMapCount + 1) * kDescriptorsPerDraw) <
+            kShaderVisibleHeapDescriptorLimit
+        ? (GfxConfiguration::kMaxDrawBatchCount *
+           (2 * GfxConfiguration::kMaxShadowMapCount +
+            GfxConfiguration::kMaxCubeShadowMapCount + 1) *
+           kDescriptorsPerDraw)
+        : (kShaderVisibleHeapDescriptorLimit - kDescriptorsPerDraw);
 }
 
 D3d12GraphicsManager::D3d12GraphicsManager(

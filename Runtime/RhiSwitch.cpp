@@ -1,5 +1,7 @@
 #include "RhiSwitch.hpp"
 
+#include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <iostream>
 #include <utility>
@@ -9,6 +11,27 @@
 #include "Framework/Interface/ISceneManager.hpp"
 
 using namespace My;
+
+namespace {
+// The watchdog waits this long past the settle deadline before failing a gate,
+// so a frame boundary that is merely late still gets to make the settle
+// decision (and keep its own diagnostic) instead of being pre-empted.
+constexpr auto kWatchdogGrace = std::chrono::milliseconds(250);
+constexpr auto kWatchdogPoll = std::chrono::milliseconds(50);
+// The watchdog is the stuck-pump backstop, not a stricter settle check: a
+// software-rendered first frame after a switch can legitimately take far
+// longer than the settle budget while the pump stays alive, so the pump-death
+// timeout is several multiples of the budget. Only a pump that produces no
+// boundary at all across that window is treated as parked in a present.
+constexpr int64_t kWatchdogPumpDeathFactor = 6;
+constexpr int64_t kWatchdogPumpDeathFloorMs = 5000;
+
+int64_t NowMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
+}  // namespace
 
 std::string_view My::RhiSwitchRequestResultName(RhiSwitchRequestResult result) {
     switch (result) {
@@ -48,6 +71,8 @@ RhiSwitchController::RhiSwitchController(
                               : AvailabilityProbe(ProbeRhiStartupAvailability)),
       m_FramebufferQuery(std::move(framebufferQuery)) {}
 
+RhiSwitchController::~RhiSwitchController() { CancelSettleWatchdog(); }
+
 RhiSwitchRequestResult RhiSwitchController::Request(RhiBackend target) {
     if (m_State != RhiSwitchState::Running || m_Pending) {
         return RhiSwitchRequestResult::Overlapping;
@@ -74,7 +99,25 @@ RhiSwitchRequestResult RhiSwitchController::Request(RhiBackend target) {
 void RhiSwitchController::ProcessFrameBoundary() {
     if (m_State == RhiSwitchState::ExitRequested) return;
 
+    m_LastBoundaryMs.store(NowMs(), std::memory_order_relaxed);
+
     if (m_State == RhiSwitchState::FirstFrame) {
+        // A frame pump parked inside a present produces no further boundary, so
+        // the settle budget above can never be evaluated; the watchdog thread
+        // reports that case here with its own diagnostic.
+        if (m_WatchdogTimedOut.load(std::memory_order_acquire)) {
+            CancelSettleWatchdog();
+            m_State = RhiSwitchState::ExitRequested;
+            {
+                std::lock_guard<std::mutex> lock(m_WatchdogMutex);
+                m_LastError = m_WatchdogMsg;
+            }
+            m_HasSwitchFailure = true;
+            m_SwitchFailureMsg = m_LastError;
+            std::cerr << "RHI switch: " << m_LastError << "; exiting orderly\n";
+            return;
+        }
+
         // Publish success only after a rendered/presented frame at a usable
         // framebuffer size; a minimized/zero-size window waits without
         // busy-looping (one check per frame boundary) but only up to the
@@ -89,6 +132,9 @@ void RhiSwitchController::ProcessFrameBoundary() {
         if (width > 0 && height > 0) {
             m_State = RhiSwitchState::Running;
             m_LastError.clear();
+            CancelSettleWatchdog();
+            m_WatchdogTimedOut.store(false, std::memory_order_relaxed);
+            ApplySwapInterval(1);
             std::cout << "RHI switch complete: "
                       << RhiBackendName(m_Composition.backend) << '\n';
             return;
@@ -101,6 +147,7 @@ void RhiSwitchController::ProcessFrameBoundary() {
             std::chrono::steady_clock::now() - m_FirstFrameStart >=
                 m_SettleMaxTime;
         if (!framesExhausted && !timeExhausted) return;
+        CancelSettleWatchdog();
         m_State = RhiSwitchState::ExitRequested;
         m_LastError = "switch not settled: framebuffer " +
                       std::to_string(width) + "x" + std::to_string(height) +
@@ -134,6 +181,89 @@ void RhiSwitchController::EnterFirstFrameGate() {
     m_State = RhiSwitchState::FirstFrame;
     m_FirstFrameAttempts = 0;
     m_FirstFrameStart = std::chrono::steady_clock::now();
+    // A recreated window's composition surface may not be realized yet, so a
+    // vsync-bound present can park on a vblank that never arrives; present
+    // without waiting until the gate publishes, then restore vsync.
+    ApplySwapInterval(0);
+    ArmSettleWatchdog();
+}
+
+void RhiSwitchController::ApplySwapInterval(int interval) {
+    if (auto* backend = m_Root.Backend()) {
+        backend->SetSwapInterval(interval);
+    }
+}
+
+void RhiSwitchController::ArmSettleWatchdog() {
+    CancelSettleWatchdog();
+    m_WatchdogTimedOut.store(false, std::memory_order_relaxed);
+    {
+        std::lock_guard<std::mutex> lock(m_WatchdogMutex);
+        m_WatchdogMsg.clear();
+    }
+    if (m_SettleMaxTime.count() <= 0) return;
+    const uint64_t generation = ++m_WatchdogGeneration;
+    const int64_t budgetMs = m_SettleMaxTime.count();
+    // Pump-death detection runs on its own, much longer window than the
+    // settle budget: slow-but-alive pumps (software rendering first frame)
+    // must reach a frame boundary where the settle checks own the decision.
+    const int64_t pumpDeathMs =
+        std::max(budgetMs * kWatchdogPumpDeathFactor,
+                 budgetMs + kWatchdogPumpDeathFloorMs);
+    const int64_t armedMs = NowMs();
+    m_WatchdogCancel.store(false, std::memory_order_relaxed);
+    m_Watchdog = std::thread([this, generation, pumpDeathMs, armedMs] {
+        while (!m_WatchdogCancel.load(std::memory_order_relaxed) &&
+               m_WatchdogGeneration.load(std::memory_order_relaxed) ==
+                   generation) {
+            const int64_t now = NowMs();
+            // A boundary after arming proves the frame pump is alive, so the
+            // frame-boundary settle checks own the decision; the deadline then
+            // follows the most recent boundary and keeps watching in case the
+            // pump dies later.
+            const int64_t last =
+                std::max(armedMs, m_LastBoundaryMs.load(std::memory_order_relaxed));
+            const int64_t deadline = last + pumpDeathMs + kWatchdogGrace.count();
+            if (now < deadline) {
+                const int64_t remaining = deadline - now;
+                std::this_thread::sleep_for(
+                    std::chrono::milliseconds(std::min<int64_t>(
+                        remaining, kWatchdogPoll.count())));
+                continue;
+            }
+            break;
+        }
+        if (m_WatchdogCancel.load(std::memory_order_acquire) ||
+            m_WatchdogGeneration.load(std::memory_order_acquire) != generation) {
+            return;
+        }
+        {
+            std::lock_guard<std::mutex> lock(m_WatchdogMutex);
+            m_WatchdogMsg =
+                "switch not settled: frame pump produced no frame boundary "
+                "within the settle budget";
+        }
+        // The gate may have been disarmed while the message was written; do not
+        // request an exit for a switch that already settled.
+        if (m_WatchdogCancel.load(std::memory_order_acquire) ||
+            m_WatchdogGeneration.load(std::memory_order_acquire) != generation) {
+            return;
+        }
+        // Ask the application to leave before publishing the flag, so a frame
+        // boundary that observes the flag never sees a live application.
+        if (auto* app = m_Root.Application()) {
+            app->RequestQuit();
+        }
+        m_WatchdogTimedOut.store(true, std::memory_order_release);
+    });
+}
+
+void RhiSwitchController::CancelSettleWatchdog() {
+    m_WatchdogCancel.store(true, std::memory_order_relaxed);
+    ++m_WatchdogGeneration;
+    if (m_Watchdog.joinable()) {
+        m_Watchdog.join();
+    }
 }
 
 int RhiSwitchController::ActivateBackend(RhiBackend target) {

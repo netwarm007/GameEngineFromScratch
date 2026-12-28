@@ -1,8 +1,12 @@
 #pragma once
 
+#include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <functional>
+#include <mutex>
 #include <string>
+#include <thread>
 
 #include "Framework/Manager/RuntimeRoot.hpp"
 #include "RhiComposition.hpp"
@@ -35,6 +39,13 @@ std::string_view RhiSwitchRequestResultName(RhiSwitchRequestResult result);
 // the settle budget (default: 120 frame boundaries or 10 s wall clock,
 // whichever comes first) the switch is reported as a failed, not-settled
 // switch and an orderly exit is requested instead of waiting forever.
+// The budget is also enforced by a watchdog thread that does not depend on
+// frame boundaries, so a frame pump parked inside a present cannot hold the
+// gate open forever; its pump-death window is several multiples of the settle
+// budget so a slow-but-alive pump (software-rendered first frame) still
+// reaches a boundary where the frame-boundary checks decide. During the gate
+// the backend presents without waiting for a vertical blank and restores
+// vsync when the first usable frame publishes.
 class RhiSwitchController {
    public:
     using BackendFactory =
@@ -54,6 +65,8 @@ class RhiSwitchController {
                         AvailabilityProbe availabilityProbe = {},
                         FramebufferQuery framebufferQuery = {});
 
+    ~RhiSwitchController();
+
     // Preflight and queue a switch for the next complete frame boundary.
     RhiSwitchRequestResult Request(RhiBackend target);
 
@@ -70,6 +83,11 @@ class RhiSwitchController {
     static constexpr std::chrono::milliseconds kDefaultSettleMaxTime{10000};
 
     RhiSwitchState State() const { return m_State; }
+    // Observation hook for diagnostics and tests: the settle watchdog has
+    // failed the currently armed gate.
+    bool SettleWatchdogFired() const {
+        return m_WatchdogTimedOut.load(std::memory_order_acquire);
+    }
     bool IsSimulationPaused() const { return m_State != RhiSwitchState::Running; }
     bool ExitRequested() const { return m_State == RhiSwitchState::ExitRequested; }
     RhiBackend ActiveBackend() const { return m_Composition.backend; }
@@ -92,6 +110,13 @@ class RhiSwitchController {
     // Arm the FirstFrame settle gate: resets the attempt counter and the
     // wall-clock start so every gate entry gets the full budget.
     void EnterFirstFrameGate();
+    // Present without waiting for a vertical blank while the gate is open and
+    // restore vsync once it publishes.
+    void ApplySwapInterval(int interval);
+    // Watchdog that fails a gate whose frame pump never produces a boundary
+    // within the settle budget, independently of the frame-boundary checks.
+    void ArmSettleWatchdog();
+    void CancelSettleWatchdog();
 
     RuntimeRoot& m_Root;
     RhiStartupComposition& m_Composition;
@@ -115,6 +140,18 @@ class RhiSwitchController {
     std::chrono::steady_clock::time_point m_FirstFrameStart{};
     int m_SettleMaxFrames = kDefaultSettleMaxFrames;
     std::chrono::milliseconds m_SettleMaxTime = kDefaultSettleMaxTime;
+
+    // Settle watchdog: a gate whose frame pump never produces a boundary is
+    // failed by this thread instead of waiting for a boundary that never
+    // comes. The generation counter invalidates a watchdog when its gate is
+    // disarmed, so a late fire cannot request an exit for a settled switch.
+    std::thread m_Watchdog;
+    std::atomic<uint64_t> m_WatchdogGeneration{0};
+    std::atomic<bool> m_WatchdogCancel{false};
+    std::atomic<bool> m_WatchdogTimedOut{false};
+    std::atomic<int64_t> m_LastBoundaryMs{0};
+    std::mutex m_WatchdogMutex;
+    std::string m_WatchdogMsg;
 };
 
 }  // namespace My
