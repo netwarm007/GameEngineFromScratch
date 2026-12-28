@@ -463,11 +463,10 @@ bool ParseMesh(const OGEX::MeshStructure& meshStructure,
          sub = sub->Next()) {
         if (sub->GetStructureType() != OGEX::kStructureVertexArray) continue;
         const auto* vertexArray = Cast<OGEX::VertexArrayStructure>(sub);
-        // S6a known-issue (k52-s6a): the D3D12 input layout consumes only
-        // position/normal/texcoord/tangent (<=4 streams). The COLOR_1 line-control
-        // channel is retained in the OGEX data but not consumed by the engine until
-        // S6b wires npr line width; importing it as a 5th stream stalls DrawBatch.
-        if (vertexArray && ToStr(vertexArray->GetArrayAttrib()) == "color") continue;
+        // The COLOR_1 line-control array is imported like any other stream: the
+        // S6a note that a 5th stream stalls DrawBatch no longer applies, because
+        // the line-control stream is bound to its own input slot and only the
+        // inverted-hull outline pass declares it (a2v_full_color, k52-s6b).
         const auto* data =
             vertexArray ? Cast<ODDL::DataStructure<ODDL::FloatDataType>>(
                               vertexArray->GetFirstCoreSubnode())
@@ -506,8 +505,12 @@ bool ParseMesh(const OGEX::MeshStructure& meshStructure,
 
         // Tangent handedness (k52-s6b): normalize tangent to float4 so the
         // shared a2v layout and every backend consume the glTF bitangent sign
-        // (w). Legacy float3 tangents are padded with w = +1.
-        if (ToStr(vertexArray->GetArrayAttrib()) == "tangent" && arraySize == 3) {
+        // (w). Legacy float3 tangents are padded with w = +1. The same padding
+        // applies to the COLOR_1 line-control stream (k52-s6b): its RGB carries
+        // the authored line weight, a missing alpha becomes opaque.
+        const auto arrayAttrib = ToStr(vertexArray->GetArrayAttrib());
+        if ((arrayAttrib == "tangent" || arrayAttrib == "color") &&
+            arraySize == 3) {
             auto buffer = std::make_unique<uint8_t[]>(sizeof(float) * count * 4);
             auto* out = reinterpret_cast<float*>(buffer.get());
             for (uint64_t v = 0; v < count; ++v) {

@@ -103,6 +103,42 @@ static void initMtlVertexDescriptor(MTLVertexDescriptor* mtlVertexDescriptor,
             mtlVertexDescriptor.layouts[4] = instanceBufferLayoutDesc;
 
             break;
+        case A2V_TYPES::A2V_TYPES_FULL_COLOR: {
+            // Same streams as A2V_TYPES_FULL plus the authored line-control color at
+            // attribute index 8 / buffer index 5, mirroring a2v_full_color. Metal
+            // selects the cel/outline passes as a follow-up (k52-s6b); the layout is
+            // declared so the pipeline can be built once pass selection lands.
+            mtlVertexDescriptor.attributes[VertexAttributePosition] = vertexAttributePositionDesc;
+            mtlVertexDescriptor.attributes[VertexAttributeNormal] = vertexAttributeNormalDesc;
+            mtlVertexDescriptor.attributes[VertexAttributeTexcoord] = vertexAttributeUVDesc;
+            mtlVertexDescriptor.attributes[VertexAttributeTangent] = vertexAttributeTangentDesc;
+
+            mtlVertexDescriptor.layouts[VertexAttributePosition] = vertexBufferLayoutPositionDesc;
+            mtlVertexDescriptor.layouts[VertexAttributeNormal] = vertexBufferLayoutNormalDesc;
+            mtlVertexDescriptor.layouts[VertexAttributeTexcoord] = vertexBufferLayoutUVDesc;
+            mtlVertexDescriptor.layouts[VertexAttributeTangent] = vertexBufferLayoutTangentDesc;
+            for (NSUInteger row = 0; row < 4; ++row) {
+                mtlVertexDescriptor.attributes[4 + row] = instanceRowDescs[row];
+            }
+            mtlVertexDescriptor.layouts[4] = instanceBufferLayoutDesc;
+
+            MTLVertexAttributeDescriptor* lineColorDesc = [MTLVertexAttributeDescriptor new];
+            lineColorDesc.format = MTLVertexFormatFloat4;
+            lineColorDesc.offset = 0;
+            lineColorDesc.bufferIndex = 5;
+            mtlVertexDescriptor.attributes[8] = lineColorDesc;
+
+            MTLVertexBufferLayoutDescriptor* lineColorLayoutDesc =
+                [MTLVertexBufferLayoutDescriptor new];
+            lineColorLayoutDesc.stride = 16;
+            lineColorLayoutDesc.stepRate = 1;
+            lineColorLayoutDesc.stepFunction = MTLVertexStepFunctionPerVertex;
+            mtlVertexDescriptor.layouts[5] = lineColorLayoutDesc;
+
+            [lineColorDesc release];
+            [lineColorLayoutDesc release];
+            break;
+        }
         case A2V_TYPES::A2V_TYPES_SIMPLE:
             mtlVertexDescriptor.attributes[VertexAttributePosition] = vertexAttributePositionDesc;
             vertexAttributeUVDesc.bufferIndex = 1;

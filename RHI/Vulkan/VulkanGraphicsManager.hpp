@@ -119,7 +119,10 @@ class VulkanGraphicsManager : public GraphicsManager {
         std::vector<int> propertySlots;
     };
     struct VulkanDrawBatchContext : DrawBatchContext {
-        std::array<vk::Buffer, 4> vertices{};
+        // Slot 4: authored COLOR_1 line-control stream (bound at vertex binding 5,
+        // k52-s6b). Slots 0-3 are the shared a2v streams; the instance buffer owns
+        // binding 4.
+        std::array<vk::Buffer, 5> vertices{};
         vk::Buffer indices;
         vk::IndexType indexType = vk::IndexType::eUint32;
         uint32_t indexCount = 0;

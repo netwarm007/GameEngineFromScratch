@@ -209,6 +209,21 @@ foreach(attribute IN ITEMS "0|vec3" "1|vec3" "2|vec2" "3|vec4")
     endif()
 endforeach()
 
+# K-52 S6b: the inverted-hull outline carries the authored COLOR_1 line control as a
+# 5th vertex stream at location 8, deliberately *after* the instance rows (4-7), so
+# adding it cannot shift any existing stream. These are the locations the D3D12
+# ied_full_color layout, the Vulkan vertex bindings and the Metal/GL bindings mirror.
+foreach(attribute IN ITEMS "0|vec3" "1|vec3" "2|vec2" "3|vec4" "4|vec4" "5|vec4" "6|vec4" "7|vec4" "8|vec4")
+    string(REPLACE "|" ";" parts "${attribute}")
+    list(GET parts 0 location)
+    list(GET parts 1 expected)
+    string(JSON actual_location GET "${reflection_outline.vert}" inputs ${location} location)
+    string(JSON actual_type GET "${reflection_outline.vert}" inputs ${location} type)
+    if(NOT actual_location EQUAL location OR NOT actual_type STREQUAL expected)
+        message(FATAL_ERROR "Outline vertex attribute ${location}: expected ${expected}")
+    endif()
+endforeach()
+
 run_checked("${SPIRV_DIS}" "${SHADER_DIR}/shadowmap_omni_metal.vert.spv")
 if(NOT result_output MATCHES "BuiltIn Layer" OR
    NOT result_output MATCHES "OpCapability (ShaderViewportIndexLayerEXT|ShaderLayer)")

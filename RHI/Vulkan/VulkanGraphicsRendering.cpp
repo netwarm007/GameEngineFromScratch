@@ -272,15 +272,19 @@ void VulkanGraphicsManager::initializeGeometries(const Scene& scene) {
                 mesh->GetVertexCount() == 0) {
                 throw std::invalid_argument("Vulkan scene meshes require nonempty triangle lists");
             }
-            std::array<vk::Buffer, 4> vertices{};
+            // Slot 4 is the authored COLOR_1 line-control stream, which the
+            // inverted-hull outline pass binds at vertex binding 5 (the instance
+            // stream keeps bindings 4-7 in every layout, k52-s6b).
+            std::array<vk::Buffer, 5> vertices{};
             std::shared_ptr<DynamicSkinBuffers> skinBuffers;
             if (mesh->GetSkin()) {
                 skinBuffers = std::make_shared<DynamicSkinBuffers>();
                 skinBuffers->propertySlots.resize(mesh->GetVertexPropertiesCount(), -1);
             }
-            const std::array names{"position", "normal", "texcoord", "tangent"};
+            const std::array names{"position", "normal", "texcoord", "tangent", "color"};
             const std::array types{VertexDataType::kVertexDataTypeFloat3, VertexDataType::kVertexDataTypeFloat3,
-                                  VertexDataType::kVertexDataTypeFloat2, VertexDataType::kVertexDataTypeFloat4};
+                                  VertexDataType::kVertexDataTypeFloat2, VertexDataType::kVertexDataTypeFloat4,
+                                  VertexDataType::kVertexDataTypeFloat4};
             for (uint32_t index = 0; index < mesh->GetVertexPropertiesCount(); ++index) {
                 const auto& array = mesh->GetVertexPropertyArray(index);
                 const auto found = std::find(names.begin(), names.end(), array.GetAttributeName());
@@ -310,7 +314,8 @@ void VulkanGraphicsManager::initializeGeometries(const Scene& scene) {
             if (!vertices[0]) throw std::invalid_argument("Vulkan mesh has no position stream");
             for (size_t slot = 1; slot < vertices.size(); ++slot) {
                 if (!vertices[slot]) {
-                    const auto components = slot == 2 ? 2u : slot == 3 ? 4u : 3u;
+                    const auto components =
+                        slot == 2 ? 2u : (slot == 3 || slot == 4) ? 4u : 3u;
                     std::vector<float> values(mesh->GetVertexCount() * components, 0.0f);
                     for (size_t vertex = 0; vertex < mesh->GetVertexCount(); ++vertex) {
                         if (slot == 1) values[vertex * components + 2] = 1.0f;
@@ -318,6 +323,9 @@ void VulkanGraphicsManager::initializeGeometries(const Scene& scene) {
                             values[vertex * components] = 1.0f;
                             values[vertex * components + 3] = 1.0f;
                         }
+                        // A mesh without authored line control gets an all-zero
+                        // stream: the outline pass falls back to its minimum width
+                        // instead of reading an unbound binding (k52-s6b).
                     }
                     vertices[slot] = UploadVertex(values.data(), values.size() * sizeof(float));
                 }
@@ -739,6 +747,12 @@ void VulkanGraphicsManager::DrawBatches(const Frame& frame) {
             const auto count = m_graphicsPipeline->a2vType == A2V_TYPES_POS_ONLY ? 1u : 4u;
             Command().bindVertexBuffers(0, {count, batch->vertices.data()}, {count, offsets.data()});
             Command().bindVertexBuffers(4, {1, &instanceVertexBuffer}, {1, &instanceOffset});
+            if (m_graphicsPipeline->a2vType == A2V_TYPES_FULL_COLOR) {
+                // The line-control stream is static (skinning leaves vertex colors
+                // untouched), so it needs no per-frame offset (k52-s6b).
+                constexpr vk::DeviceSize kNoColorOffset = 0;
+                Command().bindVertexBuffers(5, {1, &batch->vertices[4]}, {1, &kNoColorOffset});
+            }
             Command().bindIndexBuffer(batch->indices, 0, batch->indexType);
             Command().drawIndexed(batch->indexCount, instanceRange.count, 0, 0, 0);
         };

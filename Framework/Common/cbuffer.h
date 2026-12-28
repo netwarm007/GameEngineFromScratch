@@ -46,6 +46,19 @@ enum LightType { Omni = 0, Spot = 1, Infinity = 2, Area = 3 };
 #endif
 #endif
 
+// Vertex-attribute location override for the SPIRV path (glslang / SPIRV-Cross).
+// Needed when an attribute must not shift the streams that already occupy the
+// following locations — the D3D12 path binds by semantic name, so it ignores this.
+#ifdef __cplusplus
+#define MYGE_VERTEX_LOCATION(index)
+#else
+#if defined(MYGE_GLSLANG)
+#define MYGE_VERTEX_LOCATION(index) [[vk::location(index)]]
+#else
+#define MYGE_VERTEX_LOCATION(index)
+#endif
+#endif
+
 struct Light {
     Matrix4X4f lightViewMatrix;               // 64 bytes
     Matrix4X4f lightProjectionMatrix;         // 64 bytes
@@ -126,7 +139,12 @@ enum A2V_TYPES {
     A2V_TYPES_FULL,
     A2V_TYPES_SIMPLE,
     A2V_TYPES_POS_ONLY,
-    A2V_TYPES_CUBE
+    A2V_TYPES_CUBE,
+    // Full layout plus the authored vertex-color line-control stream (glTF
+    // COLOR_1). Used by the NPR inverted-hull outline pass, which needs the
+    // per-vertex line width (COLOR_1.R) that the shared a2v layout cannot carry
+    // without moving the instance stream (k52-s6b).
+    A2V_TYPES_FULL_COLOR
 };
 #endif
 
@@ -144,6 +162,25 @@ struct a2v {
 struct a2v_simple {
     Vector3f inputPosition SEMANTIC(POSITION);
     Vector2f inputUV SEMANTIC(TEXCOORD);
+};
+
+// K-52 S6b: the shared a2v layout plus the authored line-control vertex color
+// (glTF COLOR_1, imported by ParseMesh as a float4 stream). The outline pass
+// authors its width per vertex, so the channel has to reach the vertex shader.
+// It is carried as a 5th vertex stream on its own input slot; the instance
+// stream deliberately stays at locations 4-7 so every other pipeline, the
+// instance buffer binding and the planar-shadow contract are untouched. No
+// constant-buffer, root-signature or descriptor-slot change (k52-s6b / D44).
+struct a2v_full_color {
+    Vector3f inputPosition SEMANTIC(POSITION);
+    Vector3f inputNormal SEMANTIC(NORMAL);
+    Vector2f inputUV SEMANTIC(TEXCOORD);
+    Vector4f inputTangent SEMANTIC(TANGENT);
+    MYGE_INSTANCE_LOCATION(4) Vector4f instanceTransformRow0 SEMANTIC(TEXCOORD4);
+    MYGE_INSTANCE_LOCATION(5) Vector4f instanceTransformRow1 SEMANTIC(TEXCOORD5);
+    MYGE_INSTANCE_LOCATION(6) Vector4f instanceTransformRow2 SEMANTIC(TEXCOORD6);
+    MYGE_INSTANCE_LOCATION(7) Vector4f instanceTransformRow3 SEMANTIC(TEXCOORD7);
+    MYGE_VERTEX_LOCATION(8) Vector4f inputLineColor SEMANTIC(COLOR);
 };
 
 struct a2v_pos_only {
@@ -176,6 +213,17 @@ Matrix4X4f GetInstanceTransform(a2v a) {
 }
 
 Matrix4X4f GetInstanceTransform(a2v_pos_only a) {
+    Matrix4X4f transform;
+    transform[0] = a.instanceTransformRow0;
+    transform[1] = a.instanceTransformRow1;
+    transform[2] = a.instanceTransformRow2;
+    transform[3] = a.instanceTransformRow3;
+    return transform;
+}
+
+// Same instance rows as a2v: the line-control stream is extra, it does not move
+// the rows (k52-s6b).
+Matrix4X4f GetInstanceTransform(a2v_full_color a) {
     Matrix4X4f transform;
     transform[0] = a.instanceTransformRow0;
     transform[1] = a.instanceTransformRow1;

@@ -478,6 +478,58 @@ int main(int, char**) {
         }
     }
     {
+        // k52-s6b: the COLOR_1 line-control array is imported as a real vertex
+        // stream (float4) instead of being skipped, so the inverted-hull outline
+        // pass can author its width per vertex. Legacy float3 colors are padded
+        // opaque and keep their RGB.
+        const string colorScene =
+            "GeometryObject $g { Mesh (primitive = \"triangles\") {"
+            "VertexArray (attrib = \"position\") {float[3] {{0,0,0},{1,0,0},{0,1,0}}}"
+            "VertexArray (attrib = \"color\") {float[3] {{0,0,0},{0.5,0,0},{1,1,1}}}"
+            "VertexArray (attrib = \"color\") {float[4] {{0,0,0,1},{0.25,0,0,1},{1,0,0,1}}}"
+            "IndexArray {unsigned_int16[3] {{0,1,2}}}}}"
+            "GeometryNode $n { Name {string {\"n\"}} ObjectRef {ref {$g}} }";
+        auto scene = ogexParser.Parse(colorScene);
+        auto node = scene ? scene->GetFirstGeometryNode() : nullptr;
+        auto geo = node ? scene->GetGeometry(node->GetSceneObjectRef()) : nullptr;
+        auto mesh = geo ? geo->GetMesh().lock() : nullptr;
+        int colorStreams = 0;
+        int propertyIndex = 0;
+        bool padded = false;
+        bool preserved = false;
+        if (mesh) {
+            for (size_t i = 0; i < mesh->GetVertexPropertiesCount(); ++i) {
+                const auto& arr = mesh->GetVertexPropertyArray(i);
+                if (arr.GetAttributeName() != "color") continue;
+                ++colorStreams;
+                const auto* d = static_cast<const float*>(arr.GetData());
+                if (arr.GetDataType() != VertexDataType::kVertexDataTypeFloat4 ||
+                    arr.GetVertexCount() != 3) {
+                    continue;
+                }
+                if (propertyIndex == 1) {
+                    // float3 source: RGB kept, alpha padded opaque.
+                    padded = std::abs(d[4] - 0.5f) < 1e-6f &&
+                             std::abs(d[7] - 1.0f) < 1e-6f &&
+                             std::abs(d[8] - 1.0f) < 1e-6f &&
+                             std::abs(d[10] - 1.0f) < 1e-6f;
+                } else if (propertyIndex == 2) {
+                    // float4 source: written through untouched.
+                    preserved = std::abs(d[4] - 0.25f) < 1e-6f &&
+                                std::abs(d[8] - 1.0f) < 1e-6f &&
+                                std::abs(d[11]) < 1e-6f;
+                }
+                ++propertyIndex;
+            }
+        }
+        if (colorStreams != 2 || !padded || !preserved ||
+            (mesh && mesh->GetVertexPropertiesCount() != 3)) {
+            cerr << "FAILED: COLOR_1 line-control must import as float4 streams"
+                 << endl;
+            return 1;
+        }
+    }
+    {
         shared_ptr<Scene> pScene = ogexParser.Parse(ogex_text);
         if (!pScene) {
             cerr << "FAILED: valid OpenGEX must load after a parse failure"
