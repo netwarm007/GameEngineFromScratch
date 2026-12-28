@@ -97,6 +97,21 @@ identical crop and metric:
 | medial line width (px) | 6.885 | 7.473 | +0.588 |
 | largest-component share | 0.3762 | 0.4230 | +0.047 |
 
+**Ink-density basis (do not reuse as a regression baseline).** Density = ink pixels ÷
+pixels of the *fixed central crop* `(0.22, 0.03, 0.78, 0.86)` of the 1016×760 capture,
+i.e. 569×631 = 359 039 px. The denominator is that crop area - background and UI-free
+viewport included - **not** the character silhouette area, so the number is a per-frame
+ink coverage fraction of a fixed window, not "share of the character outlined". Ink = RGB
+sum < 90 with channel spread < 40, after dropping connected components that touch the
+crop border (the dark clear colour). The frame is MSAA 4× resolved (`GfxConfiguration`
+default `msaaSamples{4}`), so anti-aliased fringe pixels where the ink meets a lit
+neighbour average above the threshold and are **excluded**: the metric measures the solid
+core of the band, not the AA envelope. In absolute terms the two sets are 11 701 vs
+10 407 ink px in that window. The −11.1 % is therefore a same-crop, same-threshold A/B
+delta between two specific captures of the same camera and asset; it is only meaningful
+when recomputed with `scripts/k52_s6b-ab.py` on a matching capture, and it must not be
+quoted as an absolute line-coverage target or regression threshold.
+
 Regional band width in the COLOR_1-driven render (largest component = outer band, split
 by normalized height, head close-up): upper third 4.81 px mean, middle third 8.00 px,
 lower third 7.84 px — a spatially varying weight that a constant extrusion cannot
