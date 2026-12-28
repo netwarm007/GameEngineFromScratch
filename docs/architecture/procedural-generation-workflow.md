@@ -262,8 +262,11 @@ engineering verification or code compliance.
     conflicts.
 - **Responsibilities**: author (spatial/architectural analysis) prepares the
   brief; the **owning/parent reviewer seat** reviews and confirms the frozen
-  baseline and resolves conflicting proposals. User approval is not a required
-  gate for concept art under current K-42 policy, but this does not waive the
+  baseline and resolves conflicting proposals. Per the user's direct ruling of
+  2026-12-25 23:03Z (recorded verbatim: "???????????????????
+  ???????????????????????????????????"), the
+  user's approval is not a required gate for concept art under current K-42
+  policy; the exemption is sourced, not inferred, and does not waive the
   owning reviewer's structure freeze or later consistency reviews.
 - **Completion criteria**: owning reviewer decision recorded; every frozen
   value is unambiguous; source facts versus assumptions versus unknowns are
