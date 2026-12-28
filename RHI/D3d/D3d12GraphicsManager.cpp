@@ -36,7 +36,7 @@
 #ifdef DEBUG
 #define my_assert(x) assert(x)
 #else
-#define my_assert(x) if(!(x)) {std::cerr << "Assert failed\n"; exit(-1); }
+#define my_assert(x) if(!(x)) {std::cerr << "Assert failed " << __FILE__ << ":" << __LINE__ << " " << #x << "\n"; exit(-1); }
 #endif
 
 using namespace My;
