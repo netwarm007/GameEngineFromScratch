@@ -230,8 +230,17 @@ passes on this host.
 
 ## CI status
 
-**Not verified.** No push was made for this revision, so no CircleCI pipeline has run for
-it. Per the project rules the full-scope result on Windows / Linux / macOS for the exact
+**Not verified yet.** The branch is pushed and PR #150 is open, but no CircleCI pipeline
+was created for it: the push webhook produced zero pipelines for `agents/k52-s6b`
+(`GET /project/gh/netwarm007/GameEngineFromScratch/pipeline?branch=agents/k52-s6b` →
+`items: []`, and `check-runs` for the head is empty while the Codecov check suite is
+queued, so GitHub delivery itself worked). An API trigger is not possible from this seat:
+the available CircleCI token is read-only and `POST .../pipeline` returns
+`403 Permission denied`. **Action needed from outside this seat:** start the full-scope
+pipeline for the head revision from the CircleCI UI (or with a token that may trigger),
+then this record's CI section is completed.
+
+Per the project rules the full-scope result on Windows / Linux / macOS for the exact
 revision is the verification gate; local Windows D3D12 evidence (this record) does not
 replace it. Vulkan and Metal paths are compiled but not exercised on this host (the AMD
 driver lacks the surface/swapchain extensions, see the washout evidence, and there is no
