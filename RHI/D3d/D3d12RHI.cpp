@@ -2300,7 +2300,17 @@ void D3d12RHI::EndCompute(ID3D12Resource* texture) {
 }
 
 void D3d12RHI::submitComputeCommands() {
-    my_assert(SUCCEEDED(m_pComputeCommandList->Close()));
+    const HRESULT closed = m_pComputeCommandList->Close();
+    my_assert(SUCCEEDED(closed));
+    if (FAILED(closed)) {
+        // A reused allocator refuses Close() while a previous submission is
+        // still executing; the shared compute fence event would then stay
+        // unsignalled and wait forever on slower drivers (observed with
+        // WARP). Reset the list back to the recording state and drop this
+        // submission instead of deadlocking.
+        m_pComputeCommandList->Reset(m_pComputeCommandAllocator, nullptr);
+        return;
+    }
     ID3D12CommandList* lists[] = {m_pComputeCommandList};
     m_pComputeCommandQueue->ExecuteCommandLists(1, lists);
 
@@ -2308,8 +2318,18 @@ void D3d12RHI::submitComputeCommands() {
     my_assert(SUCCEEDED(m_pDev->CreateFence(
         0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence))));
     my_assert(SUCCEEDED(m_pComputeCommandQueue->Signal(fence, 1)));
-    my_assert(SUCCEEDED(fence->SetEventOnCompletion(1, m_hComputeFenceEvent)));
-    my_assert(WaitForSingleObject(m_hComputeFenceEvent, INFINITE) == WAIT_OBJECT_0);
+    // Per-submission event: a stale completion of an earlier queue signal
+    // cannot wake this wait (auto-reset events race when reused across
+    // submissions on slow software drivers).
+    HANDLE event = nullptr;
+    my_assert((event = CreateEventExW(nullptr, nullptr, 0,
+                                      EVENT_QUERY_STATE | SYNCHRONIZE)) != nullptr);
+    my_assert(SUCCEEDED(fence->SetEventOnCompletion(1, event)));
+    my_assert(WaitForSingleObject(event, INFINITE) == WAIT_OBJECT_0);
+    CloseHandle(event);
+    // Drain any stale signal queued on the shared member event so future
+    // users never observe a completion that does not belong to them.
+    ResetEvent(m_hComputeFenceEvent);
     SafeRelease(&fence);
 }
 
