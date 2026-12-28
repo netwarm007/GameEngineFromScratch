@@ -262,7 +262,10 @@ Texture2D terrainHeightMap REGISTER(t11);
 // parallax mapping is disabled) carry the G-buffer while the resolve pass runs.
 // Each backend substitutes the two targets there when Frame::resolveGBuffer is
 // set, so the existing per-draw binding reaches them without a new binding range
-// and the G-buffer pass never samples what it writes.
+// and the G-buffer pass never samples what it writes. This is the pass-scoped
+// alias route of the K-48 global resource contract
+// (docs/architecture/render-global-resource-constraints.md, decision D-A route
+// 2); the two-attachment MRT shape it aliases to is capped by D-C.
 #define gbuffer0 aoMap
 #define gbuffer1 heightMap
 
