@@ -38,6 +38,9 @@ def make_adapter(provider, region):
     if provider == "dashscope":
         from dashscope import DashScopeAdapter
         return DashScopeAdapter(region=region)
+    if provider == "compshare":
+        from compshare import CompShareAdapter
+        return CompShareAdapter()
     raise ValueError(provider)
 
 
@@ -57,7 +60,7 @@ def main(argv=None):
     rp.add_argument("--due", required=True)
     rp.add_argument("--period", required=True)
 
-    for provider in ("autodl", "matpool", "aliyun", "tripo", "dashscope"):
+    for provider in ("autodl", "matpool", "aliyun", "tripo", "dashscope", "compshare"):
         p = sub.add_parser(provider, help=f"{provider} 只读调用")
         p.add_argument("action", choices=["balance", "status", "list", "price", "billing"])
         p.add_argument("--id", help="实例/任务 ID（status/price）")

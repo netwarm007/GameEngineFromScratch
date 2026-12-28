@@ -17,17 +17,20 @@
 | 阿里云 GPU ECS | **完全可自动化**：ECS OpenAPI 全生命周期 + DescribePrice 询价；BSS OpenAPI 查余额/账单/实例账单明细，RAM 可最小权限。 |
 | Tripo3D | **完全可自动化（费用审计最完善）**：余额/用量/任务级积分与人民币金额字段 + `task.completed`/`balance.low` Webhook。 |
 | 百炼 DashScope | **无原生费用 API**：费用走阿里云 BSS 账单（产品名"大模型服务平台百炼"）或控制台 CSV 导出；调用级 token 用量在推理响应 `usage` 字段自记台账。 |
+| 优云智算 CompShare（UCloud） | **完全可自动化（D55 调研 2026-12-28，待凭据实测）**：UCompShare OpenAPI 全生命周期+**库存 API**+询价+自制镜像；UBill 余额/账单明细；4090 ¥2.15/h 按量**关机停收**；个人实名（人脸 AI ~30s）即用，无 AutoDL Pro 式开通坑。 |
 
 ## 2. 能力对比表
 
-| 能力 | AutoDL | 矩池云 | 阿里云 ECS | Tripo3D | 百炼 DashScope |
-| --- | --- | --- | --- | --- | --- |
-| 生命周期 API | 创建/开机/关机/释放（Pro API，仅按量） | 任务创建/取消（PaaS Beta） | RunInstances/Start/Stop/Delete（含自动释放时间） | 任务创建/取消（非实例） | 不适用（Serverless API） |
-| 价格查询 | 实例详情 `payg_price`；弹性部署 `gpu_stock` 价格区间筛选（企业认证） | 无公开 API，仅网页 | DescribePrice（按量/包月，Hour 单价） | 定价页静态积分表；任务响应回填实际消耗 | 定价页静态表；响应 `usage` 自估 |
-| 费用审计 | `wallet/balance`：余额+累计消费（÷1000=元）；无明细 | 总览称"查询余量"，端点未公开；无明细 | QueryAccountBalance / QueryBill / DescribeInstanceBill（18 个月，计费项粒度） | `GET /v3/account/balance`、`GET /v3/account/usage`（任务级 credits+¥） | BSS 账单按产品筛选；明细含 ApiKeyID/模型/业务空间 |
-| 鉴权 | Header `Authorization: <开发者Token>` | `Authorization: Bearer <token>`（人工发放，1 个月有效） | AccessKey + ACS3-HMAC-SHA256 签名（RAM 子账号） | `Authorization: Bearer <api_key>` | DashScope API Key（推理）；BSS 用阿里云 AK |
-| 计费粒度 | 按量秒级计时、整点+关机扣费，最低 ¥0.01 | 按任务/时长（网页口径） | 按量秒级（ECS 按小时出账） | 积分制，1 积分=¥0.07；失败/取消不扣费 | 按 token（后付费）/资源包/吞吐单元 |
-| 闲置策略 | 控制台定时关机（`timed_shutdown_at` 字段可见）；无卡模式仅网页 | 任务取消即停；`aotuRelease`/`releaseTime` 字段存在于任务 ctx | StopInstance `StoppedMode=StopCharging` 节省停机；RunInstances `AutoReleaseTime` 自动释放 | 无实例概念；`balance.low` 阈值提醒 | 无实例；预置吞吐需手动下线 |
+| 能力 | AutoDL | 矩池云 | 阿里云 ECS | Tripo3D | 百炼 DashScope | 优云智算 CompShare |
+| --- | --- | --- | --- | --- | --- | --- |
+| 生命周期 API | 创建/开机/关机/释放（Pro API，仅按量） | 任务创建/取消（PaaS Beta） | RunInstances/Start/Stop/Delete（含自动释放时间） | 任务创建/取消（非实例） | 不适用（Serverless API） | Create/Start/Stop/Terminate/Reboot/Reinstall CompShareInstance（Postpay/Day/Month/Spot） |
+| 价格查询 | 实例详情 `payg_price`；弹性部署 `gpu_stock` 价格区间筛选（企业认证） | 无公开 API，仅网页 | DescribePrice（按量/包月，Hour 单价） | 定价页静态积分表；任务响应回填实际消耗 | 定价页静态表；响应 `usage` 自估 | GetCompShareInstancePrice/UserPrice；Describe 返回 InstancePrice（元/h） |
+| 费用审计 | `wallet/balance`：余额+累计消费（÷1000=元）；无明细 | 总览称"查询余量"，端点未公开；无明细 | QueryAccountBalance / QueryBill / DescribeInstanceBill（18 个月，计费项粒度） | `GET /v3/account/balance`、`GET /v3/account/usage`（任务级 credits+¥） | BSS 账单按产品筛选；明细含 ApiKeyID/模型/业务空间 | UBill GetBalance（元）/ ListUBillDetail（月明细，~1 天延迟）/ ListUBillOverview |
+| 鉴权 | Header `Authorization: <开发者Token>` | `Authorization: Bearer <token>`（人工发放，1 个月有效） | AccessKey + ACS3-HMAC-SHA256 签名（RAM 子账号） | `Authorization: Bearer <api_key>` | DashScope API Key（推理）；BSS 用阿里云 AK | public_key/private_key + UCloud SHA1 签名（控制台 API 管理；骨架已实现+官方向量自测） |
+| 计费粒度 | 按量秒级计时、整点+关机扣费，最低 ¥0.01 | 按任务/时长（网页口径） | 按量秒级（ECS 按小时出账） | 积分制，1 积分=¥0.07；失败/取消不扣费 | 按 token（后付费）/资源包/吞吐单元 | 秒级计费；Postpay 按量**关机停收（保留数据）**；无卡模式 ¥0.15/h |
+| 闲置策略 | 控制台定时关机（`timed_shutdown_at` 字段可见）；无卡模式仅网页 | 任务取消即停；`aotuRelease`/`releaseTime` 字段存在于任务 ctx | StopInstance `StoppedMode=StopCharging` 节省停机；RunInstances `AutoReleaseTime` 自动释放 | 无实例概念；`balance.low` 阈值提醒 | 无实例；预置吞吐需手动下线 | UpdateCompShareStopScheduler 定时关机；Postpay 关机停收；自制镜像存储 ¥0.008/GB/日（闲置沉没） |
+| 库存/抢号 | Pro 无库存 API，create 即探针（热门卡需抢） | 无 | DescribeAvailableResource | 不适用 | 不适用 | **CheckCompShareResourceCapacity + DescribeCompShareGpuInventory**（创建前查库存） |
+| 镜像持久化 | image/save 私有镜像（Pro） | 无 | CreateImage 自定义镜像（快照计费） | 不适用 | 不适用 | CreateCompShareCustomImage（运行中可制作）+进度查询+社区镜像；存储 ¥0.008/GB/日 |
 
 ## 3. 逐家细节与证据
 
@@ -163,6 +166,8 @@
     `ecs:DeleteInstance`，Resource 限定 region/实例，Condition 限 `ecs:InstanceType` 白名单与
     `ecs:InstanceChargeType=PostPaid`；**不授予任何 BSS 写权限/支付权限**。
   - AK 只走环境变量 `ALIBABA_CLOUD_ACCESS_KEY_ID` / `ALIBABA_CLOUD_ACCESS_KEY_SECRET`。
+- **首趟任务书预置（D55 用户令 2026-12-28）**：首趟结束前 `CreateImage`（ECS 自定义镜像，
+  权重持久化）→ 后续开机即用；快照存储费持续计费（闲置沉没项，计入成本模型，见 §12）。
 
 ### 3.4 Tripo3D 原生 API
 
@@ -198,6 +203,48 @@
   - 控制台"账单明细"仅支持 2026-04-01 之后数据；历史总花费需逐月导出 CSV 汇总（手动兜底）。
 - 调用级用量：推理响应 `usage`（input/output tokens）——席间调用即写台账（estimate 口径，BSS 出账后对账转 actual）。
 - 欠费按商品 Code 隔离：容量预留欠费不影响模型调用，反之亦然。
+
+### 3.6 优云智算 CompShare（UCloud，compshare.cn）——D55 调研 2026-12-28
+
+- 文档：API <https://compshare.cn/docs/gpus/instance/createcompshareinstance>；
+  UCloud UCompShare 索引 <https://docs.ucloud.cn/api/ucompshare-api/index>；
+  计费概览 <https://www.compshare.cn/docs/charge/bill>；签名 <https://docs.ucloud.cn/api/summary/signature>。
+- HOST `https://api.compshare.cn`（UCompShare actions）；余额/账单走 UCloud UBill
+  `https://api.ucloud.cn`（GetBalance/ListUBillDetail/ListUBillOverview，同账号体系，
+  CompShare 密钥跨 host **待实测**）。鉴权 public_key/private_key（控制台→API 管理
+  <https://console.compshare.cn/uaccount/api_manage>），UCloud SHA1 签名
+  （参数升序 key+value 拼接+PrivateKey；bool→true/false、整值浮点→整数；骨架已实现+官方测试向量自测通过）。
+- **生命周期**：CreateCompShareInstance（GpuType 枚举 4090/4090_48G/5090/A100/A800/3090/
+  3080Ti/2080Ti/2080/P40/V100S；ChargeType=Postpay 按量后付费**关机停收保留数据**/Dynamic
+  按小时预付/Day/Month/Spot 抢占内测）；Start/Stop/Terminate（须先 Stopped）/Reboot/Reinstall/
+  ResetPassword/Resize；DescribeCompShareInstance 返回 State/InstancePrice(元/h)/
+  **SshLoginCommand/Password(base64)**——SSH 交接全自动。
+- **库存 API（AutoDL Pro 没有的关键能力）**：CheckCompShareResourceCapacity（创建前模拟调度，
+  返回 ResourceEnough）+ DescribeCompShareGpuInventory（卡余量）+
+  DescribeAvailableCompShareInstanceTypes（可售/售罄机型）。**免抢号盲猜**。
+- **价格**：GetCompShareInstancePrice/UserPrice/UpgradePrice/RefundPrice（删除扣费可预查）。
+  计费概览实证：**4090-24G ¥2.15/h**（日 ¥47.43/月 ¥1293.6）、4090-48G ¥3.3/h、5090 ¥3.2/h、
+  A800 乌兰察布 ¥6.23/h（首页价，用户情报 ¥7.36 或为异区/配置）。
+- **费用审计**：UBill GetBalance（Amount/AmountAvailable/AmountFreeze，元）；
+  ListUBillDetail（账期 YYYY-MM，明细约 1 天延迟）；ListUBillOverview（产品/项目/用户维度）。
+  司库轴可直接接。
+- **镜像持久化（K-56 关键输入）**：CreateCompShareCustomImage（**运行中可制作**，
+  GetCompShareImageCreateProgress 查进度）；DescribeCompShareImages/CustomImages/CommunityImages；
+  CopyCompShareCustomImage 跨区复制。**自制镜像存储 ¥0.008/GB/日，无免费额度，当日最大容量计费**
+  （80GB 镜像≈¥0.64/日≈¥19.2/月——闲置沉没项，计入成本模型 §12）。
+- **30TB 预下载公共模型库**（DescribeModelRepositoryModels）：权重免下载直挂——
+  若 TRELLIS.2/Qwen-Image-Edit-2509 在库，首趟拉权重 40min 可省（待凭据实测查库）。
+- **磁盘**：系统盘 CLOUD_SSD 100GB 免费（在线扩容，单盘≤8TB）；扩容/数据盘 ¥0.0005/GB/h（后付费）。
+  云存储 CFS ¥0.004/GB/天。无卡模式 ¥0.15/h（SupportWithoutGpuStart 字段）。
+- **实名/门槛**：手机号/邮箱注册；个人实名=大陆身份证+人脸识别，AI 审核 ~30s（人工 1-2 工作日）；
+  高校邮箱认证 95 折。**配额**：Level0（未充值）1 实例、Level1（已充值）5、Level2 20+——
+  充值即用，**无 AutoDL Pro 式产品线开通坑**。账户有未支付订单时禁止创建。
+- 区域：cn-wlcb（华北二A/乌兰察布）、cn-sh2（上海二）等，DescribeCompShareSupportZone 查。
+- 定时关机：UpdateCompShareStopScheduler/DeleteCompShareStopScheduler（预算保全可自动）。
+- 骨架：`compshare.py`（只读：balance/list/status/inventory/check_capacity/images/model_repository/
+  price/billing；写操作 launch/start/stop/destroy/create_image 一律 ApprovalRequired）。
+- **待实测项（需用户注册+实名+API 密钥，零成本准备已就绪）**：密钥跨 host UBill、
+  Postpay 可用区范围、模型库覆盖度、4090 实际库存与开机速度。
 
 ## 4. Provider 适配器抽象（scripts/cloudgpu/common.py）
 
@@ -294,6 +341,20 @@ class ProviderAdapter(ABC):
 | 百炼专属余额/资源包余量 | 控制台 | **需人工，无公开 API** |
 | 2026-04-01 前历史账单 | 控制台逐月 CSV 导出 | **需人工** |
 | API Key 创建、资源包购买/退订 | 控制台 | **需人工** |
+
+### 优云智算 CompShare（D55 调研新增）
+
+| 端点/事项 | 方法 | 判定 |
+| --- | --- | --- |
+| `GetBalance` / `ListUBillDetail` / `ListUBillOverview`（UBill） | GET | 可自动（只读，已实现；密钥跨 host 待实测） |
+| `DescribeCompShareInstance`（含 SSH 命令/密码/时价） | GET | 可自动（只读，已实现） |
+| `CheckCompShareResourceCapacity` / `DescribeCompShareGpuInventory` | GET | 可自动（只读，已实现；**库存可查，免抢号**） |
+| `GetCompShareInstancePrice` / `DescribeCompShareImages` / `DescribeModelRepositoryModels` | GET | 可自动（只读，已实现） |
+| `CreateCompShareInstance`（Postpay 关机停收） | GET | API 可自动；**需审批**，骨架 ApprovalRequired |
+| `Start/Stop/TerminateCompShareInstance` | GET | 同上（Stop 为预算保全，审批应预授权；Terminate 须先 Stopped） |
+| `CreateCompShareCustomImage`（权重持久化） | GET | 同上；存储 ¥0.008/GB/日持续计费 |
+| `UpdateCompShareStopScheduler`（定时关机） | GET | 同上（预算保全） |
+| 注册、个人实名（人脸）、充值、API 密钥创建 | 控制台 | **需人工**（AI 审核 ~30s，无 Pro 式开通坑） |
 
 ## 6. 司库费用审计数据模式（JSON Schema 建议）
 
@@ -478,6 +539,7 @@ scripts/cloudgpu/
   tripo.py       # 余额/用量/任务查询（只读）
   tripo_webhook.py # Tripo webhook 接收端（验签+去重+kind=账单落账；--selftest 本机自测）
   snipe.py       # AutoDL 动态库存抢单（轮询 gpu_stock→idle>0 立即 create；保底卡先开；超价自动释放）
+  compshare.py   # 优云智算（UCloud SHA1 签名+官方向量自测；只读含库存/询价/模型库/UBill；写需审批）
   dashscope.py   # 复用 BSS 客户端，按产品名"百炼"过滤账单
   cli.py         # 统一 CLI 入口（含 audit 子命令）
   audit_check.py # 只读四类校验（见下）
@@ -491,6 +553,8 @@ python scripts/cloudgpu/cli.py tripo balance
 python scripts/cloudgpu/cli.py aliyun billing --cycle 2026-12
 python scripts/cloudgpu/cli.py autodl list
 python scripts/cloudgpu/cli.py autodl price --gpu-name "RTX 4090" --region-sign neimengDC3  # 只读询价（gpu_stock 二分）
+python scripts/cloudgpu/compshare.py   # UCloud 签名官方向量自测（无需凭据）
+python scripts/cloudgpu/cli.py compshare balance   # 需 COMPSHARE_PUBLIC_KEY/PRIVATE_KEY（待用户注册）
 python scripts/cloudgpu/tripo_webhook.py --selftest   # 无需凭据；真实运行需 TRIPO_WEBHOOK_SECRET + 公网 HTTPS
 python scripts/cloudgpu/audit_check.py --ledger build-nprcheck/s15/ledger.jsonl --artifacts-root build-nprcheck
 ```
@@ -500,3 +564,30 @@ python scripts/cloudgpu/audit_check.py --ledger build-nprcheck/s15/ledger.jsonl 
 ②孤儿调用（台账 artifact_ref 在仓内/ git 对象库无可指对象）
 ③未关机实例（平台侧 running 而台账无对应关机行；无凭据自动跳过并说明）
 ④缺 card 字段的台账行。退出码：0=干净，1=有检出，2=用法错误。
+
+## 12. 镜像持久化与冷启动经济性（K-56 判据输入，D55 用户令 2026-12-28）
+
+**核心结论：云平台自定义镜像/快照能力 = 权重持久化。** 首趟装好环境+拉完权重后打自定义镜像，
+后续开机即用——冷启动代价从"小时级下载"降到"分钟级开镜像"，值守载具可行性大不同。
+
+### 12.1 各线镜像能力与存储成本
+
+| 线 | 镜像 API | 存储计费（闲置沉没项） | 备注 |
+| --- | --- | --- | --- |
+| 优云智算 CompShare | CreateCompShareCustomImage（运行中可制作）+进度查询+跨区复制 | **¥0.008/GB/日**，无免费额度，当日最大容量 | 80GB 镜像≈¥0.64/日≈¥19.2/月；30TB 公共模型库或免打镜像（待查库） |
+| 阿里云 ECS | CreateImage（首趟任务书预置步骤，§3.3） | 快照存储费（按快照容量×时长，OSS 价） | 首趟结束前必做；后续 RunInstances 指定 ImageId |
+| AutoDL Pro | image/save 私有镜像 | 镜像存储费（Pro 磁盘口径，待实测） | 本趟未开成，待 Pro 有号 |
+
+### 12.2 成本模型口径（司库/司需）
+
+- **首趟（冷启动）**：环境 ~30min + 权重 ~40min（~78GB bf16）+ 链 90min + 复核 20min。
+  CompShare 4090 ¥2.15/h × 3h ≈ **¥6.5**（若模型库覆盖 TRELLIS.2/Qwen-Edit，权重段可省，
+  降至 ~2h ≈ ¥4.3）；阿里云 L20 ~¥10/h × 3h ≈ ¥30。**成本差 ~4-7 倍**。
+- **后续趟（镜像热启动）**：开机+链+复核 ≈ 2h；CompShare ≈ ¥4.3/趟 vs 阿里云 ≈ ¥20/趟。
+- **闲置沉没**：镜像存储持续计费（CompShare 80GB ≈ ¥19.2/月）——台账应记 kind=账单
+  月度镜像存储行；**镜像保留/删除决策 = 月趟数 × 节省下载成本 vs 存储费**：
+  每月 ≥1 趟即回本（省 40min×¥2.15≈¥1.4/趟 + 失败面；阿里云省 ~¥6.7/趟）。
+  低频（<1 趟/月）考虑删镜像、用公共模型库/重拉。
+- **K-56 值守载具判据**：分钟级热启动 + 关机停收（CompShare Postpay）使"按需唤醒-跑链-关机"
+  值守模式经济可行；无镜像持久化则每次冷启动小时级，值守载具不成立。
+  镜像存储费是值守模式的固定底噪，纳入 K-56 月度成本表。

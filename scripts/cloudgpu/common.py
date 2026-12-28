@@ -40,7 +40,7 @@ LEDGER_REQUIRED_FIELDS = (
 # 2026-12-28: webhook cost_amount/currency 落 kind=账单). Wording确认 still pending 司需 (§10.4).
 LEDGER_KINDS = ("生成", "贴图", "rig", "推理", "实例", "账单")
 LEDGER_BASES = ("actual", "estimate")
-PROVIDERS = ("autodl", "matpool", "aliyun", "tripo", "dashscope")
+PROVIDERS = ("autodl", "matpool", "aliyun", "tripo", "dashscope", "compshare")
 
 # Budget hard caps — seq884. Touching a cap => stop new paid calls + report.
 SINGLE_CAP_CNY = 30.0          # per call / per instance power-on session
