@@ -2322,8 +2322,7 @@ void D3d12RHI::submitComputeCommands() {
     // cannot wake this wait (auto-reset events race when reused across
     // submissions on slow software drivers).
     HANDLE event = nullptr;
-    my_assert((event = CreateEventExW(nullptr, nullptr, 0,
-                                      EVENT_QUERY_STATE | SYNCHRONIZE)) != nullptr);
+    my_assert((event = CreateEventW(nullptr, FALSE, FALSE, nullptr)) != nullptr);
     my_assert(SUCCEEDED(fence->SetEventOnCompletion(1, event)));
     my_assert(WaitForSingleObject(event, INFINITE) == WAIT_OBJECT_0);
     CloseHandle(event);
