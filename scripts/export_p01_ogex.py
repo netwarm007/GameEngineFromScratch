@@ -19,8 +19,20 @@ elif NO_COLOR1:
     _outname = "p01_noc1.ogex"
 elif NO_ANIM:
     _outname = "p01_noanim.ogex"
-OUT = os.path.join(ROOT, "Asset/Characters/p01/mesh", _outname)
-TEXDIR = os.path.join(ROOT, "Asset/Characters/p01/mesh/textures")
+# --out-dir redirects generated assets to a workspace directory (S6b development
+# outputs must not touch the tracked Asset/Characters/p01/mesh files while PR #144
+# is open). Embedded texture paths stay asset-root-relative for the Viewer.
+_OUTDIR = None
+for _i, _a in enumerate(sys.argv):
+    if _a == "--out-dir" and _i + 1 < len(sys.argv):
+        _OUTDIR = sys.argv[_i + 1]
+if _OUTDIR:
+    os.makedirs(_OUTDIR, exist_ok=True)
+    OUT = os.path.join(_OUTDIR, _outname)
+    TEXDIR = os.path.join(_OUTDIR, "textures")
+else:
+    OUT = os.path.join(ROOT, "Asset/Characters/p01/mesh", _outname)
+    TEXDIR = os.path.join(ROOT, "Asset/Characters/p01/mesh/textures")
 os.makedirs(TEXDIR, exist_ok=True)
 
 b = open(GLB, "rb").read()
@@ -333,9 +345,10 @@ varray("normal", nrm, 3)
 # or the atlas maps upside-down (face/cloth islands land on the wrong body parts).
 _tex = tex.copy(); _tex[:, 1] = 1.0 - _tex[:, 1]
 varray("texcoord", _tex, 2)
-# TANGENT is VEC4 in glTF (w = bitangent sign); the engine input layout consumes
-# only xyz, so mirrored-UV islands lose handedness (S6a known limitation).
-varray("tangent", tan, 3)
+# TANGENT is VEC4 in glTF (w = bitangent sign). The engine consumes the full
+# float4 since k52-s6b (a2v inputTangent vec4 + pbr.vert handedness), so write
+# all four components to preserve mirrored-UV island handedness.
+varray("tangent", tan, 4)
 if not NO_COLOR1:
     varray("color", col, 4)
 # index array

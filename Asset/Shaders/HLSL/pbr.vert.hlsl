@@ -16,7 +16,7 @@ pbr_vert_output pbr_vert_main(a2v a)
     o.pos = mul(o.v, projectionMatrix);
     o.normal_world = normalize(mul(float4(a.inputNormal, 0.0f), worldMatrix));
     o.normal = normalize(mul(o.normal_world, viewMatrix));
-    float3 tangent = mul(float4(a.inputTangent, 0.0f), worldMatrix).xyz;
+    float3 tangent = mul(float4(a.inputTangent.xyz, 0.0f), worldMatrix).xyz;
     tangent = tangent - (o.normal_world.xyz * dot(tangent, o.normal_world.xyz));
     // Meshes without a tangent stream (for example the procedural vegetation
     // packages) leave the attribute at zero; normalize(0) is NaN on DXC and
@@ -30,7 +30,10 @@ pbr_vert_output pbr_vert_main(a2v a)
                                            : float3(1.0f, 0.0f, 0.0f);
         tangent = normalize(cross(helper, o.normal_world.xyz));
     }
-    float3 bitangent = cross(o.normal_world.xyz, tangent);
+    // glTF tangent.w carries the bitangent sign (mirrored-UV handedness);
+    // legacy float3 tangents are padded to w = +1 by the importer (k52-s6b).
+    const float handedness = a.inputTangent.w == 0.0f ? 1.0f : sign(a.inputTangent.w);
+    float3 bitangent = cross(o.normal_world.xyz, tangent) * handedness;
     o.TBN = float3x3(float3(tangent), float3(bitangent), float3(o.normal_world.xyz));
     float3x3 TBN_trans = transpose(o.TBN);
     o.v_tangent = mul(o.v_world.xyz, TBN_trans);

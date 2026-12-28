@@ -504,6 +504,25 @@ bool ParseMesh(const OGEX::MeshStructure& meshStructure,
         hasVertexCount = true;
         vertexCount = count;
 
+        // Tangent handedness (k52-s6b): normalize tangent to float4 so the
+        // shared a2v layout and every backend consume the glTF bitangent sign
+        // (w). Legacy float3 tangents are padded with w = +1.
+        if (ToStr(vertexArray->GetArrayAttrib()) == "tangent" && arraySize == 3) {
+            auto buffer = std::make_unique<uint8_t[]>(sizeof(float) * count * 4);
+            auto* out = reinterpret_cast<float*>(buffer.get());
+            for (uint64_t v = 0; v < count; ++v) {
+                out[v * 4 + 0] = values[v * 3 + 0];
+                out[v * 4 + 1] = values[v * 3 + 1];
+                out[v * 4 + 2] = values[v * 3 + 2];
+                out[v * 4 + 3] = 1.0f;
+            }
+            mesh->AddVertexArray(SceneObjectVertexArray(
+                vertexArray->GetArrayAttrib(), vertexArray->GetMorphIndex(),
+                VertexDataType::kVertexDataTypeFloat4, buffer.release(),
+                static_cast<size_t>(count) * 4));
+            continue;
+        }
+
         auto buffer = std::make_unique<uint8_t[]>(sizeof(float) * elementCount);
         std::memcpy(buffer.get(), values, sizeof(float) * elementCount);
         mesh->AddVertexArray(SceneObjectVertexArray(

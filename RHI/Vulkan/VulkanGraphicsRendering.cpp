@@ -280,7 +280,7 @@ void VulkanGraphicsManager::initializeGeometries(const Scene& scene) {
             }
             const std::array names{"position", "normal", "texcoord", "tangent"};
             const std::array types{VertexDataType::kVertexDataTypeFloat3, VertexDataType::kVertexDataTypeFloat3,
-                                  VertexDataType::kVertexDataTypeFloat2, VertexDataType::kVertexDataTypeFloat3};
+                                  VertexDataType::kVertexDataTypeFloat2, VertexDataType::kVertexDataTypeFloat4};
             for (uint32_t index = 0; index < mesh->GetVertexPropertiesCount(); ++index) {
                 const auto& array = mesh->GetVertexPropertyArray(index);
                 const auto found = std::find(names.begin(), names.end(), array.GetAttributeName());
@@ -310,11 +310,14 @@ void VulkanGraphicsManager::initializeGeometries(const Scene& scene) {
             if (!vertices[0]) throw std::invalid_argument("Vulkan mesh has no position stream");
             for (size_t slot = 1; slot < vertices.size(); ++slot) {
                 if (!vertices[slot]) {
-                    const auto components = slot == 2 ? 2u : 3u;
+                    const auto components = slot == 2 ? 2u : slot == 3 ? 4u : 3u;
                     std::vector<float> values(mesh->GetVertexCount() * components, 0.0f);
                     for (size_t vertex = 0; vertex < mesh->GetVertexCount(); ++vertex) {
                         if (slot == 1) values[vertex * components + 2] = 1.0f;
-                        if (slot == 3) values[vertex * components] = 1.0f;
+                        if (slot == 3) {
+                            values[vertex * components] = 1.0f;
+                            values[vertex * components + 3] = 1.0f;
+                        }
                     }
                     vertices[slot] = UploadVertex(values.data(), values.size() * sizeof(float));
                 }
@@ -349,6 +352,9 @@ void VulkanGraphicsManager::initializeGeometries(const Scene& scene) {
                 batch->node = node;
                 batch->modelMatrix = node->GetRenderTransform();
                 const auto materialKey = node->GetMaterialRef(array.GetMaterialIndex());
+                if (const auto mat = scene.GetMaterial(materialKey)) {
+                    batch->doubleSided = mat->GetDoubleSided();
+                }
                 if (const auto cached = material_map.find(materialKey); cached != material_map.end()) {
                     batch->material = cached->second;
                     m_Frames.front().batchContexts.push_back(std::move(batch));
@@ -674,6 +680,14 @@ void VulkanGraphicsManager::DrawBatches(const Frame& frame) {
     const auto instanceBufferIndex =
         m_rhi.HasSurface() ? m_rhi.GetCurrentFrameIndex()
                            : static_cast<uint32_t>(frame.frameIndex);
+    // Per-batch double-sided selection in the color pass (k52-s6b); shadow passes
+    // keep their single-face pipeline. The pass starts single-sided ("PBR").
+    std::shared_ptr<PipelineState> pbrSingle, pbrDouble;
+    if (m_renderColor && m_pipelines) {
+        pbrSingle = m_pipelines->GetPipelineState("PBR");
+        pbrDouble = m_pipelines->GetPipelineState("PBR Double Sided");
+    }
+    bool currentDoubleSided = false;
     for (size_t batchIndex = 0; batchIndex < frame.batchContexts.size();
          ++batchIndex) {
         const auto& context = frame.batchContexts[batchIndex];
@@ -684,6 +698,10 @@ void VulkanGraphicsManager::DrawBatches(const Frame& frame) {
         const auto& instanceRange =
             frame.instanceTransformRanges[batchIndex];
         if (!instanceRange.count) continue;
+        if (pbrSingle && pbrDouble && batch->doubleSided != currentDoubleSided) {
+            SetPipelineState(batch->doubleSided ? pbrDouble : pbrSingle, frame);
+            currentDoubleSided = batch->doubleSided;
+        }
         BindDraw(frame, batch->material, m_batchOffsets.at(batch->batchIndex));
         const auto count = m_graphicsPipeline->a2vType == A2V_TYPES_POS_ONLY ? 1u : 4u;
         std::array<vk::DeviceSize, 4> offsets{};

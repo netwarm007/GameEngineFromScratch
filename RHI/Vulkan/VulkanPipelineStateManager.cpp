@@ -242,8 +242,10 @@ void VulkanPipelineStateManager::CreateGraphicsPipeline(VulkanPipelineState& sta
         const auto binding = static_cast<uint32_t>(bindings.size());
         bindings.emplace_back(binding, components * kFloatSize,
                               vk::VertexInputRate::eVertex);
-        attributes.emplace_back(binding, binding, components == 2 ? vk::Format::eR32G32Sfloat
-                                                                  : vk::Format::eR32G32B32Sfloat, 0);
+        const auto format = components == 2 ? vk::Format::eR32G32Sfloat
+                            : components == 4 ? vk::Format::eR32G32B32A32Sfloat
+                                              : vk::Format::eR32G32B32Sfloat;
+        attributes.emplace_back(binding, binding, format, 0);
     };
     const auto instanceMatrix = [&] {
         constexpr uint32_t binding = 4;
@@ -257,7 +259,7 @@ void VulkanPipelineStateManager::CreateGraphicsPipeline(VulkanPipelineState& sta
     };
     switch (state.a2vType) {
         case A2V_TYPES_FULL:
-            attribute(3); attribute(3); attribute(2); attribute(3);
+            attribute(3); attribute(3); attribute(2); attribute(4);
             instanceMatrix();
             break;
         case A2V_TYPES_SIMPLE: attribute(3); attribute(2); break;

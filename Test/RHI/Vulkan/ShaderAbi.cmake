@@ -198,7 +198,7 @@ foreach(pair IN ITEMS "simple.vert|simple.frag" "basic.vert|basic.frag"
     endforeach()
 endforeach()
 
-foreach(attribute IN ITEMS "0|vec3" "1|vec3" "2|vec2" "3|vec3")
+foreach(attribute IN ITEMS "0|vec3" "1|vec3" "2|vec2" "3|vec4")
     string(REPLACE "|" ";" parts "${attribute}")
     list(GET parts 0 location)
     list(GET parts 1 expected)

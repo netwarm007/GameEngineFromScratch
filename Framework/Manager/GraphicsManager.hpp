@@ -103,6 +103,11 @@ class GraphicsManager : _implements_ IGraphicsManager {
 
    protected:
     bool IsInitialized() const { return m_bInitialize; }
+    // Backends resolve per-batch pipeline variants (for example the double-sided
+    // PBR pass) through the injected pipeline state manager (k52-s6b).
+    IPipelineStateManager* GetPipelineStateManager() const {
+        return m_pPipelineStateManager;
+    }
     virtual void BeginScene(const Scene& scene);
     virtual void EndScene();
 

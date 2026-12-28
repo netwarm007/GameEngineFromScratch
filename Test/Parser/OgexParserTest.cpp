@@ -405,6 +405,79 @@ int main(int, char**) {
         }
     }
     {
+        // k52-s6b: tangent handedness (float4 w) survives skinning; xyz rotates
+        // with the bone while the glTF bitangent sign w is invariant.
+        Scene scene("tangent skin");
+        auto bone = make_shared<SceneBoneNode>("bone");
+        auto rotation = make_shared<SceneObjectRotation>('z', PI / 2.0f);
+        bone->AppendTransform("rotation", rotation);
+        auto node = make_shared<SceneGeometryNode>("mesh");
+        scene.BoneNodes["bone"] = bone;
+        scene.SceneGraph->AppendChild(shared_ptr<TreeNode>(bone));
+        scene.SceneGraph->AppendChild(shared_ptr<TreeNode>(node));
+
+        SceneObjectMesh mesh;
+        const float pos[] = {1.0f, 2.0f, 3.0f};
+        auto pdata = make_unique<uint8_t[]>(sizeof(pos));
+        memcpy(pdata.get(), pos, sizeof(pos));
+        mesh.AddVertexArray(SceneObjectVertexArray(
+            "position", 0, VertexDataType::kVertexDataTypeFloat3, pdata.release(), 3));
+        const float tan[] = {0.0f, 1.0f, 0.0f, -1.0f};
+        auto tdata = make_unique<uint8_t[]>(sizeof(tan));
+        memcpy(tdata.get(), tan, sizeof(tan));
+        mesh.AddVertexArray(SceneObjectVertexArray(
+            "tangent", 0, VertexDataType::kVertexDataTypeFloat4, tdata.release(), 4));
+        SceneObjectSkin skin;
+        BuildIdentityMatrix(skin.meshBind);
+        Matrix4X4f inverseBind;
+        BuildIdentityMatrix(inverseBind);
+        skin.boneNames = {"bone"};
+        skin.inverseBoneBinds = {inverseBind};
+        skin.boneCounts = {1};
+        skin.boneIndices = {0};
+        skin.boneWeights = {1.0f};
+        mesh.SetSkin(std::move(skin));
+        SkinnedVertexStreams result;
+        string error;
+        if (!DeformSkin(scene, *node, mesh, result, error) ||
+            result.attributes[1].size() != 4 ||
+            std::abs(result.attributes[1][0] + 1.0f) > 1e-4f ||
+            std::abs(result.attributes[1][1]) > 1e-4f ||
+            std::abs(result.attributes[1][3] + 1.0f) > 1e-5f) {
+            cerr << "FAILED: skinned tangent must rotate xyz and keep w: "
+                 << error << endl;
+            return 1;
+        }
+    }
+    {
+        // k52-s6b: the importer normalizes legacy float3 tangent to float4 w=+1.
+        const string tanScene =
+            "GeometryObject $g { Mesh (primitive = \"triangles\") {"
+            "VertexArray (attrib = \"position\") {float[3] {{0,0,0},{1,0,0},{0,1,0}}}"
+            "VertexArray (attrib = \"tangent\") {float[3] {{1,0,0},{0,1,0},{0,0,1}}}"
+            "IndexArray {unsigned_int16[3] {{0,1,2}}}}}"
+            "GeometryNode $n { Name {string {\"n\"}} ObjectRef {ref {$g}} }";
+        auto scene = ogexParser.Parse(tanScene);
+        auto node = scene ? scene->GetFirstGeometryNode() : nullptr;
+        auto geo = node ? scene->GetGeometry(node->GetSceneObjectRef()) : nullptr;
+        auto mesh = geo ? geo->GetMesh().lock() : nullptr;
+        bool ok = false;
+        if (mesh) {
+            for (size_t i = 0; i < mesh->GetVertexPropertiesCount(); ++i) {
+                const auto& arr = mesh->GetVertexPropertyArray(i);
+                if (arr.GetAttributeName() != "tangent") continue;
+                const auto* d = static_cast<const float*>(arr.GetData());
+                ok = arr.GetDataType() == VertexDataType::kVertexDataTypeFloat4 &&
+                     arr.GetVertexCount() == 3 && std::abs(d[3] - 1.0f) < 1e-6f &&
+                     std::abs(d[7] - 1.0f) < 1e-6f && std::abs(d[11] - 1.0f) < 1e-6f;
+            }
+        }
+        if (!ok) {
+            cerr << "FAILED: float3 tangent must import as float4 w=+1" << endl;
+            return 1;
+        }
+    }
+    {
         shared_ptr<Scene> pScene = ogexParser.Parse(ogex_text);
         if (!pScene) {
             cerr << "FAILED: valid OpenGEX must load after a parse failure"

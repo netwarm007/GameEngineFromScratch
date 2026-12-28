@@ -6,20 +6,12 @@ using namespace My;
 using namespace std;
 
 void GeometrySubPass::Draw(Frame& frame) {
-    // Thin-shell / mixed-winding materials (character skirt/hair cards) opt into
-    // the double-sided PBR variant via the "double_sided" material param; the
-    // default pass stays single-sided so the planar shadow contract holds.
-    // Per-batch pipeline selection within a mixed scene is a follow-up (k52-s6a).
-    const char* pipelineName = "PBR";
-    if (frame.scene) {
-        for (const auto& [key, material] : frame.scene->Materials) {
-            if (material && material->GetDoubleSided()) {
-                pipelineName = "PBR Double Sided";
-                break;
-            }
-        }
-    }
-    auto& pPipelineState = m_pPipelineStateManager->GetPipelineState(pipelineName);
+    // Bind the single-sided PBR pass; the planar shadow contract requires the
+    // default pass to cull BACK. Thin-shell / mixed-winding materials opt into
+    // double-sided rendering per batch (DrawBatchContext::doubleSided, set from
+    // the material's "double_sided" param); each backend's DrawBatch switches to
+    // the "PBR Double Sided" pipeline for those batches only (k52-s6b).
+    auto& pPipelineState = m_pPipelineStateManager->GetPipelineState("PBR");
 
     // Set the color shader as the current shader program and set the matrices
     // that it will use for rendering.

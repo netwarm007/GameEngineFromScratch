@@ -369,7 +369,7 @@ HRESULT D3d12GraphicsManager::CreatePSO(D3d12PipelineState& pipelineState) {
              D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
             {"TEXCOORD", 0, ::DXGI_FORMAT_R32G32_FLOAT, 2, 0,
              D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
-            {"TANGENT", 0, ::DXGI_FORMAT_R32G32B32_FLOAT, 3, 0,
+            {"TANGENT", 0, ::DXGI_FORMAT_R32G32B32A32_FLOAT, 3, 0,
              D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
             {"TEXCOORD", 4, ::DXGI_FORMAT_R32G32B32A32_FLOAT, 4, 0,
              D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
@@ -607,6 +607,7 @@ void D3d12GraphicsManager::initializeGeometries(const Scene& scene) {
                     }
 
                     dbc->node = pGeometryNode;
+                    dbc->doubleSided = material && material->GetDoubleSided();
 
                     for (auto& frame : m_Frames) {
                         frame.batchContexts.push_back(dbc);
@@ -836,6 +837,15 @@ void D3d12GraphicsManager::DrawBatch(const Frame& frame) {
     if (frame.instanceTransformRanges.size() != frame.batchContexts.size()) {
         throw std::logic_error("D3D12 instance transform ranges are missing");
     }
+    // Per-batch double-sided selection (k52-s6b): resolve both PBR variants once
+    // and switch the PSO only when a batch's material double-sided flag changes.
+    // The pass starts single-sided (GeometrySubPass bound "PBR").
+    std::shared_ptr<PipelineState> pbrSingle, pbrDouble;
+    if (auto* pipeMgr = GetPipelineStateManager()) {
+        pbrSingle = pipeMgr->GetPipelineState("PBR");
+        pbrDouble = pipeMgr->GetPipelineState("PBR Double Sided");
+    }
+    bool currentDoubleSided = false;
     for (size_t batchIndex = 0; batchIndex < frame.batchContexts.size();
          ++batchIndex) {
         const auto& pDbc = frame.batchContexts[batchIndex];
@@ -846,6 +856,10 @@ void D3d12GraphicsManager::DrawBatch(const Frame& frame) {
         if (!instanceRange.count) continue;
         const D3dDrawBatchContext& dbc =
             dynamic_cast<const D3dDrawBatchContext&>(*pDbc);
+        if (pbrSingle && pbrDouble && dbc.doubleSided != currentDoubleSided) {
+            SetPipelineState(dbc.doubleSided ? pbrDouble : pbrSingle, frame);
+            currentDoubleSided = dbc.doubleSided;
+        }
         auto* cmd = rhi.GetGraphicsCommandList();
         views.clear();
         if (dbc.property_count > 4) {

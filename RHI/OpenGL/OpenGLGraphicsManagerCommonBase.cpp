@@ -468,6 +468,7 @@ void OpenGLGraphicsManagerCommonBase::initializeGeometries(const Scene& scene) {
                     dbc->type = type;
                     dbc->count = indexCount;
                     dbc->node = pGeometryNode;
+                    dbc->doubleSided = material && material->GetDoubleSided();
 
                     for (int32_t n = 0;
                          n < GfxConfiguration::kMaxInFlightFrameCount; n++) {
@@ -971,6 +972,14 @@ void OpenGLGraphicsManagerCommonBase::DrawBatch(const Frame& frame) {
         SetPerBatchConstants(*pDbc);
 
         const auto& dbc = dynamic_cast<const OpenGLDrawBatchContext&>(*pDbc);
+        // Per-batch double-sided (k52-s6b): toggle fixed-function culling for
+        // thin-shell / mixed-winding materials; the default pass culls BACK.
+        if (dbc.doubleSided) {
+            glDisable(GL_CULL_FACE);
+        } else {
+            glEnable(GL_CULL_FACE);
+            glCullFace(GL_BACK);
+        }
         if (instanceRange.offset > frame.instanceTransformData.size() ||
             instanceRange.count >
                 frame.instanceTransformData.size() - instanceRange.offset ||
