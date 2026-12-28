@@ -20,6 +20,7 @@ ecs:Describe* only. Write actions granted separately after approval.
 import hashlib
 import hmac
 import json
+import os
 import uuid
 from datetime import datetime, timezone
 from urllib.parse import quote
@@ -37,10 +38,12 @@ def _pct(s):
     return quote(str(s), safe="-_.~")
 
 
-def acs3_call(host, action, version, query=None, method="GET", ak=None, sk=None):
+def acs3_call(host, action, version, query=None, method="GET", ak=None, sk=None, sts_token=None):
     """RPC-style OpenAPI call with ACS3-HMAC-SHA256 signing (GET, params in query)."""
     if ak is None or sk is None:
         ak, sk = require_env("ALIBABA_CLOUD_ACCESS_KEY_ID", "ALIBABA_CLOUD_ACCESS_KEY_SECRET")
+    if sts_token is None:
+        sts_token = os.environ.get("ALIBABA_CLOUD_SECURITY_TOKEN") or None
     query = {k: v for k, v in (query or {}).items() if v is not None}
     canonical_query = "&".join(f"{_pct(k)}={_pct(query[k])}" for k in sorted(query))
     hashed_payload = hashlib.sha256(b"").hexdigest()
@@ -52,6 +55,9 @@ def acs3_call(host, action, version, query=None, method="GET", ak=None, sk=None)
         "x-acs-signature-nonce": uuid.uuid4().hex,
         "x-acs-content-sha256": hashed_payload,
     }
+    if sts_token:
+        # STS temporary credentials: the token must be carried and signed (ACS3 V3 header).
+        headers["x-acs-security-token"] = sts_token
     signed_headers = ";".join(sorted(headers))
     canonical_headers = "".join(f"{k}:{headers[k].strip()}\n" for k in sorted(headers))
     canonical_request = "\n".join(
