@@ -153,13 +153,47 @@ under-eye region in the head close-up, and the face reads clean.
 
 ### Tests
 
-`ctest -L fast`: **80 / 82 passed**. Not attributed to this change:
+`ctest -L fast` on the head revision: **80 / 82 passed** (72.7 s of test proc). The two
+remaining failures are pre-existing; the credentials are below.
 
-- `TEST_OgexParserTest` — fails with this seat's changes stashed as well (assertion
-  `invalid index array must fail parsing`), i.e. pre-existing on this branch/host. Worth
-  its own ticket: an out-of-range index array currently parses.
-- `TEST_DesktopApplications` — the sub-configure cannot find a build program (Ninja is not
-  on `PATH` for the nested CMake call), a local environment condition.
+#### Baseline credentials for the two non-S6b failures
+
+To establish that neither failure was introduced here, the parent revision
+**`661600ef140eead979a362bc0471b61809c074d4`** (`origin/agents/k52-s6a`, the commit this
+branch was cut from) was checked out into the same worktree, configured and built with
+the identical toolset (VS18 MSVC 14.52.37025, CMake 4.5.0-rc3 + Ninja, `Debug`, same
+`build/` tree), and the two cases re-run:
+
+```powershell
+git checkout 661600ef140eead979a362bc0471b61809c074d4
+cmd /c .\build-s6b.bat                 # BUILD_EXIT=0
+cd build
+ctest -R "TEST_OgexParserTest" --output-on-failure
+ctest -R "TEST_DesktopApplications" --output-on-failure
+```
+
+| case | baseline `661600ef` result | S6b source `4b70eb68` result |
+|---|---|---|
+| `TEST_OgexParserTest` | **Failed** (0.12 s) - `FAILED: invalid index array must fail parsing`, `0% tests passed, 1 tests failed out of 1` | **Failed** - identical assertion line |
+| `TEST_DesktopApplications` | **Failed** (0.12 s) - `CMake Error at Test/Platform/DesktopApplicationsTest.cmake:15 (message): Command failed (1): C:/Program` / `CMake Error: CMake was unable to find a build program corresponding to` | **Failed** - identical CMake error |
+
+Both cases fail identically on the baseline, so neither is a regression from S6b:
+
+- `TEST_OgexParserTest` - the pre-existing bug is that an out-of-range index array
+  (`unsigned_int32[3] {{0, 1, 3}}` / `unsigned_int8[3] {{0, 1, 255}}` /
+  `unsigned_int8[3] {{0, 1, 257}}`) parses successfully instead of being rejected. It
+  needs its own fix card; the COLOR_1 assertions added here live in the same binary, so
+  that case cannot report green locally until the index check is fixed.
+- `TEST_DesktopApplications` - the nested `cmake` configure cannot locate a build program
+  because Ninja is only reachable through the Visual Studio tool directory (it is passed
+  as `CMAKE_MAKE_PROGRAM` in this build, not on `PATH`). Local environment condition, not
+  a source defect; it is expected to pass on the CI runners, where the generator is
+  provided.
+
+The remaining two failures seen mid-session (`TEST_RhiCompositionTest`, `TEST_RhiSwitchTest`)
+were **caused by this seat's first implementation attempt** (a member added to
+`DrawBatchContext`) and disappeared once that member was removed; they pass on the head
+revision.
 
 The new `OgexParserTest` COLOR_1 assertions and the `ShaderAbi.cmake` outline
 vertex-attribute contract (locations 0-8) run inside the Vulkan ABI test target, which
