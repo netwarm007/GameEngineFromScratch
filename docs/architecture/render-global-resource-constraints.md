@@ -100,6 +100,27 @@ decision is explicit degradation to the single nearest interior's slices
 (record the limit in the K-45 plan's §5 staging; revisit only via route 3
 buffer path if it ever becomes a product requirement).
 
+### Hard rule for t11's multiple identities (final-review revision, user 2026-12-28)
+
+`t11` currently has three legitimate owners across configurations
+(terrain on VK/D3D12, an optional interior-index table in terrain-free
+scenes, and the K-43 depth-read alias in its read phase). Binding one slot
+for two live purposes inside a single pass is undefined across backends and
+will not be introduced quietly:
+
+- **Within one pass, t11 may carry exactly one declared purpose.** A pass
+  that aliases t11 (any of the three roles) must declare the alias in the
+  same commit as its binding code — macro pair plus the per-backend
+  substitution block, in the style of `gbuffer0/gbuffer1` — and name the
+  t11 usage in its verification record.
+- The **K-43 implementation PR must state explicitly which phase it claims
+  t11 in** (write vs read) and prove the other claimants are inert in that
+  pass; a K-43 PR that touches depth sampling without this declaration
+  fails the D-A contract regardless of test results.
+- Terrain scenes on VK/D3D12 keep t11 as `terrainHeightMap` unconditionally;
+  the interior-index route is only available where terrain is absent from
+  the scene, and the pass setup must show that check.
+
 ## 2. Root-constant budget (b11): full, and the routing rule
 
 `PerBatchConstants` = `modelMatrix` (16 × f32) + `vegetationWindMode`
@@ -120,9 +141,23 @@ D3D12 `RHI/D3d/D3d12GraphicsManager.cpp:1046-1048`, Vulkan dynamic UBO
   visibility token) → **material-carrying CBV** through the existing b12
   descriptor table (currently 2 slots: `LightInfo`, `ShadowMapConstants`,
   `cbuffer.h:85-98` + `RHI/D3d/D3d12GraphicsManager.cpp:1015-1025`);
-  extend the table (`numDescriptors = 2 → N`), never the root constants.
-  Vulkan mirrors with a third `eUniformBufferDynamic` binding at 14
-  (`VulkanShaderBindings.hpp:11-13`).
+  extend the table, never the root constants.
+  Vulkan mirrors with additional `eUniformBufferDynamic` bindings at
+  14.. (next to `VulkanShaderBindings.hpp:11-13`).
+- **Table ceiling is a decision, not a free variable: N = 6.** Basis — the
+  semantic blocks that actually need b12 carriage across the four lines in
+  flight: (1) `LightInfo` (in use), (2) `ShadowMapConstants` (in use),
+  (3) interior style/index block (K-44/K-45), (4) visibility indirect-args
+  block (K-43 read phase), (5) material parameter block (vegetation
+  variants beyond the current root constants), (6) one reserved slot.
+  **Queueing rule above N:** new consumers must first alias an
+  in-pass-dead slot (reuse a CBV slot whose owner is not sampled by the
+  current pass, the same phase-exclusivity discipline as the texture
+  aliases in D-A); if aliasing is impossible, the request waits for a K-48
+  revision that raises N — the number changes only inside this document,
+  never silently inside a feature PR. Rationale: without a hard N, each of
+  the four lines grows b12 in its own PR and this card's table loses
+  meaning (final-review requirement, user ruling 2026-12-28).
 - Rejected: splitting b11 across two root-constant ranges (region size is
   signature-wide, D3D12 limit 64B forces the same squeeze), or a second
   root signature per feature (multiplies PSO variants across four
@@ -140,8 +175,10 @@ D3D12 `RHI/D3d/D3d12GraphicsManager.cpp:1046-1048`, Vulkan dynamic UBO
 ### Decision D-C (engine MRT policy = 2 color attachments max)
 
 The intersection ceiling is 4 (Metal), but the engine policy caps *scene*
-MRT at **2** (G0/G1) and keeps 2 for future use. Consequences, pinned here
-so no line invents its own G2:
+MRT at **2** (G0/G1) and keeps 2 for future use. Note (final review): Metal's
+limit IS the 4 — G0/G1 already consume half of it; slack on other backends
+(D3D12's 8) must never be read as engine permission. Consequences, pinned
+here so no line invents its own G2:
 
 - K-33 keeps G0(albedo+alpha)/G1(normal+rough+metal) exactly as shipped
   (`Asset/Shaders/HLSL/gbuffer.frag.hlsl:14-17` on `feat/k33-deferred`);
