@@ -1,0 +1,42 @@
+{
+  "screenshots\\k41r4-before-run1.png": {
+    "bg_anchor": -26.0,
+    "leaf_coverage": 0.54,
+    "hard_step_share": 0.8463,
+    "soft_edge_share": 0.1776,
+    "fringe_density": 0.4989,
+    "dither_isolation": 0.2385,
+    "band_px": 2219,
+    "intermediate_px": 1107
+  },
+  "screenshots\\k41r4-before-run2.png": {
+    "bg_anchor": -26.0,
+    "leaf_coverage": 0.54,
+    "hard_step_share": 0.8463,
+    "soft_edge_share": 0.1776,
+    "fringe_density": 0.4989,
+    "dither_isolation": 0.2385,
+    "band_px": 2219,
+    "intermediate_px": 1107
+  },
+  "screenshots\\k41r4-after-run1.png": {
+    "bg_anchor": -26.0,
+    "leaf_coverage": 0.5417,
+    "hard_step_share": 0.8401,
+    "soft_edge_share": 0.2082,
+    "fringe_density": 0.542,
+    "dither_isolation": 0.2708,
+    "band_px": 2133,
+    "intermediate_px": 1156
+  },
+  "screenshots\\k41r4-after-run2.png": {
+    "bg_anchor": -26.0,
+    "leaf_coverage": 0.5417,
+    "hard_step_share": 0.8401,
+    "soft_edge_share": 0.2082,
+    "fringe_density": 0.542,
+    "dither_isolation": 0.2708,
+    "band_px": 2133,
+    "intermediate_px": 1156
+  }
+}

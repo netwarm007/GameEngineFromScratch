@@ -1,0 +1,42 @@
+{
+  "screenshots\\k41r4-before-tree1.png": {
+    "bg_anchor": -6.0,
+    "leaf_coverage": 0.3916,
+    "hard_step_share": 0.7795,
+    "soft_edge_share": 0.3718,
+    "fringe_density": 3.4136,
+    "dither_isolation": 0.0962,
+    "band_px": 2227,
+    "intermediate_px": 7602
+  },
+  "screenshots\\k41r4-before-tree2.png": {
+    "bg_anchor": -6.0,
+    "leaf_coverage": 0.3916,
+    "hard_step_share": 0.7795,
+    "soft_edge_share": 0.3718,
+    "fringe_density": 3.4136,
+    "dither_isolation": 0.0962,
+    "band_px": 2227,
+    "intermediate_px": 7602
+  },
+  "screenshots\\k41r4-after-tree1.png": {
+    "bg_anchor": -6.0,
+    "leaf_coverage": 0.3842,
+    "hard_step_share": 0.7159,
+    "soft_edge_share": 0.4926,
+    "fringe_density": 4.0125,
+    "dither_isolation": 0.1188,
+    "band_px": 2087,
+    "intermediate_px": 8374
+  },
+  "screenshots\\k41r4-after-tree2.png": {
+    "bg_anchor": -6.0,
+    "leaf_coverage": 0.3842,
+    "hard_step_share": 0.7159,
+    "soft_edge_share": 0.4926,
+    "fringe_density": 4.0125,
+    "dither_isolation": 0.1188,
+    "band_px": 2087,
+    "intermediate_px": 8374
+  }
+}
