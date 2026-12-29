@@ -143,6 +143,15 @@ class GraphicsManager : _implements_ IGraphicsManager {
     std::array<Texture2D, GfxConfiguration::kMaxInFlightFrameCount> m_ColorTextures;
     Texture2D m_MsaaColorTexture;
     Texture2D m_DepthTexture;
+    // K-33: G0/G1 render targets owned per frame slot when deferred targets
+    // are enabled; borrowed by Frame::gbufferTextures.
+    std::array<std::array<Texture2D, 2>, GfxConfiguration::kMaxInFlightFrameCount>
+        m_GBufferTextures;
+
+   protected:
+    // Set by a backend/manager before Initialize when the deferred pass set
+    // is active; controls allocation of the G-buffer targets above.
+    bool m_bDeferredTargets = false;
 
    private:
     ISceneManager* m_pSceneManager = nullptr;

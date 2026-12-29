@@ -14,6 +14,8 @@
 #include "BrdfReference.hpp"
 #include "ISceneManager.hpp"
 #include "GeometrySubPass.hpp"
+#include "DeferredGeometryPass.hpp"
+#include "DeferredLightingPass.hpp"
 #include "ForwardGeometryPass.hpp"
 #include "ShadowMapPass.hpp"
 #include "SkyBoxSubPass.hpp"
@@ -41,6 +43,7 @@ class TestApplication final : public IApplication {
    public:
     uint32_t width{16}, height{16};
     uint32_t samples{1};
+    bool deferred{false};
     void SetCommandLineParameters(int, char**) final {}
     int GetCommandLineArgumentsCount() const final { return 0; }
     const char* GetCommandLineArgument(int) const final { return nullptr; }
@@ -51,6 +54,7 @@ class TestApplication final : public IApplication {
     const GfxConfiguration GetConfiguration() const final {
         GfxConfiguration config;
         config.msaaSamples = samples;
+        config.deferredRendering = deferred;
         return config;
     }
     void GetFramebufferSize(uint32_t& w, uint32_t& h) final { w = width; h = height; }
@@ -119,7 +123,7 @@ class TestScenes final : public ISceneManager {
 };
 
 void RegisterRendering(VulkanPipelineStateManager& pipelines, uint32_t samples,
-                       bool singleFace = false) {
+                       bool singleFace = false, bool deferred = false) {
     PipelineState compute;
     compute.pipelineStateName = "PBR BRDF CS";
     compute.pipelineType = PIPELINE_TYPE::COMPUTE;
@@ -143,6 +147,28 @@ void RegisterRendering(VulkanPipelineStateManager& pipelines, uint32_t samples,
     state.vertexShaderName = "pbr.vert";
     state.pixelShaderName = "pbr.frag";
     Require(pipelines.RegisterPipelineState(state), "PBR scene registration failed");
+    if (deferred) {
+        // K-33: the same registrations PipelineStateManager performs for a
+        // deferred session, built here because the test registers pipelines by
+        // hand instead of running the shared manager. The G-buffer pair writes
+        // two attachments and always single-sample; the resolve writes one and
+        // depth-tests against the G-buffer's own depth.
+        PipelineState gbuffer = state;
+        gbuffer.pipelineStateName = "DEFERRED_GBUFFER";
+        gbuffer.pixelShaderName = "gbuffer.frag";
+        gbuffer.colorAttachmentCount = 2;
+        gbuffer.sampleCount = 1;
+        Require(pipelines.RegisterPipelineState(gbuffer),
+                "Deferred G-buffer scene registration failed");
+        PipelineState lighting = state;
+        lighting.pipelineStateName = "DEFERRED_LIGHTING";
+        lighting.pixelShaderName = "deferredlight.frag";
+        lighting.depthTestMode = DEPTH_TEST_MODE::EQUAL;
+        lighting.bDepthWrite = false;
+        lighting.sampleCount = 1;
+        Require(pipelines.RegisterPipelineState(lighting),
+                "Deferred lighting scene registration failed");
+    }
     state.pipelineStateName = "SkyBox";
     state.vertexShaderName = "skybox.vert";
     state.pixelShaderName = "skybox.frag";
@@ -437,6 +463,107 @@ std::vector<uint8_t> CheckSceneDraws(VulkanRHI& rhi, AssetLoader& assets, uint32
             "Scene resize did not recreate compatible color/depth/resolve targets");
     graphics.Finalize();
     return pbrImage;
+}
+
+// K-33: the deferred pass set has to reproduce the forward image of the same
+// scene. The G-buffer readbacks pin the MRT channel routing, and the resolve
+// output is compared against the forward reference — both paths share
+// DirectLighting/ImageBasedAmbient, so they may only differ by the G-buffer's
+// 8-bit quantization.
+void CheckDeferredScene(VulkanRHI& rhi, AssetLoader& assets) {
+    const auto fillScene = [](Scene& scene) {
+        scene.SkyBox.reset();
+        AddMaterial(scene, "red", {1, 0.02f, 0.02f, 1});
+        AddMaterial(scene, "green", {0.02f, 1, 0.02f, 1});
+        auto node = AddQuads(scene, "two materials",
+            {{-0.9f, -0.8f, 0.5f}, {-0.1f, -0.8f, 0.5f}, {-0.1f, 0.8f, 0.5f},
+             {-0.9f, 0.8f, 0.5f}, {0.1f, -0.8f, 0.5f}, {0.9f, -0.8f, 0.5f},
+             {0.9f, 0.8f, 0.5f}, {0.1f, 0.8f, 0.5f}},
+            {"red", "green"});
+        node->SetIfCastShadow(false);
+    };
+    constexpr uint32_t size = 64;
+
+    std::vector<uint8_t> reference;
+    {
+        TestApplication app;
+        app.width = app.height = size;
+        TestScenes scenes;
+        VulkanPipelineStateManager pipelines(rhi, assets);
+        RegisterRendering(pipelines, 1);
+        TestGraphics graphics(rhi, scenes, pipelines);
+        graphics.SetAppPointer(&app);
+        Require(graphics.Initialize() == 0,
+                "Forward deferred-control renderer initialization failed");
+        Scene scene("Vulkan deferred control");
+        fillScene(scene);
+        graphics.BeginScene(scene);
+        reference = RenderScene(graphics, pipelines);
+        graphics.Finalize();
+    }
+
+    TestApplication app;
+    app.width = app.height = size;
+    app.deferred = true;
+    TestScenes scenes;
+    VulkanPipelineStateManager pipelines(rhi, assets);
+    RegisterRendering(pipelines, 1, false, true);
+    TestGraphics graphics(rhi, scenes, pipelines);
+    graphics.SetAppPointer(&app);
+    Require(graphics.Initialize() == 0, "Deferred renderer initialization failed");
+    Scene scene("Vulkan deferred scene");
+    fillScene(scene);
+    graphics.BeginScene(scene);
+    auto& frame = graphics.CurrentFrame();
+    SetFrame(frame);
+    Require(frame.gbufferTextures.size() == 2,
+            "Deferred configuration did not allocate the G-buffer targets");
+    graphics.BeginFrame(frame);
+    DeferredGeometryPass gbuffer(&graphics, &pipelines);
+    gbuffer.BeginPass(frame);
+    gbuffer.Draw(frame);
+    gbuffer.EndPass(frame);
+    DeferredLightingPass lighting(&graphics, &pipelines);
+    lighting.BeginPass(frame);
+    lighting.Draw(frame);
+    lighting.EndPass(frame);
+    graphics.EndFrame(frame);
+    const auto image = graphics.ReadTexture(frame.colorTextures[0]);
+    const auto albedo = graphics.ReadTexture(frame.gbufferTextures[0]);
+    const auto packed = graphics.ReadTexture(frame.gbufferTextures[1]);
+
+    // "red" is sRGB(1, 0.02, 0.02) opaque, so G0 holds the linearized albedo;
+    // G1 holds roughness 0.6 -> 153 and metallic 0 from the material parameters.
+    const size_t quad = (size / 2 * size + size / 4) * 4;
+    Require(albedo[quad] >= 250 && albedo[quad + 1] <= 6 && albedo[quad + 2] <= 6 &&
+                albedo[quad + 3] == 255,
+            "G0 does not hold the linearized albedo and material alpha");
+    Require(std::abs(int(packed[quad + 2]) - 153) <= 3 && packed[quad + 3] == 0,
+            "G1 does not hold the material roughness and metallic channels");
+    const float octX = packed[quad] / 255.0f * 2.0f - 1.0f;
+    const float octY = packed[quad + 1] / 255.0f * 2.0f - 1.0f;
+    Require(octX * octX + octY * octY <= 1.02f,
+            "G1 normal lies outside the octahedral diamond");
+    const size_t other = (size / 2 * size + size * 3 / 4) * 4;
+    Require(albedo[other + 1] >= 250 && albedo[other] <= 6,
+            "Both G-buffer material groups were not written independently");
+
+    Require(image.size() == reference.size(),
+            "Deferred resolve produced a different target than the control");
+    size_t worst = 0;
+    for (size_t pixel = 0; pixel < image.size(); pixel += 4) {
+        for (size_t channel = 0; channel < 3; ++channel) {
+            worst = (std::max)(worst, size_t(std::abs(int(image[pixel + channel]) -
+                                                      int(reference[pixel + channel]))));
+        }
+    }
+    std::cout << "Deferred vs forward max channel difference = " << worst << '\n';
+    Require(worst <= 12, "Deferred lighting diverges from the forward reference");
+    Require(image[quad] > image[quad + 1] + 30 &&
+                image[other + 1] > image[other] + 30,
+            "Deferred resolve did not preserve material identity");
+    Capture(image, size, size, "deferred");
+    graphics.Finalize();
 }
 
 void CheckSkinVertexStreaming(VulkanRHI& rhi, AssetLoader& assets) {
@@ -1002,6 +1129,7 @@ int main(int argc, char** argv) {
             CheckSceneInitialization(rhi, pipelines, app);
             const auto singleSampleScene = CheckSceneDraws(rhi, assets, 1);
             CheckSceneDraws(rhi, assets, 4, singleSampleScene);
+            CheckDeferredScene(rhi, assets);
             CheckSkinVertexStreaming(rhi, assets);
             CheckPointShadows(rhi, assets, false);
             CheckPointShadows(rhi, assets, true);
@@ -1020,7 +1148,8 @@ int main(int argc, char** argv) {
         Require(rhi.GetValidationErrorCount() == 0, "Graphics integration produced validation errors");
         std::cout << "Shared GraphicsManager BRDF, BASIC/PBR materials and UVs, per-frame uniforms, "
                      "six-face multi-light shadows and receivers, skybox/IBL, MSAA resolve, "
-                     "abandoned recording, resize, and resource lifecycle passed\n";
+                     "deferred G-buffer/resolve vs forward parity, abandoned recording, resize, "
+                     "and resource lifecycle passed\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << "Vulkan graphics integration failed: " << error.what() << '\n';

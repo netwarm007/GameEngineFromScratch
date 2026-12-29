@@ -13,6 +13,9 @@ void BaseDrawPass::Draw(Frame& frame) {
 void BaseDrawPass::BeginPass(Frame& frame) { 
     frame.renderToTexture = m_bRenderToTexture;
     frame.clearRT = m_bClearRT;
+    frame.clearDepth = m_bClearDepth;
+    frame.bGBuffer = m_bGBuffer;
+    frame.resolveGBuffer = m_bGBufferResolve;
 
     m_pGraphicsManager->BeginPass(frame); 
 }

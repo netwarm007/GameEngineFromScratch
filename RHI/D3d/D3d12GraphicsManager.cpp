@@ -446,10 +446,21 @@ HRESULT D3d12GraphicsManager::CreatePSO(D3d12PipelineState& pipelineState) {
             psod.RTVFormats[0] = ::DXGI_FORMAT_UNKNOWN;
             psod.SampleDesc.Count = 1;
             psod.SampleDesc.Quality = 0;
+        } else if (pipelineState.colorAttachmentCount == 2) {
+            // K-33 deferred G-buffer pipeline: two RGBA8 color attachments,
+            // always single-sample (the G-buffer targets are non-MSAA).
+            psod.NumRenderTargets = 2;
+            psod.RTVFormats[0] = ::DXGI_FORMAT_R8G8B8A8_UNORM;
+            psod.RTVFormats[1] = ::DXGI_FORMAT_R8G8B8A8_UNORM;
+            psod.SampleDesc.Count = 1;
+            psod.SampleDesc.Quality = 0;
         } else {
             psod.NumRenderTargets = 1;
             psod.RTVFormats[0] = ::DXGI_FORMAT_R8G8B8A8_UNORM;
-            psod.SampleDesc.Count = m_pApp->GetConfiguration().msaaSamples;
+            // K-33: single-sample in deferred mode, matching the offscreen
+            // targets (see GfxConfiguration::EffectiveSampleCount).
+            psod.SampleDesc.Count =
+                m_pApp->GetConfiguration().EffectiveSampleCount();
             psod.SampleDesc.Quality = psod.SampleDesc.Count > 1
                 ? DXGI_STANDARD_MULTISAMPLE_QUALITY_PATTERN : 0;
         }
@@ -794,13 +805,42 @@ void D3d12GraphicsManager::EndFrame(Frame& frame) {
 void D3d12GraphicsManager::BeginPass(Frame& frame) {
     auto& rhi = m_rhi;
     if (!frame.renderToTexture) return;
+    auto* cmd = rhi.GetGraphicsCommandList();
+    auto* depthResource = reinterpret_cast<ID3D12Resource*>(frame.depthTexture.buff);
+    const auto dsv = m_renderTextures.at(depthResource).viewHeap->GetCPUDescriptorHandleForHeapStart();
+    if (frame.bGBuffer && frame.gbufferTextures.size() == 2) {
+        // K-33: the deferred geometry pass renders into both G-buffer
+        // attachments; the final color target stays untouched until the
+        // lighting resolve.
+        auto* g0 = reinterpret_cast<ID3D12Resource*>(frame.gbufferTextures[0].buff);
+        auto* g1 = reinterpret_cast<ID3D12Resource*>(frame.gbufferTextures[1].buff);
+        TransitionTexture(g0, D3D12_RESOURCE_STATE_RENDER_TARGET);
+        TransitionTexture(g1, D3D12_RESOURCE_STATE_RENDER_TARGET);
+        D3D12_CPU_DESCRIPTOR_HANDLE rtvs[2] = {
+            m_renderTextures.at(g0).viewHeap->GetCPUDescriptorHandleForHeapStart(),
+            m_renderTextures.at(g1).viewHeap->GetCPUDescriptorHandleForHeapStart()};
+        cmd->OMSetRenderTargets(2, rtvs, FALSE, &dsv);
+        const auto& g0Tex = frame.gbufferTextures[0];
+        D3D12_VIEWPORT viewport{0, 0, static_cast<float>(g0Tex.width),
+                                static_cast<float>(g0Tex.height), 0, 1};
+        D3D12_RECT scissor{0, 0, static_cast<LONG>(g0Tex.width),
+                          static_cast<LONG>(g0Tex.height)};
+        cmd->RSSetViewports(1, &viewport);
+        cmd->RSSetScissorRects(1, &scissor);
+        if (frame.clearRT) {
+            const float g0Clear[] = {0.0f, 0.0f, 0.0f, 0.0f};
+            const float g1Clear[] = {0.5f, 0.5f, 0.0f, 0.0f};
+            cmd->ClearRenderTargetView(rtvs[0], g0Clear, 0, nullptr);
+            cmd->ClearRenderTargetView(rtvs[1], g1Clear, 0, nullptr);
+            cmd->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0,
+                                       nullptr);
+        }
+        return;
+    }
     auto& color = frame.colorTextures[frame.enableMSAA ? 1 : 0];
     auto* colorResource = reinterpret_cast<ID3D12Resource*>(color.buff);
-    auto* depthResource = reinterpret_cast<ID3D12Resource*>(frame.depthTexture.buff);
     TransitionTexture(colorResource, D3D12_RESOURCE_STATE_RENDER_TARGET);
-    auto* cmd = rhi.GetGraphicsCommandList();
     const auto rtv = m_renderTextures.at(colorResource).viewHeap->GetCPUDescriptorHandleForHeapStart();
-    const auto dsv = m_renderTextures.at(depthResource).viewHeap->GetCPUDescriptorHandleForHeapStart();
     cmd->OMSetRenderTargets(1, &rtv, FALSE, &dsv);
     D3D12_VIEWPORT viewport{0, 0, static_cast<float>(color.width), static_cast<float>(color.height), 0, 1};
     D3D12_RECT scissor{0, 0, static_cast<LONG>(color.width), static_cast<LONG>(color.height)};
@@ -809,11 +849,23 @@ void D3d12GraphicsManager::BeginPass(Frame& frame) {
     if (frame.clearRT) {
         const float clear[] = {frame.clearColor[0], frame.clearColor[1], frame.clearColor[2], 1.0f};
         cmd->ClearRenderTargetView(rtv, clear, 0, nullptr);
-        cmd->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
+        // K-33: the deferred lighting resolve clears its color target but keeps
+        // the depth the G-buffer pass wrote, which its EQUAL test reads.
+        if (frame.clearDepth) {
+            cmd->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0,
+                                       nullptr);
+        }
     }
 }
 
 void D3d12GraphicsManager::EndPass(Frame& frame) {
+    if (frame.bGBuffer && frame.gbufferTextures.size() == 2) {
+        for (auto& gbuffer : frame.gbufferTextures) {
+            TransitionTexture(reinterpret_cast<ID3D12Resource*>(gbuffer.buff),
+                              D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        }
+        return;
+    }
     if (frame.renderToTexture && !frame.enableMSAA) {
         TransitionTexture(reinterpret_cast<ID3D12Resource*>(frame.colorTextures[0].buff),
                           D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
@@ -959,6 +1011,13 @@ void D3d12GraphicsManager::BindDrawResources(const Frame& frame, const DrawBatch
         &frame.frameContext.shadowMap, &frame.frameContext.globalShadowMap,
         &frame.frameContext.cubeShadowMap, &frame.skybox, &frame.terrainHeightMap
     };
+    if (frame.resolveGBuffer && frame.gbufferTextures.size() == 2) {
+        // K-33: the deferred lighting resolve reads G0/G1 from the aoMap and
+        // heightMap slots (cbuffer.h gbuffer0/gbuffer1), which no compiled
+        // shader samples for their original purpose.
+        textures[4] = &frame.gbufferTextures[0];
+        textures[5] = &frame.gbufferTextures[1];
+    }
     for (uint32_t i = 0; i < _countof(textures); ++i) {
         auto* resource = reinterpret_cast<ID3D12Resource*>(textures[i]->buff);
         D3D12_SHADER_RESOURCE_VIEW_DESC srv{};

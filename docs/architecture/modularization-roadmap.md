@@ -547,6 +547,18 @@ fallback/coexistence, acceptance, and event anchors for deadline
   recovery, and focused tests pass; full source acceptance follows the normal
   exact-revision three-platform gate.
 
+Implementation status (2026-12-26): the opt-in G-buffer path is staged on
+`feat/k33-deferred` - `d4cc1cf` G-buffer shader and sub-pass scaffold, `81f25fc`
+two-color frame targets with D3D12/OpenGL MRT bindings, `a544380` Vulkan, and
+`eb33656`/`48ce133` the deferred pass set (G-buffer fill, lighting resolve, sky)
+with Metal MRT and the native resolve-versus-forward comparison. The mode is
+selected with `--deferred`; Forward remains the default, so the existing
+screenshots and the backbuffer MSAA path are unaffected. Open on this card: the
+Viewer `渲染管线` control and the run-time Forward/Deferred mode controller,
+deferred transparency ordering, a position/AO G-buffer channel (or a depth-based
+fullscreen resolve replacing the geometry replay), and multi-sample G-buffer
+attachments.
+
 ### K-34. Application graphics-config manifest
 
 **Open read-only review card; no production manifest implementation is in this

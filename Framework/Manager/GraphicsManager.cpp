@@ -13,6 +13,8 @@
 #include "VegetationCatalog.hpp"
 
 #include "ForwardGeometryPass.hpp"
+#include "DeferredGeometryPass.hpp"
+#include "DeferredLightingPass.hpp"
 #include "ShadowMapPass.hpp"
 #include "OverlayPass.hpp"
 
@@ -43,6 +45,9 @@ int GraphicsManager::Initialize() {
     }
 
     m_pApp->GetFramebufferSize(m_canvasWidth, m_canvasHeight);
+    // K-33: the graphics mode is read before the pass set and the framebuffers
+    // are built; the same flag gates the G-buffer targets in createFramebuffers.
+    m_bDeferredTargets = m_pApp->GetConfiguration().deferredRendering;
 
     auto* pPipelineStateMgr = m_pPipelineStateManager;
     if (pPipelineStateMgr) {
@@ -55,11 +60,24 @@ int GraphicsManager::Initialize() {
         m_DrawPasses.push_back(
             make_shared<ShadowMapPass>(this, pPipelineStateMgr));
 
-        auto forward_pass = make_shared<ForwardGeometryPass>(this, pPipelineStateMgr);
+        // K-33: the pass set is chosen once per session from the graphics mode
+        // instead of being branched inside frame traversal (design:
+        // deferred-rendering-and-gfx-config-plan.md, "DrawPass composition").
+        // Each pass owns its own begin/end target state, so forward behavior is
+        // untouched when the switch is off.
+        if (m_bDeferredTargets) {
+            m_DrawPasses.push_back(
+                make_shared<DeferredGeometryPass>(this, pPipelineStateMgr));
+            m_DrawPasses.push_back(
+                make_shared<DeferredLightingPass>(this, pPipelineStateMgr));
+        } else {
+            auto forward_pass =
+                make_shared<ForwardGeometryPass>(this, pPipelineStateMgr);
 
-        forward_pass->EnableRenderToTexture();
+            forward_pass->EnableRenderToTexture();
 
-        m_DrawPasses.push_back(forward_pass);
+            m_DrawPasses.push_back(forward_pass);
+        }
         m_DrawPasses.push_back(
             make_shared<OverlayPass>(this, pPipelineStateMgr));
     }
@@ -148,13 +166,32 @@ void GraphicsManager::createFramebuffers() {
 
         m_Frames[i].colorTextures.push_back(color_texture);
 
+        if (m_bDeferredTargets) {
+            // K-33: G0 (albedo+alpha) and G1 (normal/rough/metal), fixed
+            // single-sample RGBA8; the final composited scene stays at
+            // colorTextures[0] so overlay and capture paths are unaffected.
+            auto& gbuffer = m_GBufferTextures[i];
+            for (auto& gbuffer_texture : gbuffer) {
+                gbuffer_texture.width = m_canvasWidth;
+                gbuffer_texture.height = m_canvasHeight;
+                gbuffer_texture.mips = 1;
+                gbuffer_texture.pixel_format = PIXEL_FORMAT::RGBA8;
+                gbuffer_texture.samples = 1;
+                GenerateTexture(gbuffer_texture);
+                m_Frames[i].gbufferTextures.push_back(gbuffer_texture);
+            }
+        }
+
         if (i == 0) {
-            // Generate msaa intermediate RT
-            if (conf.msaaSamples > 1) {
+            // Generate msaa intermediate RT. K-33: deferred mode has no MSAA
+            // intermediate (EffectiveSampleCount is 1) because a pass may only
+            // bind attachments with matching sample counts and the G-buffer is
+            // single-sample.
+            if (conf.EffectiveSampleCount() > 1) {
                 m_MsaaColorTexture = color_texture;
                 m_MsaaColorTexture.handler = 0;
                 m_MsaaColorTexture.buff = 0;
-                m_MsaaColorTexture.samples = conf.msaaSamples;
+                m_MsaaColorTexture.samples = conf.EffectiveSampleCount();
                 GenerateTexture(m_MsaaColorTexture);
             }
 
@@ -164,12 +201,12 @@ void GraphicsManager::createFramebuffers() {
             depth_buffer.height = m_canvasHeight;
             depth_buffer.mips = 1;
             depth_buffer.pixel_format = PIXEL_FORMAT::D32;
-            depth_buffer.samples = conf.msaaSamples;
+            depth_buffer.samples = conf.EffectiveSampleCount();
 
             GenerateTexture(depth_buffer);
         }
 
-        if (conf.msaaSamples > 1) {
+        if (conf.EffectiveSampleCount() > 1) {
             m_Frames[i].colorTextures.push_back(m_MsaaColorTexture);
             m_Frames[i].enableMSAA = true;
         }
@@ -180,6 +217,10 @@ void GraphicsManager::createFramebuffers() {
 void GraphicsManager::releaseFramebuffers() {
     for (auto& frame : m_Frames) {
         frame.colorTextures.clear();
+        frame.gbufferTextures.clear();
+        frame.bGBuffer = false;
+        frame.resolveGBuffer = false;
+        frame.clearDepth = true;
         frame.depthTexture = {};
         frame.enableMSAA = false;
     }
@@ -192,6 +233,11 @@ void GraphicsManager::releaseFramebuffers() {
     };
     for (auto& texture : m_ColorTextures) {
         release(texture);
+    }
+    for (auto& gbuffer : m_GBufferTextures) {
+        for (auto& texture : gbuffer) {
+            release(texture);
+        }
     }
     release(m_MsaaColorTexture);
     release(m_DepthTexture);

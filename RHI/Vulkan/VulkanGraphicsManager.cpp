@@ -136,7 +136,12 @@ void VulkanGraphicsManager::SetPipelineState(
             throw std::logic_error("Vulkan graphics binding requires an active target and pipeline manager");
         }
         if (state->sampleCount != static_cast<uint32_t>(m_renderDepth->samples) ||
-            (state->pixelFormat == PIXEL_FORMAT::UNKNOWN) != (m_renderColor == nullptr)) {
+            (state->pixelFormat == PIXEL_FORMAT::UNKNOWN) != (m_renderColor == nullptr) ||
+            // K-33: a shadow pipeline (no color target) pairs with a
+            // zero-attachment subpass; every other pipeline with its own count.
+            (state->pixelFormat == PIXEL_FORMAT::UNKNOWN ? 0u
+                                                        : state->colorAttachmentCount) !=
+                m_renderColorAttachments) {
             throw std::invalid_argument("Vulkan pipeline does not match the target attachment/sample configuration");
         }
         if (!state->pipelineState) m_pipelines->CreateGraphicsPipeline(*state, m_renderPass);

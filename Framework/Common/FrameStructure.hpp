@@ -41,11 +41,23 @@ struct Frame : global_textures {
     Vector3f clearColor {0.2f, 0.3f, 0.4f};
     // Borrowed from GraphicsManager; depth and MSAA targets are shared by frames.
     std::vector<Texture2D> colorTextures;
+    // K-33 deferred mode: G0/G1 targets bound when the pass sets bGBuffer.
+    std::vector<Texture2D> gbufferTextures;
+    bool bGBuffer = false;
+    // K-33 deferred mode: the pass that samples the G-buffer. The resolve shader
+    // reads G0/G1 through two material texture slots (the gbuffer0/gbuffer1
+    // aliases in cbuffer.h), so the per-draw binding overrides them only while
+    // this flag is set — binding an attachment as a shader resource in the pass
+    // that writes it would be a read-write hazard on every backend.
+    bool resolveGBuffer = false;
     Texture2D depthTexture;
     intptr_t frameBuffer{0};
     bool renderToTexture = false;
     bool enableMSAA = false;
     bool clearRT = true;
+    // Only honored with clearRT: the deferred lighting resolve clears its color
+    // target but must keep the depth the G-buffer pass wrote.
+    bool clearDepth = true;
     std::shared_ptr<const Scene> scene;
     uint64_t sceneResourceRevision{0};
     std::vector<std::array<float, 16>> instanceTransformData;

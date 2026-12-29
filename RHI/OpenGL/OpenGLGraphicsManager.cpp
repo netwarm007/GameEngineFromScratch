@@ -361,7 +361,17 @@ void OpenGLGraphicsManager::BeginPass(Frame& frame) {
 
         glBindFramebuffer(GL_FRAMEBUFFER, frame_buffer);
 
-        if (frame.enableMSAA) {
+        if (frame.bGBuffer && frame.gbufferTextures.size() == 2) {
+            // K-33: the deferred geometry pass attaches both G-buffer targets
+            // and routes fragment outputs 0/1 to them; the final color target
+            // is written later by the lighting resolve pass.
+            glFramebufferTexture(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                                 (GLuint)frame.gbufferTextures[0].handler, 0);
+            glFramebufferTexture(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1,
+                                 (GLuint)frame.gbufferTextures[1].handler, 0);
+            const GLenum draws[2] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1};
+            glDrawBuffers(2, draws);
+        } else if (frame.enableMSAA) {
             if (frame.colorTextures[1].handler) {
                 //glFramebufferTexture(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
                 //                    (GLuint)frame.colorTextures[1].handler, 0);
@@ -396,19 +406,36 @@ void OpenGLGraphicsManager::BeginPass(Frame& frame) {
     glViewport(0, 0, m_canvasWidth, m_canvasHeight);
 
     if (frame.clearRT) {
-        // Set the color to clear the screen to.
-        glClearColor(frame.clearColor[0], frame.clearColor[1], frame.clearColor[2],
-                    1.0f);
-
-        // Clear the screen and depth buffer.
-        glDepthMask(GL_TRUE);
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        if (frame.bGBuffer && frame.gbufferTextures.size() == 2) {
+            // K-33: per-attachment neutral clears, matching D3D12/Vulkan/Metal:
+            // no albedo, straight-up octahedral normal, zero rough/metal.
+            const float g0[] = {0.0f, 0.0f, 0.0f, 0.0f};
+            const float g1[] = {0.5f, 0.5f, 0.0f, 0.0f};
+            glClearBufferfv(GL_COLOR, 0, g0);
+            glClearBufferfv(GL_COLOR, 1, g1);
+        } else {
+            // Set the color to clear the screen to.
+            glClearColor(frame.clearColor[0], frame.clearColor[1],
+                         frame.clearColor[2], 1.0f);
+            glClear(GL_COLOR_BUFFER_BIT);
+        }
+        // K-33: a pass that reads the depth another pass wrote (the deferred
+        // lighting resolve) only clears color.
+        if (frame.clearDepth) {
+            glDepthMask(GL_TRUE);
+            glClear(GL_DEPTH_BUFFER_BIT);
+        }
     }
 }
 
 void OpenGLGraphicsManager::EndPass(Frame& frame) {
     if (frame.renderToTexture) {
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        if (frame.bGBuffer) {
+            // Restore the default single draw buffer for later passes.
+            const GLenum single = GL_BACK;
+            glDrawBuffers(1, &single);
+        }
 
         GLuint frame_buffer = (GLuint)frame.frameBuffer;
         glDeleteFramebuffers(1, &frame_buffer);

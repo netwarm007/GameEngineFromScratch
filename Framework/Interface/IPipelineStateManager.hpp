@@ -39,6 +39,11 @@ struct PipelineState {
     PIXEL_FORMAT pixelFormat{PIXEL_FORMAT::RGBA8};
     uint32_t sampleCount{1};
 
+    // K-33: color attachments the bound pipeline renders to (1 = normal
+    // path). Backends must create compatible render targets and pipeline
+    // objects for the declared count; the deferred G-buffer pipeline uses 2.
+    uint32_t colorAttachmentCount{1};
+
     A2V_TYPES a2vType{A2V_TYPES::A2V_TYPES_NONE};
     PIPELINE_FLAG flag;
 };

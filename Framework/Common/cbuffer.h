@@ -257,6 +257,18 @@ TextureCubeArray skybox REGISTER(t10);
 #endif
 Texture2D terrainHeightMap REGISTER(t11);
 
+// K-33 deferred G-buffer resolve. The two material slots that no compiled
+// shader samples (aoMap: ambient-occlusion texturing is unused; heightMap:
+// parallax mapping is disabled) carry the G-buffer while the resolve pass runs.
+// Each backend substitutes the two targets there when Frame::resolveGBuffer is
+// set, so the existing per-draw binding reaches them without a new binding range
+// and the G-buffer pass never samples what it writes. This is the pass-scoped
+// alias route of the K-48 global resource contract
+// (docs/architecture/render-global-resource-constraints.md, decision D-A route
+// 2); the two-attachment MRT shape it aliases to is capped by D-C.
+#define gbuffer0 aoMap
+#define gbuffer1 heightMap
+
 // samplers
 SamplerState samp0 REGISTER(s0);
 #if defined(MYGE_VULKAN)

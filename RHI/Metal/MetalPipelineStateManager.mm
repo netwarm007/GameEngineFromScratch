@@ -239,6 +239,14 @@ bool MetalPipelineStateManager::InitializePipelineState(PipelineState** ppPipeli
             renderbufferAttachment.sourceAlphaBlendFactor = MTLBlendFactorSourceAlpha;
             renderbufferAttachment.destinationRGBBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
             renderbufferAttachment.destinationAlphaBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
+            if (pState->colorAttachmentCount == 2) {
+                // K-33 deferred G-buffer pipeline: G1 next to G0, and blending
+                // off on both so the stored albedo/normal stay exact.
+                pipelineStateDescriptor.colorAttachments[1].pixelFormat =
+                    MTLPixelFormatBGRA8Unorm;
+                pipelineStateDescriptor.colorAttachments[0].blendingEnabled = NO;
+                pipelineStateDescriptor.colorAttachments[1].blendingEnabled = NO;
+            }
 
             pState->mtlRenderPipelineState =
                 [_device newRenderPipelineStateWithDescriptor:pipelineStateDescriptor error:&error];

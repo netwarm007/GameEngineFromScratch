@@ -43,112 +43,15 @@ MYGE_ROOT_SIGNATURE(MyRS1) float4 pbr_frag_main(pbr_vert_output _entryPointOutpu
   float3 F0 = 0.04f.xxx;
   F0 = lerp(F0, albedo, meta);
 
-  // reflectance equation
-  float3 Lo = 0.0f.xxx;
-  for (int i = 0; i < numLights; i++) {
-    Light light = lights[i];
+  // reflectance equation (K-33: shared with the deferred resolve through
+  // functions.h.hlsl so both paths keep one lighting implementation)
+  float3 Lo = DirectLighting(N, V, albedo, rough, meta, F0, backFace,
+                             _entryPointOutput.v_world.xyz, camDistance);
 
-    // calculate per-light radiance
-    float3 L =
-        normalize(light.lightPosition.xyz - _entryPointOutput.v_world.xyz);
-    float3 H = normalize(V + L);
-
-    float NdotL = max(dot(N, L), 0.0f);
-
-    // shadow test; Leaf self-shadow streak reduction (GPU Gems 3,
-    // section 4.3.1): shift the lookup along the view vector so planar
-    // leaf cards do not correlate with their own caster depth. A per-leaf
-    // coefficient texture is a follow-up; a small shared shift is used.
-    const float4 shadowLookup =
-        float4(_entryPointOutput.v_world.xyz +
-                   normalize(camPos.xyz - _entryPointOutput.v_world.xyz) *
-                       0.02f,
-               1.0f);
-    float visibility = shadow_test(shadowLookup, light, NdotL, clip_space_type);
-
-    float lightToSurfDist = length(L);
-    float lightToSurfAngle = acos(dot(-L, light.lightDirection.xyz));
-
-    // angle attenuation
-    float atten =
-        apply_atten_curve(lightToSurfAngle, light.lightAngleAttenCurveType,
-                          light.lightAngleAttenCurveParams);
-
-    // distance attenuation
-    atten *= apply_atten_curve(lightToSurfDist, light.lightDistAttenCurveType,
-                               light.lightDistAttenCurveParams);
-
-    float3 radiance = light.lightIntensity * atten * light.lightColor.rgb;
-
-    // cook-torrance brdf
-    float NDF = DistributionGGX(N, H, rough);
-    float G = GeometrySmithDirect(N, V, L, rough);
-    float3 F = fresnelSchlick(max(dot(H, V), 0.0f), F0);
-
-    float3 kS = F;
-    float3 kD = 1.0f.xxx - kS;
-    kD *= (1.0f - meta).xxx;
-
-    float3 numerator = NDF * G * F;
-    float denominator = 4.0f * max(dot(N, V), 0.0f) * NdotL;
-    float3 specular = numerator / max(denominator, 0.001f);
-    if (backFace) specular = 0.0f.xxx;
-    // Specular stability (GPU Gems 3, section 4.4.2): fade direct
-    // specular with distance so distant highlights stop shimmering.
-    specular *= 1.0f - saturate((camDistance - 25.0f) / 75.0f);
-
-    // add to outgoing radiance Lo
-    Lo += (kD * albedo + kS * specular) / PI * radiance * NdotL * visibility;
-
-    // Transmission (GPU Gems 3, section 4.4.1): light entering from behind
-    // glows through the leaf toward the viewer on whichever side is visible,
-    // so it is not gated on the back-face test.
-    const float transmittance = pow(saturate(dot(V, -L)), 3.0f);
-    Lo += radiance * albedo * float3(1.0f, 1.0f, 0.55f) * 0.35f *
-          transmittance * visibility;
-  }
-
-  float3 ambient;
-  {
-    // ambient diffuse
-    float ambientOcc = metallicMap.Sample(samp0, texCoords).b;
-
-    float3 F = fresnelSchlickRoughness(max(dot(N, V), 0.0f), F0, rough);
-    float3 kS = F;
-    float3 kD = 1.0f - kS;
-    kD *= 1.0f - meta;
-
-    float3 irradiance;
-#if defined(OS_WEBASSEMBLY)
-    {
-      float3 uvw = convert_xyz_to_cube_uv(N);
-      irradiance = skybox.SampleLevel(samp0, uvw, 1.0f).rgb;
-    }
-#else
-    irradiance = skybox.SampleLevel(samp0, float4(N, 0.0f), 1.0f).rgb;
-#endif
-    float3 diffuse = irradiance * albedo;
-
-    // ambient reflect
-    const float MAX_REFLECTION_LOD = 9.0f;
-    float3 prefilteredColor;
-#if defined(OS_WEBASSEMBLY)
-    {
-      float3 uvw = convert_xyz_to_cube_uv(R);
-      prefilteredColor =
-          skybox.SampleLevel(samp0, uvw, rough * MAX_REFLECTION_LOD).rgb;
-    }
-#else
-    prefilteredColor =
-        skybox.SampleLevel(samp0, float4(R, 1.0f), rough * MAX_REFLECTION_LOD)
-            .rgb;
-#endif
-    float2 envBRDF =
-        brdfLUT.Sample(samp0, float2(max(dot(N, V), 0.0f), rough)).rg;
-    float3 specular = prefilteredColor * (F * envBRDF.x + envBRDF.y);
-
-    ambient = (kD * diffuse + kS * specular) * ambientOcc;
-  }
+  // ambient diffuse
+  float ambientOcc = metallicMap.Sample(samp0, texCoords).b;
+  float3 ambient =
+      ImageBasedAmbient(N, V, R, albedo, rough, meta, F0, ambientOcc);
 
   float3 linearColor = ambient + Lo;
 
