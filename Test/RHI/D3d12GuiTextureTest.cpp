@@ -1,8 +1,11 @@
+#include <array>
+#include <cstring>
 #include <iostream>
 
 #include "D3d12Application.hpp"
 #include "D3d/D3d12GraphicsManager.hpp"
 #include "IFrameModule.hpp"
+#include "InteriorCubemap.hpp"
 #include "imgui.h"
 
 using namespace My;
@@ -85,6 +88,44 @@ int main() {
     ok = ok && replacement.handler == firstHandle;
     graphics.ReleaseTexture(second);
     graphics.ReleaseTexture(replacement);
+
+    // Interior cubemap upload/lifetime through the shared D3D12 cube-array path.
+    {
+        InteriorCubemapCache cache;
+        auto apartment = cache.Resolve("apartment", "apt-1");
+        auto shop = cache.Resolve("shop", "shop-1");
+        bool cubeOk = apartment && shop &&
+                      apartment->MipLevels() == shop->MipLevels();
+        if (cubeOk) {
+            auto& rhi = app.GetRHI();
+            const auto format = rhi.getDxgiFormat(*apartment->faces[0]);
+            const auto levels =
+                static_cast<uint16_t>(apartment->MipLevels());
+            auto* resource = rhi.CreateTextureCubeArray(
+                format, apartment->Width(), apartment->Height(), 2, levels);
+            const auto desc = resource->GetDesc();
+            cubeOk = cubeOk && desc.DepthOrArraySize == 12 &&
+                     desc.MipLevels == levels &&
+                     desc.Format == static_cast<DXGI_FORMAT>(format);
+            const std::array<const InteriorCubemap*, 2> cubemaps{
+                apartment.get(), shop.get()};
+            for (uint32_t cube = 0; cube < cubemaps.size(); ++cube) {
+                for (uint32_t face = 0; face < kCubemapFaceCount; ++face) {
+                    const auto& image = *cubemaps[cube]->faces[face];
+                    const uint32_t layer = cube * kCubemapFaceCount + face;
+                    for (uint32_t mip = 0; mip < levels; ++mip) {
+                        rhi.UploadTextureSubresource(
+                            resource, image, mip, mip + layer * levels);
+                    }
+                }
+            }
+            resource->Release();
+        }
+        ok = ok && cubeOk;
+        if (!cubeOk) {
+            std::cerr << "D3D12 interior cubemap cube-array upload failed\n";
+        }
+    }
     if (!ok) std::cerr << "GUI texture descriptors were not allocated or reused correctly\n";
 
     app.Finalize();

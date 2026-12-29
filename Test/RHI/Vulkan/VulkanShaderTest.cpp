@@ -50,6 +50,9 @@ void PrintAbi() {
     SIZE(PerBatchConstants);
     FIELD(PerBatchConstants, modelMatrix);
     FIELD(PerBatchConstants, vegetationWindMode);
+    FIELD(PerBatchConstants, interiorCubemapMode);
+    FIELD(PerBatchConstants, interiorCubemapSlice);
+    FIELD(PerBatchConstants, interiorCubemapIntensity);
     SIZE(LightInfo);
     FIELD(LightInfo, lights);
     SIZE(Light);

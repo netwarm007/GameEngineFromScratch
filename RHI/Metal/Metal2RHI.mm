@@ -951,6 +951,9 @@ static const NSUInteger GEFSMaxBuffersInFlight = GfxConfiguration::kMaxInFlightF
 
             if (frame.skybox.handler) {
                 [_renderEncoder setFragmentTexture:(id<MTLTexture>)frame.skybox.handler atIndex:10];
+                // Metal keeps the sky fallback for the shared interior
+                // cubemap slot because Metal does not upload interior arrays.
+                [_renderEncoder setFragmentTexture:(id<MTLTexture>)frame.skybox.handler atIndex:12];
             }
 
             if (frame.brdfLUT.handler) {
@@ -1018,6 +1021,9 @@ static const NSUInteger GEFSMaxBuffersInFlight = GfxConfiguration::kMaxInFlightF
         [_renderEncoder setVertexBytes:&batchConstants
                                 length:sizeof(PerBatchConstants)
                                atIndex:11];
+        [_renderEncoder setFragmentBytes:&batchConstants
+                                  length:sizeof(PerBatchConstants)
+                                 atIndex:11];
 
         const auto& dbc = dynamic_cast<const MtlDrawBatchContext&>(*pDbc);
         if (instanceRange.offset > frame.instanceTransformData.size() ||

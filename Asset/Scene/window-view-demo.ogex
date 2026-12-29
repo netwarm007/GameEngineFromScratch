@@ -1,0 +1,193 @@
+Metric (key = "distance") {float {1.0}}
+Metric (key = "angle") {float {1.0}}
+Metric (key = "time") {float {1.0}}
+Metric (key = "up") {string {"z"}}
+
+GeometryNode $facade_wall
+{
+	Name {string {"StreetFacade"}}
+	ObjectRef {ref {$plane}}
+	MaterialRef (index = 0) {ref {$mat_facade}}
+
+	Transform
+	{
+		float[16]
+		{
+			{1.5, 0.0, 0.0, 0.0,
+			 0.0, 0.0, 1.0, 0.0,
+			 0.0, -1.0, 0.0, 0.0,
+			 0.0, 0.0, 1.5, 1.0}
+		}
+	}
+}
+
+GeometryNode $window_pane
+{
+	Name {string {"StreetWindow"}}
+	ObjectRef {ref {$plane}}
+	MaterialRef (index = 0) {ref {$mat_window}}
+
+	Transform
+	{
+		float[16]
+		{
+			{0.65, 0.0, 0.0, 0.0,
+			 0.0, 0.0, 0.35, 0.0,
+			 0.0, -1.0, 0.0, 0.0,
+			 0.0, -0.02, 1.5, 1.0}
+		}
+	}
+}
+
+GeometryNode $street_ground
+{
+	Name {string {"StreetGround"}}
+	ObjectRef {ref {$plane}}
+	MaterialRef (index = 0) {ref {$mat_ground}}
+
+	Transform
+	{
+		float[16]
+		{
+			{8.0, 0.0, 0.0, 0.0,
+			 0.0, 8.0, 0.0, 0.0,
+			 0.0, 0.0, 1.0, 0.0,
+			 0.0, -2.0, 0.0, 1.0}
+		}
+	}
+}
+
+LightNode $sun_lamp
+{
+	Name {string {"StreetSun"}}
+	ObjectRef {ref {$sunlight}}
+
+	Transform
+	{
+		float[16]
+		{
+			{1.0, 0.0, 0.0, 0.0,
+			 0.0, 1.0, 0.0, 0.0,
+			 0.0, 0.0, 1.0, 0.0,
+			 0.0, -3.0, 5.0, 1.0}
+		}
+	}
+}
+
+CameraNode $street_camera
+{
+	Name {string {"StreetCamera"}}
+	ObjectRef {ref {$camera}}
+
+	Transform
+	{
+		float[16]
+		{
+			{1.0, 0.0, 0.0, 0.0,
+			 0.0, 1.0, 0.0, 0.0,
+			 0.0, 0.0, 1.0, 0.0,
+			 0.0, -3.2, 1.5, 1.0}
+		}
+	}
+
+	Extension (applic = "MyGameEngine", type = "camera_target")
+	{
+		float[3] {{0.0, 0.0, 1.5}}
+	}
+}
+
+GeometryObject $plane
+{
+	Mesh (primitive = "triangles")
+	{
+		VertexArray (attrib = "position")
+		{
+			float[3]
+			{
+				{-1.0, -1.0, 0.0}, {1.0, -1.0, 0.0}, {1.0, 1.0, 0.0},
+				{-1.0, -1.0, 0.0}, {1.0, 1.0, 0.0}, {-1.0, 1.0, 0.0}
+			}
+		}
+		VertexArray (attrib = "normal")
+		{
+			float[3]
+			{
+				{0.0, 0.0, 1.0}, {0.0, 0.0, 1.0}, {0.0, 0.0, 1.0},
+				{0.0, 0.0, 1.0}, {0.0, 0.0, 1.0}, {0.0, 0.0, 1.0}
+			}
+		}
+		VertexArray (attrib = "texcoord")
+		{
+			float[2]
+			{
+				{0.0, 0.0}, {1.0, 0.0}, {1.0, 1.0},
+				{0.0, 0.0}, {1.0, 1.0}, {0.0, 1.0}
+			}
+		}
+		VertexArray (attrib = "tangent")
+		{
+			float[3]
+			{
+				{1.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, {1.0, 0.0, 0.0},
+				{1.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, {1.0, 0.0, 0.0}
+			}
+		}
+		IndexArray
+		{
+			unsigned_int32[3]
+			{
+				{0, 1, 2}, {3, 4, 5}
+			}
+		}
+	}
+}
+
+LightObject $sunlight (type = "point")
+{
+	Color (attrib = "light") {float[3] {{1.0, 0.96, 0.9}}}
+	Param (attrib = "intensity") {float {2.0}}
+	Atten (curve = "inverse_square")
+	{
+		Param (attrib = "scale") {float {6.0}}
+	}
+}
+
+CameraObject $camera
+{
+	Param (attrib = "fov") {float {1.15}}
+	Param (attrib = "near") {float {0.1}}
+	Param (attrib = "far") {float {100.0}}
+}
+
+Material $mat_facade
+{
+	Name {string {"ExteriorFacade"}}
+	Color (attrib = "diffuse") {float[3] {{0.45, 0.43, 0.40}}}
+	Param (attrib = "metallic") {float {0.0}}
+	Param (attrib = "roughness") {float {0.75}}
+	Param (attrib = "ao") {float {1.0}}
+}
+
+Material $mat_ground
+{
+	Name {string {"ExteriorGround"}}
+	Color (attrib = "diffuse") {float[3] {{0.32, 0.32, 0.30}}}
+	Param (attrib = "metallic") {float {0.0}}
+	Param (attrib = "roughness") {float {0.85}}
+	Param (attrib = "ao") {float {1.0}}
+}
+
+Material $mat_window
+{
+	Name {string {"StreetWindowGlass"}}
+	Color (attrib = "diffuse") {float[3] {{0.85, 0.92, 1.0}}}
+	Param (attrib = "metallic") {float {0.05}}
+	Param (attrib = "roughness") {float {0.08}}
+	Param (attrib = "ao") {float {1.0}}
+	Param (attrib = "interior_cubemap_mode") {float {2.0}}
+	Param (attrib = "interior_cubemap_intensity") {float {1.4}}
+	Texture (attrib = "interior_cubemap")
+	{
+		string {"shop_room"}
+	}
+}

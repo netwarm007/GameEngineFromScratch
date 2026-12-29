@@ -163,6 +163,12 @@ void Metal2GraphicsManager::initializeGeometries(const Scene& scene) {
                 dbc->index_type = type;
                 dbc->property_offset = v_property_offset;
                 dbc->property_count = vertexPropertiesCount;
+                // Metal keeps the shared sky cubemap path; interior cubemap
+                // slices are uploaded by D3D12, OpenGL and Vulkan.
+                dbc->interiorCubemapMode = 0;
+                dbc->interiorCubemapSlice = -1;
+                dbc->interiorCubemapIntensity = material
+                    ? material->GetInteriorCubemapIntensity() : 1.0f;
 
                 auto it = material_map.find(material_key);
                 if (it == material_map.end()) {

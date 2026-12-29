@@ -14,9 +14,22 @@ MYGE_ROOT_SIGNATURE(MyRS1) float4 pbr_frag_main(pbr_vert_output _entryPointOutpu
   float3 albedo =
       inverse_gamma_correction(diffuseMap.Sample(samp0, texCoords).rgb);
   float alpha = diffuseMap.Sample(samp0, texCoords).a;
+  // Window/glass materials keep their authored alpha (thin-pane blend) and
+  // must not be discarded by the foliage alpha-cutout rule.
+  const uint interiorMode = interiorCubemapMode;
+  const bool windowInterior =
+      (interiorMode & INTERIOR_CUBEMAP_MODE_WINDOW) != 0;
+#if defined(OS_WEBASSEMBLY)
+  const bool useInteriorCubemap = false;
+#else
+  const bool useInteriorCubemap =
+      (interiorMode &
+       (INTERIOR_CUBEMAP_MODE_IBL | INTERIOR_CUBEMAP_MODE_WINDOW)) != 0 &&
+      interiorCubemapSlice >= 0;
+#endif
   // Alpha cutout: leaf-card atlases encode their silhouette in alpha while
   // colour-only materials stay fully opaque (solid fallback alpha = 1).
-  if (alpha < 0.5f) discard;
+  if (alpha < 0.5f && !windowInterior) discard;
   float meta = metallicMap.Sample(samp0, texCoords).r;
   float rough = metallicMap.Sample(samp0, texCoords).g;
   float3 tangent_normal;
@@ -150,7 +163,54 @@ MYGE_ROOT_SIGNATURE(MyRS1) float4 pbr_frag_main(pbr_vert_output _entryPointOutpu
     ambient = (kD * diffuse + kS * specular) * ambientOcc;
   }
 
-  float3 linearColor = ambient + Lo;
+  float3 interiorViewContribution = 0.0f.xxx;
+#if !defined(OS_WEBASSEMBLY)
+  if (useInteriorCubemap) {
+    const float slice = (float)interiorCubemapSlice;
+    const float interiorLod = 6.0f;
+    // Interior PBR/IBL: diffuse irradiance and rough specular from the
+    // room cubemap instead of the outdoor environment.
+    float3 interiorIrradiance =
+        interiorCubemaps
+            .SampleLevel(samp0, float4(N, slice), min(1.0f, interiorLod))
+            .rgb;
+    float3 interiorSpecular =
+        interiorCubemaps
+            .SampleLevel(samp0, float4(R, slice),
+                         clamp(rough * interiorLod, 0.0f, interiorLod))
+            .rgb;
+    float3 F = fresnelSchlickRoughness(max(dot(N, V), 0.0f), F0, rough);
+    float3 kS = F;
+    float3 kD = 1.0f - kS;
+    kD *= 1.0f - meta;
+    float ambientOcc = metallicMap.Sample(samp0, texCoords).b;
+    float3 diffuse = interiorIrradiance * albedo;
+    float2 envBRDF =
+        brdfLUT.Sample(samp0, float2(max(dot(N, V), 0.0f), rough)).rg;
+    float3 specular = interiorSpecular * (F * envBRDF.x + envBRDF.y);
+    ambient = (kD * diffuse + kS * specular) * ambientOcc *
+              interiorCubemapIntensity;
+
+    if (windowInterior) {
+      // Exterior window: look through the glazed pane into the room cubemap,
+      // preserving glass roughness and alpha/transmittance.
+      float3 through = normalize(-V);
+      float3 interiorView =
+          interiorCubemaps
+              .SampleLevel(samp0, float4(through, slice),
+                           clamp(rough * interiorLod, 0.0f, interiorLod))
+              .rgb;
+      float3 glassF = fresnelSchlickRoughness(max(dot(N, V), 0.0f), F0,
+                                              rough);
+      float transmittance = 1.0f - saturate(dot(glassF, 1.0f.xxx) / 3.0f);
+      interiorViewContribution =
+          interiorView * albedo * interiorCubemapIntensity *
+          transmittance * (0.35f + 0.65f * (1.0f - rough));
+    }
+  }
+#endif
+
+  float3 linearColor = ambient + Lo + interiorViewContribution;
 
   // tone mapping
   linearColor = reinhard_tone_mapping(linearColor);
