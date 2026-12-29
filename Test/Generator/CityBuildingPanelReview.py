@@ -55,7 +55,8 @@ def run(mode, package):
         env["GEFS_DISABLE_CITY_VISIBILITY"] = "1"
     if "shadow" in mode:
         env["GEFS_CITY_AREA_SHADOW_PILOT"] = "1"
-    command = [str(args.viewer.resolve()), "--city-building", str(package)]
+    command = [str(args.viewer.resolve()), "--city-building", str(package),
+               "--show-imgui"]  # fixed viewport crop relies on the docked overlay
     with png.with_suffix(".err").open("wb") as err, png.with_suffix(".out").open("w") as out:
         proc = subprocess.Popen(command, env=env, stdout=subprocess.PIPE,
                                 stderr=err, text=True, errors="replace")

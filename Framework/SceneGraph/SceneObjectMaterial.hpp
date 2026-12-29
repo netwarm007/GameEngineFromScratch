@@ -23,6 +23,9 @@ class SceneObjectMaterial : public BaseSceneObject {
     Color m_Transparency;
     Color m_Emission;
     Parameter m_Height;
+    // Dedicated atlas channel for ray-box interior portal materials; kept
+    // separate from AO and baked lightmap channels.
+    Parameter m_InteriorMap;
     bool m_AlphaBlended = false;
     float m_EmissionScale = 0.f;
 
@@ -50,17 +53,19 @@ class SceneObjectMaterial : public BaseSceneObject {
     [[nodiscard]] const Parameter& GetRoughness() const { return m_Roughness; }
     [[nodiscard]] const Parameter& GetAO() const { return m_AmbientOcclusion; }
     [[nodiscard]] const Parameter& GetHeight() const { return m_Height; }
+    [[nodiscard]] const Parameter& GetInteriorMap() const { return m_InteriorMap; }
     [[nodiscard]] const Normal& GetNormal() const { return m_Normal; }
     [[nodiscard]] bool AlphaBlended() const { return m_AlphaBlended; }
     void SetAlphaBlended(bool blend) { m_AlphaBlended = blend; }
     [[nodiscard]] float EmissionScale() const { return m_EmissionScale; }
     void SetEmissionScale(float scale) { m_EmissionScale = scale; }
-    std::array<std::shared_ptr<SceneObjectTexture>, 11> GetTextures() const {
+    std::array<std::shared_ptr<SceneObjectTexture>, 12> GetTextures() const {
         return {m_BaseColor.ValueMap, m_Specular.ValueMap,
                 m_SpecularPower.ValueMap, m_Emission.ValueMap,
                 m_Opacity.ValueMap, m_Transparency.ValueMap, m_Normal.ValueMap,
                 m_Metallic.ValueMap, m_Roughness.ValueMap,
-                m_AmbientOcclusion.ValueMap, m_Height.ValueMap};
+                m_AmbientOcclusion.ValueMap, m_Height.ValueMap,
+                m_InteriorMap.ValueMap};
     }
     void SetName(const std::string& name) { m_Name = name; }
     void SetName(std::string&& name) { m_Name = std::move(name); }
@@ -153,6 +158,10 @@ class SceneObjectMaterial : public BaseSceneObject {
         else if (attrib == "height") {
             m_Height = std::make_shared<SceneObjectTexture>(textureName);
         }
+
+        else if (attrib == "interior_map") {
+            m_InteriorMap = std::make_shared<SceneObjectTexture>(textureName);
+        }
     }
 
     void SetTexture(const std::string& attrib,
@@ -199,6 +208,10 @@ class SceneObjectMaterial : public BaseSceneObject {
 
         else if (attrib == "height") {
             m_Height = texture;
+        }
+
+        else if (attrib == "interior_map") {
+            m_InteriorMap = texture;
         }
     }
 

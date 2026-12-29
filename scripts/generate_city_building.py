@@ -40,6 +40,10 @@ def main():
     parser.add_argument("--bake-lighting", action="store_true", help="Bake four Cycles lightmap layers")
     parser.add_argument("--bake-door-window", action="store_true",
                         help="Also bake the first shop door's open-state window-light difference")
+    parser.add_argument("--interior-map", action="store_true",
+                        help="Export the opt-in shader ray-box interior map for the concrete "
+                             "library-hall wing, concrete market-hall linear, or concrete "
+                             "sidewall-exhaust mixed-use / walkup forms (default off)")
     parser.add_argument("--lightmap-size", type=int, choices=(512, 1024, 2048), default=1024)
     parser.add_argument("--lightmap-samples", type=int, choices=range(4, 129), default=128,
                         metavar="4..128")
@@ -58,12 +62,19 @@ def main():
     except ValueError as error:
         parser.error(str(error))
 
+    if args.interior_map:
+        from city_building.interior_map import interior_map_scope_error
+        scope_error = interior_map_scope_error(building)
+        if scope_error is not None:
+            parser.error(scope_error)
+
     from city_building.export import export
 
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     export(building, out, (args.lightmap_size, args.lightmap_samples) if args.bake_lighting else None,
-           bake_door_window=args.bake_door_window, texture_repeat_m=repeats)
+           bake_door_window=args.bake_door_window, texture_repeat_m=repeats,
+           interior_map=args.interior_map)
 
 
 if __name__ == "__main__":

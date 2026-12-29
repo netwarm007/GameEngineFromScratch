@@ -750,12 +750,14 @@ class Building:
                          (x + size / 2, .50 + size, sill + .07 + height), "stone")
         return windows
 
-    def residential_entry_leaf(self, entry, glass="shop_glass", *, leaf_id="residential_entrance"):
+    def residential_entry_leaf(self, entry, glass="shop_glass", *, leaf_id="residential_entrance",
+                               frame_projection=.033):
         a, b, _, head, _ = entry
         exterior = -self.t / 2
+        face = exterior - frame_projection
         for x1, x2 in ((a - .055, a + .055), (b - .055, b + .055)):
-            self.box("shell", (x1, exterior - .033, 0), (x2, .15, head), "door_wood")
-        self.box("shell", (a - .055, exterior - .033, head - .055),
+            self.box("shell", (x1, face, 0), (x2, .15, head), "door_wood")
+        self.box("shell", (a - .055, face, head - .055),
                  (b + .055, .15, head + .055), "door_wood")
         hinge, door_y = a + .055, .175
         width = b - a - .11

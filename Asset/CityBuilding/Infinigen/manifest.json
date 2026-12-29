@@ -1,0 +1,746 @@
+{
+  "schema": 1,
+  "assets": {
+    "desk": {
+      "material": "infinigen_desk",
+      "mesh": "meshes/desk.json",
+      "mesh_sha256": "131fae5dc90d1f39b62efcea951370ac12f16abacc937c5d368a6b4e81ff9bfc",
+      "mesh_bytes": 66908,
+      "dimensions_m": [
+        0.7452,
+        1.184,
+        0.7293
+      ],
+      "vertices": 460,
+      "triangles": 900,
+      "source_triangles": 2044,
+      "decimated": true,
+      "smooth": false,
+      "average_color": [
+        0.579,
+        0.579,
+        0.579
+      ],
+      "textures": {
+        "base": {
+          "file": "textures/city_infinigen_desk_base.png",
+          "sha256": "ea82b6dc1dbcbd84851896545e95f7fb239d305c65a3b7a8848440f6e0129356",
+          "bytes": 3187
+        },
+        "normal": {
+          "file": "textures/city_infinigen_desk_normal.png",
+          "sha256": "684e8454d1a3da4429e33517d714d9a0625fa5099bda9b596492f33f8f12c7f3",
+          "bytes": 1811
+        },
+        "mra": {
+          "file": "textures/city_infinigen_desk_mra.png",
+          "sha256": "1716dedd2633b81849493bd82f43dc6710e68c8ae6d7ab410f632a0a8ffc793c",
+          "bytes": 3258
+        }
+      },
+      "raw_baked_maps": {
+        "map_Kd": "SimpleDeskFactory(0)_spawn_asset(0)_DIFFUSE.png",
+        "map_Pm": "SimpleDeskFactory(0)_spawn_asset(0)_METAL.png",
+        "map_Pr": "SimpleDeskFactory(0)_spawn_asset(0)_ROUGHNESS.png",
+        "map_Bump": "SimpleDeskFactory(0)_spawn_asset(0)_NORMAL.png"
+      },
+      "source": {
+        "factory": "infinigen.assets.objects.shelves.SimpleDeskFactory",
+        "seed": 0,
+        "raw_export": "build/k42-library-market-modeling/infinigen-assets/raw/desk_s0/export_000",
+        "upstream": "D:/tools/infinigen @ 3a33ea7 (Infinigen Indoors individual assets + Blender OBJ export/bake)"
+      }
+    },
+    "bookcase": {
+      "material": "infinigen_bookcase",
+      "mesh": "meshes/bookcase.json",
+      "mesh_sha256": "eef381726da64d335f0cdbf78b13a6582e9c54fad6d62a3ae8a6c32942ed7ea5",
+      "mesh_bytes": 24324,
+      "dimensions_m": [
+        0.3816,
+        0.573,
+        0.868
+      ],
+      "vertices": 167,
+      "triangles": 320,
+      "source_triangles": 4616,
+      "decimated": true,
+      "smooth": false,
+      "average_color": [
+        0.7494,
+        0.7496,
+        0.7496
+      ],
+      "textures": {
+        "base": {
+          "file": "textures/city_infinigen_bookcase_base.png",
+          "sha256": "56533c07cba6829b8e6a479c9e6dbcbb708501d30d29b4393338ce13f1374491",
+          "bytes": 4046
+        },
+        "normal": {
+          "file": "textures/city_infinigen_bookcase_normal.png",
+          "sha256": "684e8454d1a3da4429e33517d714d9a0625fa5099bda9b596492f33f8f12c7f3",
+          "bytes": 1811
+        },
+        "mra": {
+          "file": "textures/city_infinigen_bookcase_mra.png",
+          "sha256": "18e5c526897edc797575914a86402e1dc8bf59cb55ed1cc7a6ee89e093377961",
+          "bytes": 4428
+        }
+      },
+      "raw_baked_maps": {
+        "map_Kd": "SimpleBookcaseFactory(1)_spawn_asset(1)_DIFFUSE.png",
+        "map_Pm": "SimpleBookcaseFactory(1)_spawn_asset(1)_METAL.png",
+        "map_Pr": "SimpleBookcaseFactory(1)_spawn_asset(1)_ROUGHNESS.png",
+        "map_Bump": "SimpleBookcaseFactory(1)_spawn_asset(1)_NORMAL.png"
+      },
+      "source": {
+        "factory": "infinigen.assets.objects.shelves.SimpleBookcaseFactory",
+        "seed": 1,
+        "raw_export": "build/k42-library-market-modeling/infinigen-assets/raw/bookcase_s1/export_001",
+        "upstream": "D:/tools/infinigen @ 3a33ea7 (Infinigen Indoors individual assets + Blender OBJ export/bake)"
+      }
+    },
+    "large_shelf": {
+      "material": "infinigen_large_shelf",
+      "mesh": "meshes/large_shelf.json",
+      "mesh_sha256": "96223182b0fb21d7f35dda2e06100aac24c4f8fee3220595b03b42ff0d9f54cc",
+      "mesh_bytes": 35813,
+      "dimensions_m": [
+        0.3426,
+        0.9228,
+        1.9275
+      ],
+      "vertices": 293,
+      "triangles": 450,
+      "source_triangles": 3192,
+      "decimated": true,
+      "smooth": false,
+      "average_color": [
+        0.1139,
+        0.1066,
+        0.1066
+      ],
+      "textures": {
+        "base": {
+          "file": "textures/city_infinigen_large_shelf_base.png",
+          "sha256": "51bac2547bd648635e5f2e19d0dd9d9f7e89d0bcf126e754214c0d51b59df020",
+          "bytes": 178713
+        },
+        "normal": {
+          "file": "textures/city_infinigen_large_shelf_normal.png",
+          "sha256": "71773128cffad05440c3fccc7fbce382a53c5162ea78c8080f777f14d1cb5bad",
+          "bytes": 3772
+        },
+        "mra": {
+          "file": "textures/city_infinigen_large_shelf_mra.png",
+          "sha256": "ef9ad2a2ba2598fe4bda85cb8d642aed7a5953e15f8f4fb29bb6241bfb2eb33a",
+          "bytes": 2343
+        }
+      },
+      "raw_baked_maps": {
+        "map_Kd": "LargeShelfFactory(1)_spawn_asset(1)_DIFFUSE.png",
+        "map_Pr": "LargeShelfFactory(1)_spawn_asset(1)_ROUGHNESS.png",
+        "map_Bump": "LargeShelfFactory(1)_spawn_asset(1)_NORMAL.png"
+      },
+      "source": {
+        "factory": "infinigen.assets.objects.shelves.LargeShelfFactory",
+        "seed": 1,
+        "raw_export": "build/k42-library-market-modeling/infinigen-assets/raw/large_shelf_s1/export_001",
+        "upstream": "D:/tools/infinigen @ 3a33ea7 (Infinigen Indoors individual assets + Blender OBJ export/bake)"
+      }
+    },
+    "cell_shelf": {
+      "material": "infinigen_cell_shelf",
+      "mesh": "meshes/cell_shelf.json",
+      "mesh_sha256": "1f05b1a93547f622fd6be069a974c0649d40cc5761e7619a9681df4826d2885d",
+      "mesh_bytes": 37410,
+      "dimensions_m": [
+        0.3631,
+        1.8189,
+        0.5031
+      ],
+      "vertices": 266,
+      "triangles": 480,
+      "source_triangles": 1504,
+      "decimated": true,
+      "smooth": false,
+      "average_color": [
+        0.7445,
+        0.5623,
+        0.4171
+      ],
+      "textures": {
+        "base": {
+          "file": "textures/city_infinigen_cell_shelf_base.png",
+          "sha256": "ad300780502c2b4db2afe0200662459ffe3a49f47211473b8861496e50aff35e",
+          "bytes": 302892
+        },
+        "normal": {
+          "file": "textures/city_infinigen_cell_shelf_normal.png",
+          "sha256": "04e4726379d6b4fa5b667952b30503d992b13977cc78e93c70f60f66f3af5b52",
+          "bytes": 10247
+        },
+        "mra": {
+          "file": "textures/city_infinigen_cell_shelf_mra.png",
+          "sha256": "121ef4ede7f07038f871377f26f19946fdceae7f184cf1fe15f75930aebd4590",
+          "bytes": 3731
+        }
+      },
+      "raw_baked_maps": {
+        "map_Kd": "CellShelfFactory(1)_spawn_asset(1)_DIFFUSE.png",
+        "map_Pm": "CellShelfFactory(1)_spawn_asset(1)_METAL.png",
+        "map_Pr": "CellShelfFactory(1)_spawn_asset(1)_ROUGHNESS.png",
+        "map_Bump": "CellShelfFactory(1)_spawn_asset(1)_NORMAL.png"
+      },
+      "source": {
+        "factory": "infinigen.assets.objects.shelves.CellShelfFactory",
+        "seed": 1,
+        "raw_export": "build/k42-library-market-modeling/infinigen-assets/raw/cell_shelf_s1/export_001",
+        "upstream": "D:/tools/infinigen @ 3a33ea7 (Infinigen Indoors individual assets + Blender OBJ export/bake)"
+      }
+    },
+    "dining_table": {
+      "material": "infinigen_dining_table",
+      "mesh": "meshes/dining_table.json",
+      "mesh_sha256": "8736c7ff375151ef2bc643e01c605ea0785494afd94a4e66de270a1dace2116d",
+      "mesh_bytes": 40392,
+      "dimensions_m": [
+        0.9815,
+        1.035,
+        0.7296
+      ],
+      "vertices": 290,
+      "triangles": 520,
+      "source_triangles": 34804,
+      "decimated": true,
+      "smooth": false,
+      "average_color": [
+        0.0185,
+        0.0143,
+        0.0188
+      ],
+      "textures": {
+        "base": {
+          "file": "textures/city_infinigen_dining_table_base.png",
+          "sha256": "d51ab3508be8fc3cc6841461a82fcc74d883885bead5ee819ea2c4fba9f0ef65",
+          "bytes": 13629
+        },
+        "normal": {
+          "file": "textures/city_infinigen_dining_table_normal.png",
+          "sha256": "684e8454d1a3da4429e33517d714d9a0625fa5099bda9b596492f33f8f12c7f3",
+          "bytes": 1811
+        },
+        "mra": {
+          "file": "textures/city_infinigen_dining_table_mra.png",
+          "sha256": "318b7732f258366dc235f5907de92ba43014508861e16d49725a6f486ac9f489",
+          "bytes": 31453
+        }
+      },
+      "raw_baked_maps": {
+        "map_Kd": "TableDiningFactory(1)_spawn_asset(1)_DIFFUSE.png",
+        "map_Pm": "TableDiningFactory(1)_spawn_asset(1)_METAL.png",
+        "map_Pr": "TableDiningFactory(1)_spawn_asset(1)_ROUGHNESS.png",
+        "map_Bump": "TableDiningFactory(1)_spawn_asset(1)_NORMAL.png"
+      },
+      "source": {
+        "factory": "infinigen.assets.objects.tables.TableDiningFactory",
+        "seed": 1,
+        "raw_export": "build/k42-library-market-modeling/infinigen-assets/raw/dining_table_s1/export_001",
+        "upstream": "D:/tools/infinigen @ 3a33ea7 (Infinigen Indoors individual assets + Blender OBJ export/bake)"
+      }
+    },
+    "chair": {
+      "material": "infinigen_chair",
+      "mesh": "meshes/chair.json",
+      "mesh_sha256": "da7852308f5e6d79ef1bf4dae8f6f8ec691acaf565f5ac33f6b358efdc0e173a",
+      "mesh_bytes": 11239,
+      "dimensions_m": [
+        0.5498,
+        0.5391,
+        0.9647
+      ],
+      "vertices": 90,
+      "triangles": 140,
+      "source_triangles": 187212,
+      "decimated": true,
+      "smooth": true,
+      "average_color": [
+        0.2945,
+        0.202,
+        0.2166
+      ],
+      "textures": {
+        "base": {
+          "file": "textures/city_infinigen_chair_base.png",
+          "sha256": "c8fdee12319572e66407967d16d194e1a990ad41ec6ae4eb083fc7f1b51b5da4",
+          "bytes": 20853
+        },
+        "normal": {
+          "file": "textures/city_infinigen_chair_normal.png",
+          "sha256": "70c5378e5d3090384a0b7fee199d1bed37e4ad2474011a7d72c47ec6654482c8",
+          "bytes": 56416
+        },
+        "mra": {
+          "file": "textures/city_infinigen_chair_mra.png",
+          "sha256": "610d3a3523d4ce94e01535aab0c60bf73c75bca2fc41697b9d0bcb50a27dc16b",
+          "bytes": 19213
+        }
+      },
+      "raw_baked_maps": {
+        "map_Kd": "ChairFactory(1)_spawn_asset(1)_DIFFUSE.png",
+        "map_Pm": "ChairFactory(1)_spawn_asset(1)_METAL.png",
+        "map_Pr": "ChairFactory(1)_spawn_asset(1)_ROUGHNESS.png",
+        "map_Bump": "ChairFactory(1)_spawn_asset(1)_NORMAL.png"
+      },
+      "source": {
+        "factory": "infinigen.assets.objects.seating.chairs.ChairFactory",
+        "seed": 1,
+        "raw_export": "build/k42-library-market-modeling/infinigen-assets/raw/chair_s1/export_001",
+        "upstream": "D:/tools/infinigen @ 3a33ea7 (Infinigen Indoors individual assets + Blender OBJ export/bake)"
+      }
+    },
+    "office_chair": {
+      "material": "infinigen_office_chair",
+      "mesh": "meshes/office_chair.json",
+      "mesh_sha256": "6d8100fe3183f058bde2a2f1957fe9d76c3cc7530c038dfd6b80ecf3e2db7fea",
+      "mesh_bytes": 22399,
+      "dimensions_m": [
+        0.6493,
+        0.6691,
+        1.2944
+      ],
+      "vertices": 218,
+      "triangles": 259,
+      "source_triangles": 385068,
+      "decimated": true,
+      "smooth": true,
+      "average_color": [
+        0.0729,
+        0.0726,
+        0.0695
+      ],
+      "textures": {
+        "base": {
+          "file": "textures/city_infinigen_office_chair_base.png",
+          "sha256": "b51923230ebda2845dbc66ccc04a2f82eab23a35b8e76aad55180836dc0f230a",
+          "bytes": 82073
+        },
+        "normal": {
+          "file": "textures/city_infinigen_office_chair_normal.png",
+          "sha256": "2b8b599aa983f55b542f9793eb3f19946fc5f2d67c07cb53e8a5a3228aa9a1d8",
+          "bytes": 50200
+        },
+        "mra": {
+          "file": "textures/city_infinigen_office_chair_mra.png",
+          "sha256": "9f4f26c6519c93bdcfafc64e0278d9254af9c598202d79e44104adf0772c3bdb",
+          "bytes": 155280
+        }
+      },
+      "raw_baked_maps": {
+        "map_Kd": "OfficeChairFactory(1)_spawn_asset(1)_DIFFUSE.png",
+        "map_Pm": "OfficeChairFactory(1)_spawn_asset(1)_METAL.png",
+        "map_Pr": "OfficeChairFactory(1)_spawn_asset(1)_ROUGHNESS.png",
+        "map_Bump": "OfficeChairFactory(1)_spawn_asset(1)_NORMAL.png"
+      },
+      "source": {
+        "factory": "infinigen.assets.objects.seating.chairs.OfficeChairFactory",
+        "seed": 1,
+        "raw_export": "build/k42-library-market-modeling/infinigen-assets/raw/office_chair_s1/export_001",
+        "upstream": "D:/tools/infinigen @ 3a33ea7 (Infinigen Indoors individual assets + Blender OBJ export/bake)"
+      }
+    },
+    "bar_chair": {
+      "material": "infinigen_bar_chair",
+      "mesh": "meshes/bar_chair.json",
+      "mesh_sha256": "fcd1dff443658f094190ff6f9f07686fdcc983c31596ab6ad0151628771a54bd",
+      "mesh_bytes": 55842,
+      "dimensions_m": [
+        0.5535,
+        0.5536,
+        1.0263
+      ],
+      "vertices": 432,
+      "triangles": 700,
+      "source_triangles": 57283,
+      "decimated": true,
+      "smooth": true,
+      "average_color": [
+        0.269,
+        0.2837,
+        0.2617
+      ],
+      "textures": {
+        "base": {
+          "file": "textures/city_infinigen_bar_chair_base.png",
+          "sha256": "e3e4f02e0c915456056fe64cd8f53f0aebd55dd6b7167f56a90e2a30c230d43e",
+          "bytes": 122007
+        },
+        "normal": {
+          "file": "textures/city_infinigen_bar_chair_normal.png",
+          "sha256": "ba86360a6c346fb4701391c564f7edd5399b09d56d9ee6c0596ac0a640509603",
+          "bytes": 96857
+        },
+        "mra": {
+          "file": "textures/city_infinigen_bar_chair_mra.png",
+          "sha256": "060dae777deecf3ee173c9a3146b53aa7f8de04ca6dd98a22af429c1785db916",
+          "bytes": 42935
+        }
+      },
+      "raw_baked_maps": {
+        "map_Kd": "BarChairFactory(3)_spawn_asset(3)_DIFFUSE.png",
+        "map_Pr": "BarChairFactory(3)_spawn_asset(3)_ROUGHNESS.png",
+        "map_Bump": "BarChairFactory(3)_spawn_asset(3)_NORMAL.png"
+      },
+      "source": {
+        "factory": "infinigen.assets.objects.seating.chairs.BarChairFactory",
+        "seed": 3,
+        "raw_export": "build/k42-library-market-modeling/infinigen-assets/raw/bar_chair_s1/export_003",
+        "upstream": "D:/tools/infinigen @ 3a33ea7 (Infinigen Indoors individual assets + Blender OBJ export/bake)"
+      }
+    },
+    "desk_lamp": {
+      "material": "infinigen_desk_lamp",
+      "mesh": "meshes/desk_lamp.json",
+      "mesh_sha256": "27328d52c9ee9de4080627a7958729fafb7bb50f9b5f051ca714e40a4e4e45df",
+      "mesh_bytes": 36512,
+      "dimensions_m": [
+        0.25,
+        0.25,
+        0.4334
+      ],
+      "vertices": 172,
+      "triangles": 520,
+      "source_triangles": 62976,
+      "decimated": true,
+      "smooth": true,
+      "average_color": [
+        0.3544,
+        0.3435,
+        0.2993
+      ],
+      "textures": {
+        "base": {
+          "file": "textures/city_infinigen_desk_lamp_base.png",
+          "sha256": "e0be81df88f05f458bc1ca56223291c88d7335ffd69b9e5a5d184f36f876d59d",
+          "bytes": 86081
+        },
+        "normal": {
+          "file": "textures/city_infinigen_desk_lamp_normal.png",
+          "sha256": "684e8454d1a3da4429e33517d714d9a0625fa5099bda9b596492f33f8f12c7f3",
+          "bytes": 1811
+        },
+        "mra": {
+          "file": "textures/city_infinigen_desk_lamp_mra.png",
+          "sha256": "359099f9b65f580141a8eb3999e58cb6ef75c57bf6e5f84079260d8f0a630d01",
+          "bytes": 75988
+        }
+      },
+      "raw_baked_maps": {
+        "map_Kd": "DeskLampFactory(1)_spawn_asset(1)_DIFFUSE.png",
+        "map_Pm": "DeskLampFactory(1)_spawn_asset(1)_METAL.png",
+        "map_Pr": "DeskLampFactory(1)_spawn_asset(1)_ROUGHNESS.png",
+        "map_Bump": "DeskLampFactory(1)_spawn_asset(1)_NORMAL.png"
+      },
+      "source": {
+        "factory": "infinigen.assets.objects.lamp.DeskLampFactory",
+        "seed": 1,
+        "raw_export": "build/k42-library-market-modeling/infinigen-assets/raw/desk_lamp_s1/export_001",
+        "upstream": "D:/tools/infinigen @ 3a33ea7 (Infinigen Indoors individual assets + Blender OBJ export/bake)"
+      }
+    },
+    "book_stack": {
+      "material": "infinigen_book_stack",
+      "mesh": "meshes/book_stack.json",
+      "mesh_sha256": "a5ebd06f9977f34f75a0cfede727803f970327eea505ddbd5b0601814fc3ec16",
+      "mesh_bytes": 18288,
+      "dimensions_m": [
+        0.2897,
+        0.3111,
+        0.1931
+      ],
+      "vertices": 170,
+      "triangles": 220,
+      "source_triangles": 588,
+      "decimated": true,
+      "smooth": false,
+      "average_color": [
+        0.521,
+        0.5666,
+        0.5401
+      ],
+      "textures": {
+        "base": {
+          "file": "textures/city_infinigen_book_stack_base.png",
+          "sha256": "11e19bf637a1d1f1c5b05cfd66d36f827eaa4bcc6b79a437ea622fd7a6a5adaa",
+          "bytes": 336121
+        },
+        "normal": {
+          "file": "textures/city_infinigen_book_stack_normal.png",
+          "sha256": "684e8454d1a3da4429e33517d714d9a0625fa5099bda9b596492f33f8f12c7f3",
+          "bytes": 1811
+        },
+        "mra": {
+          "file": "textures/city_infinigen_book_stack_mra.png",
+          "sha256": "1c9071924ff4465f3066aa902163b75c9da3871f2c79e9173e2d035f3705bd27",
+          "bytes": 88281
+        }
+      },
+      "raw_baked_maps": {
+        "map_Kd": "BookStackFactory(1)_spawn_asset(1)_DIFFUSE.png",
+        "map_Pm": "BookStackFactory(1)_spawn_asset(1)_METAL.png",
+        "map_Pr": "BookStackFactory(1)_spawn_asset(1)_ROUGHNESS.png",
+        "map_Bump": "BookStackFactory(1)_spawn_asset(1)_NORMAL.png"
+      },
+      "source": {
+        "factory": "infinigen.assets.objects.table_decorations.BookStackFactory",
+        "seed": 1,
+        "raw_export": "build/k42-library-market-modeling/infinigen-assets/raw/book_stack_s1/export_001",
+        "upstream": "D:/tools/infinigen @ 3a33ea7 (Infinigen Indoors individual assets + Blender OBJ export/bake)"
+      }
+    },
+    "rug": {
+      "material": "infinigen_rug",
+      "mesh": "meshes/rug.json",
+      "mesh_sha256": "b26693103233a3607e39b471533be1c2409d67d1f2795cc5b674524017d6d034",
+      "mesh_bytes": 37958,
+      "dimensions_m": [
+        4.6246,
+        4.6243,
+        0.0124
+      ],
+      "vertices": 256,
+      "triangles": 508,
+      "source_triangles": 508,
+      "decimated": false,
+      "smooth": false,
+      "average_color": [
+        0.2539,
+        0.2193,
+        0.252
+      ],
+      "textures": {
+        "base": {
+          "file": "textures/city_infinigen_rug_base.png",
+          "sha256": "6fe99219972e93cc715533f97b51e9dfa44754bacdf6488aae4f65fb42cb1ae0",
+          "bytes": 36214
+        },
+        "normal": {
+          "file": "textures/city_infinigen_rug_normal.png",
+          "sha256": "714f42d6d85b7a714af53b26697291689bbcdb96f131ff764471fddabf81e2ec",
+          "bytes": 27110
+        },
+        "mra": {
+          "file": "textures/city_infinigen_rug_mra.png",
+          "sha256": "ac673199ddfbe06b97954993e0594efebc6e4f6d6d0d8bf211ebde794bd9d9d4",
+          "bytes": 60293
+        }
+      },
+      "raw_baked_maps": {
+        "map_Kd": "RugFactory(1)_spawn_asset(1)_DIFFUSE.png",
+        "map_Pr": "RugFactory(1)_spawn_asset(1)_ROUGHNESS.png",
+        "map_Bump": "RugFactory(1)_spawn_asset(1)_NORMAL.png"
+      },
+      "source": {
+        "factory": "infinigen.assets.objects.elements.RugFactory",
+        "seed": 1,
+        "raw_export": "build/k42-library-market-modeling/infinigen-assets/raw/rug_s1/export_001",
+        "upstream": "D:/tools/infinigen @ 3a33ea7 (Infinigen Indoors individual assets + Blender OBJ export/bake)"
+      }
+    },
+    "pallet": {
+      "material": "infinigen_pallet",
+      "mesh": "meshes/pallet.json",
+      "mesh_sha256": "6260f0691a6afd7a3edd2e3a1ca4e8dd64739bf0d5faa350b0a29f397bb5d6e6",
+      "mesh_bytes": 34766,
+      "dimensions_m": [
+        1.3441,
+        1.2834,
+        0.2046
+      ],
+      "vertices": 299,
+      "triangles": 450,
+      "source_triangles": 636,
+      "decimated": true,
+      "smooth": false,
+      "average_color": [
+        0.5695,
+        0.4549,
+        0.3216
+      ],
+      "textures": {
+        "base": {
+          "file": "textures/city_infinigen_pallet_base.png",
+          "sha256": "f21f4a5bdd3f51a65d82addacde558f37c9f4b3a90a20922e702507d483dbbea",
+          "bytes": 542457
+        },
+        "normal": {
+          "file": "textures/city_infinigen_pallet_normal.png",
+          "sha256": "92aca4fd7f130e95216f596c82915a5b205fc5b545f22580a4ba29aafa214d3e",
+          "bytes": 2941
+        },
+        "mra": {
+          "file": "textures/city_infinigen_pallet_mra.png",
+          "sha256": "7ff9598fa925b5955ccf96c8f939107b32a884aea7644518e565f0c0c4945d04",
+          "bytes": 135857
+        }
+      },
+      "raw_baked_maps": {
+        "map_Kd": "PalletFactory(1)_spawn_asset(1)_DIFFUSE.png",
+        "map_Pr": "PalletFactory(1)_spawn_asset(1)_ROUGHNESS.png",
+        "map_Bump": "PalletFactory(1)_spawn_asset(1)_NORMAL.png"
+      },
+      "source": {
+        "factory": "infinigen.assets.objects.elements.warehouses.PalletFactory",
+        "seed": 1,
+        "raw_export": "build/k42-library-market-modeling/infinigen-assets/raw/pallet_s1/export_001",
+        "upstream": "D:/tools/infinigen @ 3a33ea7 (Infinigen Indoors individual assets + Blender OBJ export/bake)"
+      }
+    },
+    "bowl": {
+      "material": "infinigen_bowl",
+      "mesh": "meshes/bowl.json",
+      "mesh_sha256": "e7fd51687c5ae3953b03d1e227ed49e0229de9c949b5bde6a2cf046eddecd49f",
+      "mesh_bytes": 12208,
+      "dimensions_m": [
+        0.1672,
+        0.1663,
+        0.0897
+      ],
+      "vertices": 82,
+      "triangles": 160,
+      "source_triangles": 37384,
+      "decimated": true,
+      "smooth": true,
+      "average_color": [
+        0.1335,
+        0.1643,
+        0.1731
+      ],
+      "textures": {
+        "base": {
+          "file": "textures/city_infinigen_bowl_base.png",
+          "sha256": "32b8cc3a4a58f4d5d82c01698d23b5f66f657ad8182001288ce68c55bb23842a",
+          "bytes": 34113
+        },
+        "normal": {
+          "file": "textures/city_infinigen_bowl_normal.png",
+          "sha256": "f400eb3c6a6e7afec5b2457dfd4903a1e941b6877c9715533ecb4233b29b3e2a",
+          "bytes": 91921
+        },
+        "mra": {
+          "file": "textures/city_infinigen_bowl_mra.png",
+          "sha256": "671c81df8ce2dbf81a6fde1ea6196f4c8444cc1b01a2d0aedb40e341f06a63b8",
+          "bytes": 39646
+        }
+      },
+      "raw_baked_maps": {
+        "map_Kd": "BowlFactory(1)_spawn_asset(1)_DIFFUSE.png",
+        "map_Pm": "BowlFactory(1)_spawn_asset(1)_METAL.png",
+        "map_Pr": "BowlFactory(1)_spawn_asset(1)_ROUGHNESS.png",
+        "map_Bump": "BowlFactory(1)_spawn_asset(1)_NORMAL.png"
+      },
+      "source": {
+        "factory": "infinigen.assets.objects.tableware.BowlFactory",
+        "seed": 1,
+        "raw_export": "build/k42-library-market-modeling/infinigen-assets/raw/bowl_s1/export_001",
+        "upstream": "D:/tools/infinigen @ 3a33ea7 (Infinigen Indoors individual assets + Blender OBJ export/bake)"
+      }
+    },
+    "jar": {
+      "material": "infinigen_jar",
+      "mesh": "meshes/jar.json",
+      "mesh_sha256": "588397e0fb42da92280b1b504555e4357199e7e7507eff8ab918806dffebc709",
+      "mesh_bytes": 16763,
+      "dimensions_m": [
+        0.0882,
+        0.1013,
+        0.2122
+      ],
+      "vertices": 114,
+      "triangles": 220,
+      "source_triangles": 122620,
+      "decimated": true,
+      "smooth": true,
+      "average_color": [
+        0.0107,
+        0.0082,
+        0.0082
+      ],
+      "textures": {
+        "base": {
+          "file": "textures/city_infinigen_jar_base.png",
+          "sha256": "92901bb8245421f4dab1c7d40a5dd38ddb5c97f034a8d1efcdba5882fe28c52b",
+          "bytes": 16790
+        },
+        "normal": {
+          "file": "textures/city_infinigen_jar_normal.png",
+          "sha256": "684e8454d1a3da4429e33517d714d9a0625fa5099bda9b596492f33f8f12c7f3",
+          "bytes": 1811
+        },
+        "mra": {
+          "file": "textures/city_infinigen_jar_mra.png",
+          "sha256": "63dd5c7af9fce623d34447116dcbd2c2521b853502d29dce6e9d529cafe31b99",
+          "bytes": 26669
+        }
+      },
+      "raw_baked_maps": {
+        "map_Kd": "JarFactory(1)_spawn_asset(1)_DIFFUSE.png",
+        "map_Pm": "JarFactory(1)_spawn_asset(1)_METAL.png",
+        "map_Pr": "JarFactory(1)_spawn_asset(1)_ROUGHNESS.png",
+        "map_Bump": "JarFactory(1)_spawn_asset(1)_NORMAL.png"
+      },
+      "source": {
+        "factory": "infinigen.assets.objects.tableware.JarFactory",
+        "seed": 1,
+        "raw_export": "build/k42-library-market-modeling/infinigen-assets/raw/jar_s1/export_001",
+        "upstream": "D:/tools/infinigen @ 3a33ea7 (Infinigen Indoors individual assets + Blender OBJ export/bake)"
+      }
+    }
+  },
+  "upstream": "D:/tools/infinigen @ 3a33ea7 (Infinigen Indoors individual assets + Blender OBJ export/bake)",
+  "rejected_evaluations": [
+    {
+      "id": "rack_s1",
+      "factory": "infinigen.assets.objects.elements.warehouses.RackFactory",
+      "seed": 1,
+      "reason": "multi-object pallet rack; full export is 6.40 m tall (exceeds 3.2 m storey) and includes 8 pallet texture sets; large_shelf/pallet used instead"
+    },
+    {
+      "id": "fruit_container_s1",
+      "factory": "infinigen.assets.objects.tableware.FruitContainerFactory",
+      "seed": 1,
+      "reason": "4,053,184 triangles / 452 MB raw OBJ / 17 baked texture sets; empty container only 0.17 m; basket/jar used instead"
+    },
+    {
+      "id": "monitor_s1",
+      "factory": "infinigen.assets.objects.appliances.MonitorFactory",
+      "seed": 1,
+      "reason": "not required by the current library/market program; kiosk/terminal placeholders remain architectural joinery + detail boxes"
+    },
+    {
+      "id": "kitchen_island_s1",
+      "factory": "infinigen.assets.objects.shelves.KitchenIslandFactory",
+      "seed": 1,
+      "reason": "4.25 m long domestic kitchen island with 11 material sets and 169k triangles; market stall counters remain the frozen stall generator"
+    },
+    {
+      "id": "arm_chair_s1",
+      "factory": "infinigen.assets.objects.seating.ArmChairFactory",
+      "seed": 1,
+      "reason": "many disconnected soft-upholstery shells; collapse decimation is only intact at ~8000 triangles (602 KiB mesh) while lower targets shatter the mesh; triangle budget too high for repeated indoor placement, so excluded from catalog"
+    },
+    {
+      "id": "basket_s1",
+      "factory": "infinigen.assets.objects.organizer.basket.BasketBaseFactory",
+      "seed": 1,
+      "reason": "woven basket has many separate strand sheets; after welding collapse decimation saturates at 44,555 triangles (target 160 tri) and planar/unsubdivide do not reduce it further; bowl/jar assets used instead"
+    }
+  ],
+  "notes": [
+    "Generated with Infinigen Indoors individual asset pipeline and baked OBJ export.",
+    "Meshes are decimated/grounded/centered for GEFS placement; UVs and baked PBR maps preserved.",
+    "Textures are converted to GEFS RGBA PNGs (max 512x512) and copied by export.build_material.",
+    "No runtime procedural material system is implemented in this task."
+  ]
+}

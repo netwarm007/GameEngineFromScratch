@@ -99,7 +99,7 @@ void VulkanGraphicsManager::CopyMaterialBase(VulkanRHI::Texture& source, VulkanR
     const auto pipeline = m_pipelines->CreateMaterialCopyPipeline(*pass);
     const std::array sizes{
         vk::DescriptorPoolSize(vk::DescriptorType::eUniformBufferDynamic, 4),
-        vk::DescriptorPoolSize(vk::DescriptorType::eSampledImage, 12),
+        vk::DescriptorPoolSize(vk::DescriptorType::eSampledImage, 18),
         vk::DescriptorPoolSize(vk::DescriptorType::eSampler, 2),
         vk::DescriptorPoolSize(vk::DescriptorType::eStorageImage, 1)};
     const auto pool = device.createDescriptorPoolUnique({{}, 1, sizes});
@@ -133,7 +133,7 @@ void VulkanGraphicsManager::CopyMaterialBase(VulkanRHI::Texture& source, VulkanR
                                             -float(target.height), 0, 1));
         command.setScissor(0, vk::Rect2D({0, 0}, {target.width, target.height}));
         command.bindPipeline(vk::PipelineBindPoint::eGraphics, *pipeline->pipelineState);
-        const std::array<uint32_t, 4> offsets{};
+        const vk::ArrayProxy<const uint32_t> offsets;
         command.bindDescriptorSets(vk::PipelineBindPoint::eGraphics,
             *pipeline->pipelineLayout, 0, set, offsets);
         const std::array buffers{*vertices.buffer, *texcoords.buffer};
@@ -379,6 +379,8 @@ void VulkanGraphicsManager::initializeGeometries(const Scene& scene) {
                     {Channel(material->GetAO().Value), 0, 0, 255});
                 batch->material.heightMap = MaterialTexture(material->GetHeight().ValueMap,
                     {Channel(material->GetHeight().Value), 0, 0, 255});
+                batch->material.interiorMap = MaterialTexture(material->GetInteriorMap().ValueMap,
+                    {0, 0, 0, 255});
                 material_map.emplace(materialKey, batch->material);
                 m_Frames.front().batchContexts.push_back(std::move(batch));
             }
@@ -627,7 +629,7 @@ void VulkanGraphicsManager::BindDraw(const Frame& frame, const material_textures
     if (resources.descriptorCount % block == 0) {
         const std::array sizes{
             vk::DescriptorPoolSize(vk::DescriptorType::eUniformBufferDynamic, 4 * block),
-            vk::DescriptorPoolSize(vk::DescriptorType::eSampledImage, 12 * block),
+            vk::DescriptorPoolSize(vk::DescriptorType::eSampledImage, 18 * block),
             vk::DescriptorPoolSize(vk::DescriptorType::eSampler, 2 * block),
             vk::DescriptorPoolSize(vk::DescriptorType::eStorageImage, block)};
         resources.descriptorPools.push_back(device.createDescriptorPoolUnique({{}, block, sizes}));
@@ -641,23 +643,31 @@ void VulkanGraphicsManager::BindDraw(const Frame& frame, const material_textures
         vk::DescriptorBufferInfo(buffer, 0, sizeof(PerBatchConstants)),
         vk::DescriptorBufferInfo(buffer, 0, sizeof(LightInfo)),
         vk::DescriptorBufferInfo(buffer, 0, sizeof(ShadowMapConstants))};
-    const std::array<const TextureBase*, 12> textures{
+    const auto hasBinding = [&](uint32_t binding) {
+        return m_graphicsPipeline->HasDescriptorBinding(binding);
+    };
+    const std::array<const TextureBase*, 18> textures{
         &material.diffuseMap, &material.normalMap, &material.metallicMap,
         &material.roughnessMap, &material.aoMap, &material.heightMap,
         &frame.brdfLUT, &frame.frameContext.shadowMap, &frame.frameContext.globalShadowMap,
-        &frame.frameContext.cubeShadowMap, &frame.skybox, &frame.terrainHeightMap};
-    std::array<vk::DescriptorImageInfo, 12> images;
+        &frame.frameContext.cubeShadowMap, &frame.skybox, &frame.terrainHeightMap,
+        &m_fallback2D[0], &m_fallback2D[0], &m_fallback2D[0], &m_fallback2D[0],
+        &m_fallback2D[0], &material.interiorMap};
+    std::array<vk::DescriptorImageInfo, 18> images;
     std::vector<vk::WriteDescriptorSet> writes;
     for (uint32_t index = 0; index < bufferInfos.size(); ++index) {
+        if (!hasBinding(VulkanShaderBindings::kPerFrame + index)) continue;
         writes.emplace_back(set, VulkanShaderBindings::kPerFrame + index, 0, 1,
                              vk::DescriptorType::eUniformBufferDynamic, nullptr, &bufferInfos[index]);
     }
     for (uint32_t index = 0; index < textures.size(); ++index) {
+        if (!hasBinding(VulkanShaderBindings::kTextureBase + index)) continue;
         const TextureBase* selected = textures[index];
         if (!selected->handler || (!m_renderColor && index >= 7 && index <= 10)) {
             if (index == 7 || index == 8) selected = &m_fallbackShadow;
             else if (index == 9) selected = &m_fallbackCubeShadow;
             else if (index == 10) selected = &m_fallbackSky;
+            else if (index >= 12) selected = &m_fallback2D[0];
             else selected = &m_fallback2D[index == 1 ? 1 : index == 2 ? 2 : 0];
         }
         const auto& texture = GetTextureResource(*selected);
@@ -667,14 +677,27 @@ void VulkanGraphicsManager::BindDraw(const Frame& frame, const material_textures
                              vk::DescriptorType::eSampledImage, &images[index]);
     }
     const vk::DescriptorImageInfo sampler(*m_sampler, {}, {});
-    writes.emplace_back(set, VulkanShaderBindings::kSamplerBase, 0, 1, vk::DescriptorType::eSampler, &sampler);
+    if (hasBinding(VulkanShaderBindings::kSamplerBase)) {
+        writes.emplace_back(set, VulkanShaderBindings::kSamplerBase, 0, 1,
+                             vk::DescriptorType::eSampler, &sampler);
+    }
     const vk::DescriptorImageInfo shadowSampler(*m_shadowSampler, {}, {});
-    writes.emplace_back(set, VulkanShaderBindings::kShadowSampler, 0, 1,
-                         vk::DescriptorType::eSampler, &shadowSampler);
-    device.updateDescriptorSets(writes, {});
-    const std::array offsets{m_frameOffset, batchOffset, m_lightOffset, m_passOffset};
+    if (hasBinding(VulkanShaderBindings::kShadowSampler)) {
+        writes.emplace_back(set, VulkanShaderBindings::kShadowSampler, 0, 1,
+                             vk::DescriptorType::eSampler, &shadowSampler);
+    }
+    if (!writes.empty()) device.updateDescriptorSets(writes, {});
+    const std::array allOffsets{m_frameOffset, batchOffset, m_lightOffset, m_passOffset};
+    std::array<uint32_t, 4> offsets{};
+    uint32_t offsetCount = 0;
+    for (uint32_t index = 0; index < allOffsets.size(); ++index) {
+        if (hasBinding(VulkanShaderBindings::kPerFrame + index)) {
+            offsets[offsetCount++] = allOffsets[index];
+        }
+    }
     Command().bindDescriptorSets(vk::PipelineBindPoint::eGraphics,
-        *m_graphicsPipeline->pipelineLayout, 0, set, offsets);
+        *m_graphicsPipeline->pipelineLayout, 0, set,
+        vk::ArrayProxy<const uint32_t>(offsetCount, offsets.data()));
 }
 
 void VulkanGraphicsManager::DrawBatches(const Frame& frame) {

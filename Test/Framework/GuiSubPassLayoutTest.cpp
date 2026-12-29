@@ -6,6 +6,7 @@
 #include "GraphicsManager.hpp"
 #include "GuiSubPass.hpp"
 #include "GuiContext.hpp"
+#include "GuiVisibility.hpp"
 #include "imgui/imgui_internal.h"
 
 using namespace My;
@@ -25,6 +26,8 @@ class LayoutGraphicsManager : public GraphicsManager {
    public:
     int viewsCreated = 0;
     int viewsReleased = 0;
+    int32_t canvasWidth = 0;
+    int32_t canvasHeight = 0;
     void CreateTextureView(Texture2D& view, const TextureArrayBase& source,
                            uint32_t, uint32_t) override {
         view.handler = ++viewsCreated;
@@ -34,7 +37,10 @@ class LayoutGraphicsManager : public GraphicsManager {
     void ReleaseTexture(TextureBase&) override { ++viewsReleased; }
 
    private:
-    void ResizeCanvas(int32_t, int32_t) override {}
+    void ResizeCanvas(int32_t width, int32_t height) override {
+        canvasWidth = width;
+        canvasHeight = height;
+    }
 };
 
 void TestIconOwnership() {
@@ -256,6 +262,52 @@ void TestLayout(ImVec2 position, ImVec2 displaySize, float framebufferScale) {
     ImGui::DestroyPlatformWindows();
 }
 
+void TestCleanOverlay() {
+    GuiContext context;
+    if (context.Initialize() != 0) {
+        Expect(false, "clean overlay context initialization");
+        return;
+    }
+    auto& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.DisplaySize = ImVec2(1024, 768);
+    io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+    io.Fonts->AddFontDefault();
+    io.Fonts->Build();
+    io.Fonts->SetTexID(1);
+
+    LayoutGraphicsManager graphics;
+    GuiSubPass gui(&graphics, nullptr, [](const char*) { return Image{}; });
+    Frame frame;
+    frame.colorTextures.resize(1);
+    frame.colorTextures[0].handler = 77;
+    frame.scene = std::make_shared<Scene>("clean");
+
+    SetGuiOverlayVisible(false);
+    ImGui::NewFrame();
+    gui.Draw(frame);
+    ImGui::Render();
+    Expect(ImGui::FindWindowByName("Viewer") == nullptr &&
+               ImGui::FindWindowByName((const char*)u8"场景图") == nullptr &&
+               ImGui::FindWindowByName((const char*)u8"调试窗口") == nullptr,
+           "clean view creates no ImGui panels or menu bar");
+    const auto* drawData = ImGui::GetDrawData();
+    Expect(drawData && drawData->TotalVtxCount >= 4 &&
+               drawData->TotalIdxCount >= 6,
+           "clean view still presents the full-window scene image");
+    Expect(graphics.canvasWidth == 1024 && graphics.canvasHeight == 768,
+           "clean view sizes the scene render target to the full viewport");
+
+    SetGuiOverlayVisible(true);
+    ImGui::NewFrame();
+    gui.Draw(frame);
+    ImGui::Render();
+    Expect(ImGui::FindWindowByName("Viewer") != nullptr &&
+               ImGui::FindWindowByName((const char*)u8"场景图") != nullptr &&
+               ImGui::FindWindowByName((const char*)u8"调试窗口") != nullptr,
+           "re-enabling the overlay restores the default panels");
+}
+
 void TestContextOwnership() {
     GuiContext owner;
     Expect(owner.Initialize() == 0, "GUI context owner initializes");
@@ -285,6 +337,7 @@ int main() {
     TestLayout(ImVec2(640, 240), ImVec2(1024, 768), 2.0f);
     TestLayout(ImVec2(150, 100), ImVec2(1920, 1080), 1.0f);
     TestIconOwnership();
+    TestCleanOverlay();
     TestContextOwnership();
     return g_failures;
 }

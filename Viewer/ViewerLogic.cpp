@@ -1,5 +1,6 @@
 #include "ViewerLogic.hpp"
 
+#include "GuiVisibility.hpp"
 #include "ISceneManager.hpp"
 #include "geommath.hpp"
 #ifdef MYGE_CITY_BUILDING_PREVIEW
@@ -18,6 +19,23 @@
 
 using namespace My;
 using namespace std;
+
+namespace {
+GuiVisibilityRequest ParseGuiVisibilityRequest(const IApplication& app) {
+    GuiVisibilityRequest request;
+    for (int i = 1; i < app.GetCommandLineArgumentsCount(); ++i) {
+        const std::string_view arg = app.GetCommandLineArgument(i);
+        if (arg == "--hide-imgui") {
+            request.hide = true;
+        } else if (arg == "--show-imgui") {
+            request.show = true;
+        } else if (arg == "--city-building") {
+            request.preview = true;
+        }
+    }
+    return request;
+}
+}  // namespace
 
 ViewerLogic::ViewerLogic(ISceneManager& scenes) : m_Scenes(scenes) {}
 ViewerLogic::~ViewerLogic() = default;
@@ -38,6 +56,11 @@ int ViewerLogic::Initialize() {
     }
 
     cout << "[ViewerLogic] Viewer Logic Initialize" << endl;
+
+    // Preview/test launches (--city-building) hide the ImGui overlay by
+    // default; --show-imgui or GEFS_SHOW_IMGUI=1 restores it, while
+    // --hide-imgui or GEFS_HIDE_IMGUI=1 hides it for any Viewer launch.
+    SetGuiOverlayVisible(ResolveGuiOverlayVisible(ParseGuiVisibilityRequest(*m_pApp)));
 
 #ifdef MYGE_CITY_BUILDING_PREVIEW
     std::vector<std::filesystem::path> buildings;
@@ -110,6 +133,7 @@ int ViewerLogic::Initialize() {
             if (++i >= m_pApp->GetCommandLineArgumentsCount()) break;
             continue;
         }
+        if (arg == "--hide-imgui" || arg == "--show-imgui") continue;
         if (!arg.empty() && arg[0] == '-') {
             i++;
             continue;

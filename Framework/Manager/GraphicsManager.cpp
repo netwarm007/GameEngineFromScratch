@@ -286,6 +286,21 @@ bool GraphicsManager::UpdateConstants() {
         pDbc->bakedSunBounceScale = pDbc->SupportsBakedLight() ? bake[3] : 0.f;
         pDbc->doorWindowScale = pDbc->material.doorWindowDelta.buff && pDbc->bakedSkyScale > 0.f
             ? pDbc->node->DoorWindowScale() : 0.f;
+        if (pDbc->node->InteriorMapEnabled()) {
+            const auto& origin = pDbc->node->InteriorOrigin();
+            const auto& boxMin = pDbc->node->InteriorBoxMin();
+            const auto& boxMax = pDbc->node->InteriorBoxMax();
+            pDbc->interiorOrigin = {origin[0], origin[1], origin[2], 1.f};
+            pDbc->interiorYaw = {pDbc->node->InteriorYawCos(), pDbc->node->InteriorYawSin(),
+                                 pDbc->node->InteriorHalfTexelInset(), 0.f};
+            pDbc->interiorBoxMin = {boxMin[0], boxMin[1], boxMin[2], 0.f};
+            pDbc->interiorBoxMax = {boxMax[0], boxMax[1], boxMax[2], 0.f};
+        } else {
+            pDbc->interiorOrigin = {0.f, 0.f, 0.f, 0.f};
+            pDbc->interiorYaw = {1.f, 0.f, 0.f, 0.f};
+            pDbc->interiorBoxMin = {0.f, 0.f, 0.f, 0.f};
+            pDbc->interiorBoxMax = {0.f, 0.f, 0.f, 0.f};
+        }
         if (!frame.scene) continue;
         const auto geometry = frame.scene->GetGeometry(pDbc->node->GetSceneObjectRef());
         const auto mesh =

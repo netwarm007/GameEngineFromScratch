@@ -18,6 +18,7 @@
 #include "BuildingStream.hpp"
 #include "BuildingMaterials.hpp"
 #include "BuildingVisibility.hpp"
+#include "InteriorMapVisibility.hpp"
 #include "Bullet/BulletPhysicsManager.hpp"
 #include "SceneManager.hpp"
 #include "cbuffer.h"
@@ -153,7 +154,9 @@ void AddChunk(Scene& scene, const Scene& chunk, size_t building, const std::stri
               BuildingMaterials& materials, std::vector<Binding>& bindings,
               const BuildingMaterials::Lightmaps& lightmaps, const std::array<float, 4>& bakeScales,
               const BuildingMaterials::DoorWindowPatch& doorWindow,
-              bool occludeDaylight, bool withoutAmbient, bool emitFixtures, bool materialOnly) {
+              bool occludeDaylight, bool withoutAmbient, bool emitFixtures, bool materialOnly,
+              bool includeProxy, uint32_t interiorMapFloors, size_t& mappedPortals,
+              const BuildingStream::Placement& placement) {
     const auto chunkKey = std::to_string(building) + ":" + id;
     const auto prefix = chunkKey + ":";
     // Package-local names repeat between instances. The draw nodes use
@@ -164,7 +167,7 @@ void AddChunk(Scene& scene, const Scene& chunk, size_t building, const std::stri
         if (scene.RenderStream) scene.RenderGeometryChunks.emplace(prefix + key, chunkKey);
     }
     for (const auto& [key, material] : chunk.Materials) {
-        materials.Prepare(*material);
+        materials.PrepareChunkMaterial(*material);
         if (materialOnly) material->SetEmissionScale(1.f);
         else if (key == "mat_fixture_diffuser") material->SetEmissionScale(emitFixtures ? .7f : 0.f);
         scene.Materials.emplace(prefix + key, material);
@@ -173,14 +176,29 @@ void AddChunk(Scene& scene, const Scene& chunk, size_t building, const std::stri
     for (const auto& [key, weak] : chunk.GeometryNodes) {
         const auto node = weak.lock();
         if (!node) continue;
+        const bool proxy = node->GetName().starts_with("node_proxy_");
+        if (proxy && !includeProxy) continue;
+        const bool interiorMapNode = node->GetName().starts_with("node_interior_map_");
+        const auto portalMaterial = interiorMapNode ? chunk.Materials.find(node->GetMaterialRef(0))
+                                                    : chunk.Materials.end();
+        const std::string mapMaterial = portalMaterial != chunk.Materials.end()
+            ? portalMaterial->second->GetName() : node->GetMaterialRef(0);
+        const auto* interiorMap = interiorMapNode ? materials.FindInteriorMap(mapMaterial) : nullptr;
+        if (interiorMapNode &&
+            (portalMaterial == chunk.Materials.end() || !interiorMap ||
+             !materials.PrepareInteriorMap(*portalMaterial->second, interiorMapFloors))) {
+            continue;
+        }
         const auto name = prefix + node->GetName();
         auto draw = std::make_shared<SceneGeometryNode>(name);
         draw->SetVisibility(node->Visible());
-        draw->SetIfCastShadow(node->CastShadow());
+        draw->SetIfCastShadow(!proxy && !interiorMapNode && node->CastShadow());
         draw->SetIfMotionBlur(false);
         draw->SetPhysicsEnabled(false);
         const auto* cells = visibility ? visibility->BatchCells(id, node->GetName()) : nullptr;
-        const bool interior = id != "shell" && (!cells || std::ranges::find(*cells, 0) == cells->end());
+        const bool interior = (id != "shell" || proxy || interiorMapNode) &&
+                              (proxy || interiorMapNode || !cells ||
+                               std::ranges::find(*cells, 0) == cells->end());
         draw->SetEnvironmentLightScale(withoutAmbient ? 0.f : occludeDaylight && interior ? .14f : 1.f, 1.f);
         draw->AddSceneObjectRef(prefix + node->GetSceneObjectRef());
         const auto mesh = chunk.GetGeometry(node->GetSceneObjectRef())->GetMesh().lock();
@@ -199,6 +217,15 @@ void AddChunk(Scene& scene, const Scene& chunk, size_t building, const std::stri
             const auto key = node->GetMaterialRef(i);
             draw->AddMaterialRef(chunk.Materials.contains(key) ? prefix + key : key);
         }
+        if (interiorMapNode) {
+            ++mappedPortals;
+            draw->SetInteriorMap(
+                {static_cast<float>(placement.origin[0]),
+                 static_cast<float>(placement.origin[1]),
+                 static_cast<float>(placement.origin[2])},
+                std::cos(placement.yawRadians), std::sin(placement.yawRadians),
+                interiorMap->boxMin, interiorMap->boxMax, interiorMap->halfTexelInset);
+        }
         scene.GeometryNodes.emplace(prefix + key, draw);
         scene.LUT_Name_GeometryNode.emplace(name, draw);
         bindings.push_back({node, draw, building, cells, id});
@@ -208,7 +235,7 @@ void AddChunk(Scene& scene, const Scene& chunk, size_t building, const std::stri
 
 void AddInteriorLights(Scene& scene, const Scene& chunk, size_t building, const std::string& id,
                        const std::optional<BuildingVisibility>& visibility,
-                       std::vector<LightBinding>& bindings) {
+                       std::vector<LightBinding>& bindings, bool ignoreCells = false) {
     for (const auto& [key, weak] : chunk.LightNodes) {
         const auto node = weak.lock();
         if (!node) continue;
@@ -227,7 +254,8 @@ void AddInteriorLights(Scene& scene, const Scene& chunk, size_t building, const 
         Vector3f p{0, 0, 0};
         TransformCoord(p, *draw->GetCalculatedTransform());
         const auto type = source->GetType();
-        bindings.push_back({draw, building, visibility ? visibility->FindCell(cell) : std::nullopt,
+        bindings.push_back({draw, building,
+                            ignoreCells || !visibility ? std::nullopt : visibility->FindCell(cell),
                             {p[0], p[1], p[2]},
                             type == SceneObjectType::kSceneObjectTypeLightSpot ? LightType::Spot :
                             type == SceneObjectType::kSceneObjectTypeLightArea ? LightType::Area : LightType::Omni});
@@ -272,6 +300,8 @@ struct CityBuildingPreview::State {
                               lightInteriors && std::getenv("GEFS_DISABLE_CITY_FIXTURE_EMISSION") == nullptr;
     const bool occludeDaylight = std::getenv("GEFS_CITY_UNOCCLUDED_DAYLIGHT") == nullptr;
     const bool shadowInteriors = std::getenv("GEFS_DISABLE_CITY_INTERIOR_SHADOWS") == nullptr;
+    const bool interiorMapping = std::getenv("GEFS_CITY_INTERIOR_MAPPING") != nullptr;
+    const bool traceInteriorMapLoad = std::getenv("GEFS_TRACE_CITY_INTERIOR_MAP_LOAD") != nullptr;
     const bool requestAreaShadow = std::getenv("GEFS_CITY_AREA_SHADOW_PILOT") != nullptr;
     bool areaShadowEnabled = false;
     const bool night = std::getenv("GEFS_CITY_NIGHT") != nullptr;
@@ -287,6 +317,11 @@ struct CityBuildingPreview::State {
     Clock::time_point doorRequest;
     size_t tracedVisible = 0, tracedTotal = 0;
     size_t tracedLamps = size_t(-1), tracedActiveLamps = size_t(-1);
+    std::array<int, 2> tracedLevels{-2, -2};
+    std::array<int, 2> tracedProxy{-1, -1};
+    std::array<int, 2> tracedInteriorMap{-1, -1};
+    std::array<size_t, 2> tracedInteriorMapLoaded{size_t(-1), size_t(-1)};
+    std::array<size_t, 2> tracedInteriorMapReads{size_t(-1), size_t(-1)};
     bool tracedAreaShadow = false;
     std::array<double, 2> tracedDoorOpenness{-1., -1.};
     bool initialized = false;
@@ -542,6 +577,23 @@ struct CityBuildingPreview::State {
 
         bindings.clear();
         lightBindings.clear();
+        std::array<bool, 2> showProxy{};
+        std::array<uint32_t, 2> showInteriorMapFloors{};
+        std::array<size_t, 2> publishedInteriorMapPortals{};
+        for (size_t i = 0; i < buildings.size(); ++i) {
+            const auto& building = *buildings[i];
+            showProxy[i] = building.Level() < 0 && !building.Resident("floor0") &&
+                           !building.Resident("floor1");
+            uint32_t residentFloors = 0;
+            for (int floor = 0; floor < building.Floors() && floor < 32; ++floor) {
+                if (building.Resident("floor" + std::to_string(floor))) {
+                    residentFloors |= uint32_t{1} << floor;
+                }
+            }
+            showInteriorMapFloors[i] = interiorMapping
+                ? InteriorMapVisibleFloorMask(InteriorMapAllFloorMask(building.Floors()), residentFloors)
+                : 0;
+        }
         constexpr float atlasRange = 4.f;
         const bool matchingSun = sunTilt == kBakedSunTilt && sunAzimuth == kBakedSunAzimuth;
         const std::array bakeScales{showDirect && !night && windowSky ? atlasRange : 0.f,
@@ -554,10 +606,53 @@ struct CityBuildingPreview::State {
                 AddChunk(*next, chunk, i, id, visibility[i], materials[i], bindings,
                          lightmaps[i], bakeScales, doorWindows[i], occludeDaylight,
                          night || lightingView != LightingView::Normal, emitFixtures,
-                         lightingView == LightingView::Material);
+                         lightingView == LightingView::Material, showProxy[i],
+                         showInteriorMapFloors[i], publishedInteriorMapPortals[i],
+                         buildings[i]->GetPlacement());
                 if (showDirect && lightInteriors && id.starts_with("floor")) {
                     AddInteriorLights(*next, chunk, i, id, visibility[i], lightBindings);
+                } else if (showDirect && lightInteriors && showProxy[i] && id == "shell") {
+                    AddInteriorLights(*next, chunk, i, id, visibility[i], lightBindings, true);
                 }
+            }
+        }
+        if (traceInteriorMapLoad) {
+            for (size_t i = 0; i < buildings.size(); ++i) {
+                const size_t loaded = materials[i].LoadedInteriorMapCount();
+                const size_t reads = materials[i].InteriorMapReadCount();
+                if (tracedInteriorMapLoaded[i] == loaded && tracedInteriorMapReads[i] == reads) continue;
+                tracedInteriorMapLoaded[i] = loaded;
+                tracedInteriorMapReads[i] = reads;
+                std::cout << "CITY_VIEWER_INTERIOR_MAP_LOAD building=" << i
+                          << " loaded=" << loaded << " reads=" << reads << std::endl;
+            }
+        }
+        if (traceTiming) {
+            for (size_t i = 0; i < buildings.size(); ++i) {
+                const int state = showProxy[i] ? 1 : 0;
+                if (tracedProxy[i] == state) continue;
+                tracedProxy[i] = state;
+                const auto& building = *buildings[i];
+                std::cout << "CITY_VIEWER proxy=" << state << " building=" << i
+                          << " level=" << building.Level()
+                          << " floor0=" << building.Resident("floor0")
+                          << " floor1=" << building.Resident("floor1")
+                          << " chunks=" << visible[i].size() << std::endl;
+            }
+            for (size_t i = 0; i < buildings.size(); ++i) {
+                const uint32_t floorMask = showInteriorMapFloors[i];
+                const size_t portals = publishedInteriorMapPortals[i];
+                const int state = portals > 0 ? 1 : 0;
+                const int traceKey = static_cast<int>((floorMask << 1) | static_cast<uint32_t>(state));
+                if (tracedInteriorMap[i] == traceKey) continue;
+                tracedInteriorMap[i] = traceKey;
+                const auto& building = *buildings[i];
+                std::cout << "CITY_VIEWER interior_map=" << state << " building=" << i
+                          << " level=" << building.Level()
+                          << " floor0=" << building.Resident("floor0")
+                          << " floor1=" << building.Resident("floor1")
+                          << " chunks=" << visible[i].size()
+                          << " floors=" << floorMask << " portals=" << portals << std::endl;
             }
         }
         SyncDraw();
@@ -623,6 +718,11 @@ struct CityBuildingPreview::State {
         else Stream(foot);
         for (size_t i = 0; i < buildings.size(); ++i) {
             auto& building = *buildings[i];
+            if (traceTiming && tracedLevels[i] != building.Level()) {
+                tracedLevels[i] = building.Level();
+                std::cout << "CITY_VIEWER level=" << tracedLevels[i] << " building=" << i
+                          << " foot=" << foot[0] << ',' << foot[1] << ',' << foot[2] << std::endl;
+            }
             auto chunks = building.ResidentChunks();
             if (chunks != visible[i]) {
                 visible[i] = std::move(chunks);

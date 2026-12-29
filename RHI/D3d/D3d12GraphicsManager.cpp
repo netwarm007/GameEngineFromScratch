@@ -43,7 +43,7 @@ using namespace My;
 using namespace std;
 
 namespace {
-constexpr uint32_t kDescriptorsPerDraw = 19;
+constexpr uint32_t kDescriptorsPerDraw = 20;
 constexpr uint32_t kMaxDrawDescriptors =
     GfxConfiguration::kMaxDrawBatchCount *
     (2 * GfxConfiguration::kMaxShadowMapCount +
@@ -821,6 +821,8 @@ void D3d12GraphicsManager::BuildGeometry(const Scene& scene, bool incremental) {
                                    "ao", dbc->material.aoMap);
                     resolveTexture(material->GetHeight().ValueMap, pixels.height,
                                    "height", dbc->material.heightMap);
+                    loadTexture(material->GetInteriorMap().ValueMap,
+                                dbc->material.interiorMap);
                     const auto& bake = pGeometryNode->BakedLightMaps();
                     if (dbc->extendedUV && bake[0] && bake[1] && bake[2] && bake[3]) {
                         loadTexture(bake[0], dbc->material.roughnessMap);
@@ -1382,11 +1384,28 @@ void D3d12GraphicsManager::BindDrawResources(const Frame& frame, const DrawBatch
     device->CreateShaderResourceView(curveBuffer, &curveSrv, cpu);
     cpu.ptr += increment;
 
+    // t17: dedicated interior-map atlas (after t16 area-light Bezier buffer).
+    auto* interiorResource =
+        reinterpret_cast<ID3D12Resource*>(batch.material.interiorMap.buff);
+    D3D12_SHADER_RESOURCE_VIEW_DESC interiorSrv{};
+    interiorSrv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+    interiorSrv.Format = interiorResource
+        ? static_cast<DXGI_FORMAT>(batch.material.interiorMap.format)
+        : DXGI_FORMAT_R8G8B8A8_UNORM;
+    interiorSrv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+    interiorSrv.Texture2D.MipLevels = interiorResource
+        ? interiorResource->GetDesc().MipLevels : 1;
+    device->CreateShaderResourceView(interiorResource, &interiorSrv, cpu);
+    cpu.ptr += increment;
+
     ID3D12DescriptorHeap* heaps[] = {heap, m_pSamplerHeap};
     cmd->SetDescriptorHeaps(_countof(heaps), heaps);
     cmd->SetGraphicsRootConstantBufferView(0, m_PerFrameConstantBuffers[frame.frameIndex].buffer->GetGPUVirtualAddress());
-    static_assert(sizeof(PerBatchConstants) == 25 * sizeof(uint32_t));
-    cmd->SetGraphicsRoot32BitConstants(1, 25, static_cast<const PerBatchConstants*>(&batch), 0);
+    static_assert(sizeof(PerBatchConstants) % sizeof(uint32_t) == 0);
+    static_assert(sizeof(PerBatchConstants) / sizeof(uint32_t) <= 44);
+    cmd->SetGraphicsRoot32BitConstants(
+        1, sizeof(PerBatchConstants) / sizeof(uint32_t),
+        static_cast<const PerBatchConstants*>(&batch), 0);
     cmd->SetGraphicsRootDescriptorTable(2, gpu);
     cmd->SetGraphicsRootDescriptorTable(3, m_pSamplerHeap->GetGPUDescriptorHandleForHeapStart());
     m_nextDrawDescriptor += kDescriptorsPerDraw;

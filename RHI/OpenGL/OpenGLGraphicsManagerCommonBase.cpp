@@ -457,6 +457,16 @@ void OpenGLGraphicsManagerCommonBase::initializeGeometries(const Scene& scene) {
                             dbc->material.heightMap =
                                 solid_texture(pixels.height, "height");
                         }
+                    // dedicated interior-map atlas
+                    const auto& interior_map = material->GetInteriorMap();
+                    if (interior_map.ValueMap) {
+                        const auto& texture_key = interior_map.ValueMap->GetName();
+                        const auto& image = interior_map.ValueMap->GetTextureImage();
+                        if (image) {
+                            dbc->material.interiorMap =
+                                upload_texture(texture_key, image);
+                        }
+                    }
                     }
 
                     glBindVertexArray(0);
@@ -1003,6 +1013,10 @@ void OpenGLGraphicsManagerCommonBase::DrawBatch(const Frame& frame) {
         setShaderParameter("SPIRV_Cross_CombinedheightMapsamp0", 5);
         glActiveTexture(GL_TEXTURE5);
         glBindTexture(GL_TEXTURE_2D, dbc.material.heightMap.handler);
+
+        setShaderParameter("SPIRV_Cross_CombinedinteriorMapsamp0", 12);
+        glActiveTexture(GL_TEXTURE12);
+        glBindTexture(GL_TEXTURE_2D, dbc.material.interiorMap.handler);
 
         glBindVertexArray(dbc.vao);
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, dbc.indexBuffer);

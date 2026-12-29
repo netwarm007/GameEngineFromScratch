@@ -1,4 +1,5 @@
 #include "GuiSubPass.hpp"
+#include "GuiVisibility.hpp"
 #include "imgui/imgui.h"
 #include "imgui/imgui_internal.h"
 
@@ -339,6 +340,37 @@ void GuiSubPass::Draw(Frame& frame) {
             m_viewSizes = sizes;
             m_ViewScene = frame.scene;
             m_ViewResourceRevision = frame.sceneResourceRevision;
+        }
+        if (!IsGuiOverlayVisible()) {
+            // Present the scene render target edge-to-edge without ImGui
+            // chrome. Resource views above still refresh while the overlay is
+            // hidden, so showing it later cannot reuse stale scene views.
+            auto* viewport = ImGui::GetMainViewport();
+            if (viewport) {
+                if (frame.enableMSAA) {
+                    m_pGraphicsManager->MSAAResolve(frame.colorTextures[0],
+                                                    frame.colorTextures[1]);
+                }
+                if (!frame.colorTextures.empty() &&
+                    frame.colorTextures[0].handler) {
+                    const ImVec2 pos = viewport->Pos;
+                    const ImVec2 end{pos.x + viewport->Size.x,
+                                     pos.y + viewport->Size.y};
+                    const bool topLeft =
+                        m_pGraphicsManager->RenderTargetHasTopLeftOrigin();
+                    const ImVec2 uv0 =
+                        topLeft ? ImVec2{0.0f, 0.0f} : ImVec2{0.0f, 1.0f};
+                    const ImVec2 uv1 =
+                        topLeft ? ImVec2{1.0f, 1.0f} : ImVec2{1.0f, 0.0f};
+                    ImGui::GetBackgroundDrawList(viewport)->AddImage(
+                        (ImTextureID)frame.colorTextures[0].handler, pos, end,
+                        uv0, uv1);
+                }
+                m_pGraphicsManager->ResizeCanvas(
+                    static_cast<int32_t>(viewport->Size.x),
+                    static_cast<int32_t>(viewport->Size.y));
+            }
+            return;
         }
 	    static bool show_app_metrics = false;
 	    static bool show_app_debug_panel = true;

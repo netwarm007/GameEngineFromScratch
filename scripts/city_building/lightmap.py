@@ -1,6 +1,7 @@
 """Bake static window daylight and indirect illumination into a shared Cycles atlas."""
 
 from array import array
+import math
 import os
 
 import bpy
@@ -344,6 +345,15 @@ def bake(out, receivers, door_meshes, size, samples, *, cells=(), door_patch=Non
     bpy.ops.mesh.select_all(action="SELECT")
     bpy.ops.uv.smart_project(island_margin=2. / size, margin_method="FRACTION")
     bpy.ops.object.mode_set(mode="OBJECT")
+    if not all(-.001 <= u <= 1.001 and -.001 <= v <= 1.001
+               for u, v in (d.uv[:] for d in merged.uv_layers[ATLAS_UV].data)):
+        # With very high island counts the packer leaves islands outside 0..1 and
+        # the bake silently writes zeros. A wider angle limit cuts the island count.
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.mesh.select_all(action="SELECT")
+        bpy.ops.uv.smart_project(angle_limit=math.radians(89.0), island_margin=2. / size,
+                                 margin_method="FRACTION")
+        bpy.ops.object.mode_set(mode="OBJECT")
     atlas_data = merged.uv_layers[ATLAS_UV].data
     charts, groups, positions = _chart_pixels(merged, size, surfaces=True)
     mip_taps = [_chart_pixels(merged, size >> level, footprint=1.) for level in (1, 2)]

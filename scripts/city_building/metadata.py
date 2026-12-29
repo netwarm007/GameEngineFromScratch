@@ -59,4 +59,10 @@ def building_metadata(building, chunks):
                           connects=(["street"] if i == 0 else [f"stair{i - 1}"]) +
                           ([f"stair{i}"] if i + 1 < b.floors else []))
                      for i in range(b.floors)],
-        rooms=b.rooms)
+        rooms=b.rooms,
+        **({"facade": b.facade_summary}
+           if getattr(b, "facade_summary", None) is not None else {}),
+        **({"interior": b.interior_summary}
+           if getattr(b, "interior_summary", None) is not None else {}),
+        **({"interior_mapping": b.interior_mapping}
+           if getattr(b, "interior_mapping", None) is not None else {}))

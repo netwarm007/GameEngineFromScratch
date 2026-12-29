@@ -1,16 +1,28 @@
 #include "VulkanPipelineStateManager.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <iostream>
 #include <stdexcept>
 #include <string_view>
 
 #include "VulkanShaderBindings.hpp"
+#include "VulkanShaderReflection.hpp"
 
 using namespace My;
 
 namespace {
+uint32_t ExecutionModel(vk::ShaderStageFlagBits stage) {
+    switch (stage) {
+        case vk::ShaderStageFlagBits::eVertex: return 0;
+        case vk::ShaderStageFlagBits::eGeometry: return 3;
+        case vk::ShaderStageFlagBits::eFragment: return 4;
+        case vk::ShaderStageFlagBits::eCompute: return 5;
+        default: throw std::invalid_argument("Unsupported Vulkan shader stage for reflection");
+    }
+}
+
 void ValidateEntryPoint(const Buffer& code, vk::ShaderStageFlagBits stage, const std::string& entry) {
     const auto invalid = [&] { return std::invalid_argument("Invalid Vulkan shader entry point: " + entry); };
     if (!code.GetData() || code.GetDataSize() < 20 || code.GetDataSize() % 4) throw invalid();
@@ -80,6 +92,39 @@ vk::CompareOp DepthCompare(DEPTH_TEST_MODE mode) {
 }
 }  // namespace
 
+bool My::ValidateVulkanStageLimits(const std::vector<vk::DescriptorSetLayoutBinding>& bindings,
+                                   const std::vector<VulkanStageLimit>& limits,
+                                   std::string* error) {
+    constexpr std::array stages{
+        vk::ShaderStageFlagBits::eVertex,
+        vk::ShaderStageFlagBits::eTessellationControl,
+        vk::ShaderStageFlagBits::eTessellationEvaluation,
+        vk::ShaderStageFlagBits::eGeometry,
+        vk::ShaderStageFlagBits::eFragment,
+        vk::ShaderStageFlagBits::eCompute};
+    for (const auto& limit : limits) {
+        for (const auto stage : stages) {
+            uint32_t count = 0;
+            for (const auto& binding : bindings) {
+                if (binding.descriptorType == limit.type && (binding.stageFlags & stage)) {
+                    count += binding.descriptorCount;
+                }
+            }
+            if (count > limit.maxPerStage) {
+                if (error) {
+                    *error = "descriptor type " + std::to_string(static_cast<uint32_t>(limit.type)) +
+                             " exceeds maxPerStage " + std::to_string(limit.maxPerStage) +
+                             " on shader stage 0x" +
+                             std::to_string(static_cast<uint32_t>(stage)) + " with " +
+                             std::to_string(count);
+                }
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 int VulkanPipelineStateManager::Initialize() {
     if (!m_pApp) {
         throw std::logic_error("Vulkan registry initialization requires an application");
@@ -143,6 +188,28 @@ bool VulkanPipelineStateManager::InitializePipelineState(
     if (!definition.geometryShaderName.empty() && !features.geometryShader) {
         throw std::runtime_error("Vulkan pipeline requires geometry shader support");
     }
+    using namespace VulkanShaderBindings;
+    const auto descriptorTypeFor = [&](uint32_t binding, vk::DescriptorType& type) {
+        if (binding == kPerFrame || binding == kPerBatch || binding == kLightInfo ||
+            binding == kPassConstants) {
+            type = vk::DescriptorType::eUniformBufferDynamic;
+            return true;
+        }
+        if (binding >= kTextureBase && binding < kTextureBase + 18) {
+            type = vk::DescriptorType::eSampledImage;
+            return true;
+        }
+        if (binding == kSamplerBase || binding == kShadowSampler) {
+            type = vk::DescriptorType::eSampler;
+            return true;
+        }
+        if (binding == kStorageImageBase) {
+            type = vk::DescriptorType::eStorageImage;
+            return true;
+        }
+        return false;
+    };
+    std::array<vk::ShaderStageFlags, kStorageImageBase + 1> visibilityByBinding{};
     auto state = std::make_unique<VulkanPipelineState>(definition);
     const auto load = [&](const std::string& name, const char* suffix, vk::ShaderStageFlagBits stage) {
         if (name.empty()) return;
@@ -156,6 +223,20 @@ bool VulkanPipelineStateManager::InitializePipelineState(
         std::replace(entry.begin(), entry.end(), '.', '_');
         entry += "_main";
         ValidateEntryPoint(code, stage, entry);
+        const auto uses = VulkanShaderReflection::UsedDescriptorBindings(
+            code.GetData(), code.GetDataSize(), ExecutionModel(stage), entry);
+        for (const auto& use : uses) {
+            if (use.set != kSet) {
+                throw std::invalid_argument("Vulkan shader uses unsupported descriptor set " +
+                                            std::to_string(use.set) + ": " + name);
+            }
+            vk::DescriptorType type;
+            if (!descriptorTypeFor(use.binding, type) || use.binding >= visibilityByBinding.size()) {
+                throw std::invalid_argument("Vulkan shader uses unmapped descriptor binding " +
+                                            std::to_string(use.binding) + ": " + name);
+            }
+            visibilityByBinding[use.binding] |= stage;
+        }
         vk::UniqueShaderModule module(m_rhi.createShaderModule(code), m_rhi.GetDevice());
         state->stages.push_back({std::move(module), stage, std::move(entry)});
     };
@@ -164,20 +245,33 @@ bool VulkanPipelineStateManager::InitializePipelineState(
     load(definition.geometryShaderName, ".geom", vk::ShaderStageFlagBits::eGeometry);
     load(definition.computeShaderName, ".comp", vk::ShaderStageFlagBits::eCompute);
 
-    using namespace VulkanShaderBindings;
-    auto visibility = vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment |
-                      vk::ShaderStageFlagBits::eCompute;
-    if (features.geometryShader) visibility |= vk::ShaderStageFlagBits::eGeometry;
     std::vector<vk::DescriptorSetLayoutBinding> bindings;
+    const auto addBinding = [&](uint32_t binding, vk::DescriptorType type) {
+        if (visibilityByBinding[binding]) {
+            bindings.emplace_back(binding, type, 1, visibilityByBinding[binding]);
+        }
+    };
     for (const auto binding : {kPerFrame, kPerBatch, kLightInfo, kPassConstants}) {
-        bindings.emplace_back(binding, vk::DescriptorType::eUniformBufferDynamic, 1, visibility);
+        addBinding(binding, vk::DescriptorType::eUniformBufferDynamic);
     }
-    for (uint32_t texture = 0; texture < 12; ++texture) {
-        bindings.emplace_back(kTextureBase + texture, vk::DescriptorType::eSampledImage, 1, visibility);
+    for (uint32_t texture = 0; texture < 18; ++texture) {
+        addBinding(kTextureBase + texture, vk::DescriptorType::eSampledImage);
     }
-    bindings.emplace_back(kSamplerBase, vk::DescriptorType::eSampler, 1, visibility);
-    bindings.emplace_back(kShadowSampler, vk::DescriptorType::eSampler, 1, visibility);
-    bindings.emplace_back(kStorageImageBase, vk::DescriptorType::eStorageImage, 1, visibility);
+    addBinding(kSamplerBase, vk::DescriptorType::eSampler);
+    addBinding(kShadowSampler, vk::DescriptorType::eSampler);
+    addBinding(kStorageImageBase, vk::DescriptorType::eStorageImage);
+    const auto& limits = m_rhi.GetPhysicalDevice().getProperties().limits;
+    std::string limitError;
+    if (!ValidateVulkanStageLimits(bindings,
+            {{vk::DescriptorType::eSampledImage, limits.maxPerStageDescriptorSampledImages},
+             {vk::DescriptorType::eSampler, limits.maxPerStageDescriptorSamplers},
+             {vk::DescriptorType::eUniformBufferDynamic, limits.maxPerStageDescriptorUniformBuffers},
+             {vk::DescriptorType::eStorageImage, limits.maxPerStageDescriptorStorageImages}},
+            &limitError)) {
+        throw std::runtime_error("Vulkan pipeline '" + definition.pipelineStateName +
+                                 "' descriptor layout exceeds device limits: " + limitError);
+    }
+    state->descriptorBindings = bindings;
     const auto device = m_rhi.GetDevice();
     state->descriptorSetLayout = device.createDescriptorSetLayoutUnique({{}, bindings});
     const auto layout = *state->descriptorSetLayout;
@@ -316,6 +410,7 @@ void VulkanPipelineStateManager::DestroyPipelineState(PipelineState& pipelineSta
     state.stages.clear();
     state.pipelineLayout.reset();
     state.descriptorSetLayout.reset();
+    state.descriptorBindings.clear();
 }
 
 void VulkanPipelineStateManager::Clear() {

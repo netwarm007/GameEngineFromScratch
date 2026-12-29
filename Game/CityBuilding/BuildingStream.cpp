@@ -511,7 +511,9 @@ void BuildingStream::Attach(const std::string& id, std::unique_ptr<Scene> scene)
     for (const auto& [key, weak] : scene->GeometryNodes) {
         const auto node = weak.lock();
         const auto geometry = node ? scene->GetGeometry(node->GetSceneObjectRef()) : nullptr;
-        const bool decorative = node && node->GetName().starts_with("node_finish_");
+        const bool decorative = node && (node->GetName().starts_with("node_finish_") ||
+                                         node->GetName().starts_with("node_proxy_") ||
+                                         node->GetName().starts_with("node_interior_map_"));
         if (!geometry || (collision && !decorative && geometry->CollisionType() !=
                                            SceneObjectCollisionType::kSceneObjectCollisionTypeBvhMesh)) {
             throw std::runtime_error("Missing mesh collision in " + id + ": " + key);
@@ -538,7 +540,9 @@ void BuildingStream::Attach(const std::string& id, std::unique_ptr<Scene> scene)
     if (collision) {
         for (const auto& [key, weak] : scene->GeometryNodes) {
             const auto node = weak.lock();
-            if (node->GetName().starts_with("node_finish_")) continue;
+            if (node->GetName().starts_with("node_finish_") ||
+                node->GetName().starts_with("node_proxy_") ||
+                node->GetName().starts_with("node_interior_map_")) continue;
             m_Physics.CreateRigidBody(node, *scene->GetGeometry(node->GetSceneObjectRef()));
             if (!node->HasSimulationTransform()) {
                 for (const auto& [unused, attached] : scene->GeometryNodes) {

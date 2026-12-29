@@ -88,6 +88,19 @@ SURFACES = {
 }
 
 
+def register_interior_map_material(name, color=(.35, .32, .28)):
+    """Register an opt-in opaque material for a ray-box interior portal.
+
+    Default (non-interior-map) exports never call this, so their material
+    vocabulary and package bytes stay unchanged.
+    """
+    if not name.startswith("interior_map_"):
+        raise ValueError("interior map material names must start with interior_map_")
+    COLORS.setdefault(name, color)
+    SURFACES.setdefault(name, ("solid", (1, 1), 0, .65, 1))
+    return name
+
+
 def texture_repeats(overrides=()):
     """Return metres per texture repeat, preserving legacy defaults unless overridden."""
     repeats = {name: values[1] for name, values in SURFACES.items()}
@@ -444,10 +457,17 @@ def _write_maps(out, name, size, base, normal, orm, *, shared_root):
 
 
 def interior_lights(cells, building=None):
+    schedule = getattr(building, "interior_lighting", None) if building is not None else None
     for name, low, high in cells[1:]:
         x, y = ((low[i] + high[i]) / 2 for i in range(2))
         span = min(high[0] - low[0], high[1] - low[1])
         height = high[2] - .27
+        if schedule is not None and name in schedule:
+            for spec in schedule[name]:
+                yield (f"{name}{spec['name']}", (spec["x"], spec["y"], height),
+                       tuple(spec["tint"]), spec["power"], spec["radius"],
+                       spec["kind"], spec["form"])
+            continue
         hints = getattr(building, "lighting_positions", {}).get(name)
         if hints is not None:
             for index, (px, py) in enumerate(hints):

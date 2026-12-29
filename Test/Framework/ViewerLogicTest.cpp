@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "ISceneManager.hpp"
+#include "GuiVisibility.hpp"
 #include "Viewer/ViewerLogic.hpp"
 
 using namespace My;
@@ -27,6 +28,14 @@ bool SetMarkerPath(const std::filesystem::path& path) {
     return _putenv_s("GEFS_SCREENSHOT_WAIT_FOR", path.string().c_str()) == 0;
 #else
     return setenv("GEFS_SCREENSHOT_WAIT_FOR", path.string().c_str(), 1) == 0;
+#endif
+}
+
+bool SetEnvironmentValue(const char* name, const char* value) {
+#if defined(_WIN32)
+    return _putenv_s(name, value ? value : "") == 0;
+#else
+    return value ? setenv(name, value, 1) == 0 : unsetenv(name) == 0;
 #endif
 }
 
@@ -296,6 +305,72 @@ std::shared_ptr<SceneCameraNode> SetCamera(TestScenes& scenes) {
     return node;
 }
 
+void TestGuiVisibilityOptions() {
+    const char* savedHide = std::getenv("GEFS_HIDE_IMGUI");
+    const bool hadHide = savedHide != nullptr;
+    const std::string savedHideValue = savedHide ? savedHide : "";
+    const char* savedShow = std::getenv("GEFS_SHOW_IMGUI");
+    const bool hadShow = savedShow != nullptr;
+    const std::string savedShowValue = savedShow ? savedShow : "";
+    (void)SetEnvironmentValue("GEFS_HIDE_IMGUI", nullptr);
+    (void)SetEnvironmentValue("GEFS_SHOW_IMGUI", nullptr);
+    SetGuiOverlayVisible(true);
+
+    Expect(ResolveGuiOverlayVisible(GuiVisibilityRequest{}),
+           "ordinary launch keeps the ImGui overlay visible");
+    Expect(!ResolveGuiOverlayVisible(GuiVisibilityRequest{.preview = true}),
+           "preview/test launch hides the ImGui overlay by default");
+    Expect(ResolveGuiOverlayVisible(
+               GuiVisibilityRequest{.show = true, .preview = true}),
+           "--show-imgui overrides the preview default");
+    Expect(!ResolveGuiOverlayVisible(GuiVisibilityRequest{.hide = true}),
+           "--hide-imgui hides the overlay for ordinary launches");
+    Expect(ResolveGuiOverlayVisible(GuiVisibilityRequest{.hide = true, .show = true}),
+           "explicit show wins over hide");
+
+    (void)SetEnvironmentValue("GEFS_HIDE_IMGUI", "1");
+    Expect(!ResolveGuiOverlayVisible(GuiVisibilityRequest{}),
+           "GEFS_HIDE_IMGUI=1 hides the overlay");
+    (void)SetEnvironmentValue("GEFS_HIDE_IMGUI", "0");
+    Expect(ResolveGuiOverlayVisible(GuiVisibilityRequest{}),
+           "GEFS_HIDE_IMGUI=0 keeps the overlay visible");
+    (void)SetEnvironmentValue("GEFS_HIDE_IMGUI", "1");
+    (void)SetEnvironmentValue("GEFS_SHOW_IMGUI", "1");
+    Expect(ResolveGuiOverlayVisible(GuiVisibilityRequest{.preview = true}),
+           "GEFS_SHOW_IMGUI=1 overrides the preview default and hide env");
+    (void)SetEnvironmentValue("GEFS_HIDE_IMGUI", nullptr);
+    (void)SetEnvironmentValue("GEFS_SHOW_IMGUI", nullptr);
+
+    TestApplication app;
+    TestScenes scenes;
+    ViewerLogic viewer(scenes);
+    IGameLogic& logic = viewer;
+    logic.SetAppPointer(&app);
+    app.args = {"Viewer", "--hide-imgui"};
+    Expect(logic.Initialize() == 0 && !IsGuiOverlayVisible(),
+           "Viewer --hide-imgui hides the overlay");
+    app.args = {"Viewer", "--hide-imgui", "--show-imgui"};
+    Expect(logic.Initialize() == 0 && IsGuiOverlayVisible(),
+           "Viewer --show-imgui overrides --hide-imgui");
+    app.args = {"Viewer", "--hide-imgui", "Scene/custom.ogex"};
+    scenes.loads.clear();
+    Expect(logic.Initialize() == 0 && !IsGuiOverlayVisible() &&
+               scenes.loads == std::vector<std::string>{"Scene/custom.ogex"},
+           "bare UI flags do not consume the following scene argument");
+    app.args = {"Viewer", "--city-building", "package"};
+    Expect(logic.Initialize() == 0 && !IsGuiOverlayVisible(),
+           "Viewer --city-building preview defaults to the clean view");
+    app.args = {"Viewer", "--city-building", "package", "--show-imgui"};
+    Expect(logic.Initialize() == 0 && IsGuiOverlayVisible(),
+           "Viewer --city-building --show-imgui restores the overlay");
+    SetGuiOverlayVisible(true);
+
+    (void)SetEnvironmentValue("GEFS_HIDE_IMGUI",
+                              hadHide ? savedHideValue.c_str() : nullptr);
+    (void)SetEnvironmentValue("GEFS_SHOW_IMGUI",
+                              hadShow ? savedShowValue.c_str() : nullptr);
+}
+
 void TestCameraInput() {
     TestScenes scenes;
     ViewerLogic viewer(scenes);
@@ -354,6 +429,7 @@ int main() {
     TestLoadingAndCycle();
     TestSceneCycleAutoQuit();
     TestSceneCycleMarker();
+    TestGuiVisibilityOptions();
     TestCameraInput();
 #if defined(_WIN32)
     if (_putenv_s("GEFS_SCREENSHOT_WAIT_FOR", savedMarker.c_str()) != 0) return 1;
