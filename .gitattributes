@@ -61,3 +61,7 @@ External/Darwin/framework/Chromium[[:space:]]Embedded[[:space:]]Framework.framew
 *.otf filter=lfs diff=lfs merge=lfs -text
 # Small generated UI icons are stored directly in Git
 Asset/Textures/Icons/*.png binary -filter -diff -merge
+
+# K-47 character mesh deliverables (binary via LFS)
+*.glb filter=lfs diff=lfs merge=lfs -text
+*.gltf filter=lfs diff=lfs merge=lfs -text

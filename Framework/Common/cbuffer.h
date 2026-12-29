@@ -134,7 +134,7 @@ struct a2v {
     Vector3f inputPosition SEMANTIC(POSITION);
     Vector3f inputNormal SEMANTIC(NORMAL);
     Vector2f inputUV SEMANTIC(TEXCOORD);
-    Vector3f inputTangent SEMANTIC(TANGENT);
+    Vector4f inputTangent SEMANTIC(TANGENT);
     MYGE_INSTANCE_LOCATION(4) Vector4f instanceTransformRow0 SEMANTIC(TEXCOORD4);
     MYGE_INSTANCE_LOCATION(5) Vector4f instanceTransformRow1 SEMANTIC(TEXCOORD5);
     MYGE_INSTANCE_LOCATION(6) Vector4f instanceTransformRow2 SEMANTIC(TEXCOORD6);

@@ -23,6 +23,8 @@ class SceneObjectMaterial : public BaseSceneObject {
     Color m_Transparency;
     Color m_Emission;
     Parameter m_Height;
+    bool m_DoubleSided{false};
+    bool m_Npr{false};
 
    public:
     SceneObjectMaterial()
@@ -49,6 +51,8 @@ class SceneObjectMaterial : public BaseSceneObject {
     [[nodiscard]] const Parameter& GetAO() const { return m_AmbientOcclusion; }
     [[nodiscard]] const Parameter& GetHeight() const { return m_Height; }
     [[nodiscard]] const Normal& GetNormal() const { return m_Normal; }
+    [[nodiscard]] bool GetDoubleSided() const { return m_DoubleSided; }
+    [[nodiscard]] bool GetNpr() const { return m_Npr; }
     std::array<std::shared_ptr<SceneObjectTexture>, 11> GetTextures() const {
         return {m_BaseColor.ValueMap, m_Specular.ValueMap,
                 m_SpecularPower.ValueMap, m_Emission.ValueMap,
@@ -99,6 +103,14 @@ class SceneObjectMaterial : public BaseSceneObject {
 
         else if (attrib == "height") {
             m_Height = Parameter(param);
+        }
+
+        else if (attrib == "double_sided") {
+            m_DoubleSided = param > 0.5f;
+        }
+
+        else if (attrib == "npr") {
+            m_Npr = param > 0.5f;
         }
     }
 

@@ -1,0 +1,193 @@
+{
+  "asset": "p01",
+  "stage": "S15",
+  "version": "p01_s15_v1",
+  "generated_at": "2026-12-27T21:59:39+08:00",
+  "deliverable": "p01.glb",
+  "status_wording": "闸口证据包就绪，候用户终裁（未宣称整体完成 / K-47 试点未收口；回报先给用户核对，用户通过后才报司需）",
+  "route": "用户裁决①+B：Tripo p10v5 原厂 PBR 整套采用（几何+贴图），放弃 v42 分件几何与部件平涂管线（v41-v46+S4纠正整体废弃留档 s14/）",
+  "skeleton": {
+    "skeleton_spec": "VRM-1.0-55bones",
+    "joints": 55,
+    "rig_source": "Tripo native rig v3.0-20260909 spec=vrm",
+    "rig_task": "c21f7bbe-590e-4f02-a557-a9558ba2822d",
+    "rig_credits": 25.0,
+    "caliber_change": "用户 21:32 亲裁改 B：保留 VRM 55 骨全量（30手指+2眼+twist），不做 55→21 剥离；S2 冻结的 21 骨模板被取代；引擎契约改 VRM humanoid 自动映射（Unity/Unreal），S5/S6 按 VRM 55 骨",
+    "finger_eye_weights": "valid (not stripped)",
+    "inverseBindMatrices": true
+  },
+  "geometry_freeze": {
+    "geometry_frozen_since": "factory p10v5 (H3.1 PBR)",
+    "vertex_hash": "72f4862067b79a16b8bd9bbc7f1feb1870b7c8dd79d4379f71507ba9ca2d7655",
+    "zero_sculpt_edit": true,
+    "normalization": "uniform scale to 1.65m height (factory shape preserved)",
+    "allowed_operations": [
+      "rig weights (factory)",
+      "UV (factory preserved)",
+      "skin metallic/roughness texture fix",
+      "vertex color COLOR_1",
+      "animation keyframes"
+    ],
+    "uv": "factory base_model_path_NewUVMap preserved (no re-unwrap)",
+    "local_geometry_edit_authorized": {
+      "authorization": "用户 21:53 裁决根治两项瑕疵，顶点冻结令局部解冻（仅限修复操作，其余 sculpt 零编辑）",
+      "internal_nonmanifold_fix": "19 内部 T-junction/非法边 split 为流形对，内部非流形 19→0",
+      "verts_before": 7274,
+      "verts_after": 7309,
+      "verts_added_by_split": 35,
+      "displaced_verts_gt_1e-5": 0,
+      "max_displacement_m": 0.0,
+      "displacement_note": "split 仅在原位复制顶点（+35），修复区外顶点坐标零位移；vertex_hash 不变（unique-position 指纹一致）",
+      "boundary_edges": "105→163（split 新增合法边界边，发卡边界不动）",
+      "weights_recomputed": "受影响顶点 top4+normalize，零权0/Σw1/max≤4 保持"
+    }
+  },
+  "textures": {
+    "source": "Tripo factory PBR (albedo/normal/metallic/roughness 2048x2048)",
+    "embedded_images": 3,
+    "base_color_texture": true,
+    "normal_texture": true,
+    "metallic_roughness_texture": true,
+    "normal_map": "factory normal used directly (no Ultra bake needed)",
+    "skin_fix": {
+      "skin_texels": 554713,
+      "metallic_skin_before_max": 0.3569,
+      "metallic_skin_after": 0.0,
+      "roughness_skin_after_min": 0.85,
+      "note": "only allowed texture adjustment; factory albedo/normal untouched"
+    }
+  },
+  "mesh": {
+    "verts": 7309,
+    "triangles": 14529,
+    "attributes": [
+      "POSITION",
+      "NORMAL",
+      "TANGENT",
+      "TEXCOORD_0",
+      "JOINTS_0",
+      "WEIGHTS_0",
+      "COLOR_1"
+    ],
+    "all_7_present": true,
+    "color_1": "LineControl (face/eye=0, crease>=40deg=1, hair=1, soft 0.5)",
+    "color_1_face_zero_frac": 1.0,
+    "yup": false,
+    "up_axis": "Z",
+    "uv_islands_total": 118,
+    "face_uv_islands": 39,
+    "face_single_island": false,
+    "internal_nonmanifold_edges": 0
+  },
+  "skin_gates": {
+    "max_influences": 4,
+    "inf_le4": true,
+    "zero_weight_verts": 0,
+    "sum_w_max_dev": 0.0,
+    "non_manifold_boundary_legal": 163,
+    "non_manifold_internal": 0,
+    "internal_nonmanifold_gate_pass": true
+  },
+  "animations": [
+    {
+      "name": "idle",
+      "frames": 72,
+      "fps": 24,
+      "seconds": 3.0,
+      "loop": true,
+      "finger_micro_motion": true,
+      "eye_bones": "static"
+    },
+    {
+      "name": "walk",
+      "frames": 24,
+      "fps": 24,
+      "seconds": 1.0,
+      "loop": true
+    }
+  ],
+  "determinism": {
+    "glb_run1_sha256": "0822e2a5089c5a38cd242845e1845367bede2fd4fc8d96060e3d3cbeb6ca1239",
+    "glb_run2_sha256": "0822e2a5089c5a38cd242845e1845367bede2fd4fc8d96060e3d3cbeb6ca1239",
+    "glb_bytes": 5899848,
+    "byte_identical": true,
+    "measured_caliber": "两跑导出严格字节级一致（byte_identical=True）。TANGENT 由自算确定性算法写入（UV 梯度切线+退化 UV 最近非退化邻域 fallback+Gram-Schmidt+bitangent 符号），不靠 Blender calc_tangents 随机重算；全属性+invBind+动画+albedo/normal/metallicRoughness 嵌图两跑字节一致。",
+    "tangent_determinism": {
+      "method": "self-computed UV-gradient tangent + nearest-non-degenerate fallback, Gram-Schmidt, bitangent sign",
+      "exported_verts": 9394,
+      "degenerate_fallback_verts": 6,
+      "two_run_byte_identical": true,
+      "resolved": true
+    },
+    "non_tangent_accessors_identical": true,
+    "invBind_identical": true
+  },
+  "lineage": [
+    "R2v2b (concept turnaround)",
+    "Tripo H3.1 PBR factory single mesh (p10v5, albedo/normal/metallic/roughness)",
+    "Tripo native rig v3.0 spec=vrm (VRM 55 bones)",
+    "skin metallic/roughness fix + COLOR_1 LineControl + idle/walk keyframes (S15)"
+  ],
+  "known_issues": [
+    {
+      "id": "S15-boot-line-shards",
+      "severity": "preview-only/defer-S6",
+      "summary": "靴部侧视/行走渲染黑色三角碎片/扇形 = Blender Freestyle 预览独有伪影（边检测误判低模 T-junction/退化边为轮廓边画黑碎片）+深色靴本色。本轮不修。",
+      "root_cause": "原厂靴几何干净（无尖刺/无桥接面，靴经腿连通）；黑碎片为 Freestyle 边检测伪影，非几何破洞/非贴图缺陷。",
+      "engine_note": "GEFS 引擎用 inverted-hull 倒壳描边（npr.vert，COLOR_1 顶点色线宽），机制与 Freestyle 不同，大概率不产生同款伪影。修 Freestyle 只预览好看，引擎不吃 Freestyle，故本轮不修。",
+      "follow_up": "列 S6 验证项：S6 引擎导入实测 inverted-hull 描边确认（playbook：Blender 预览≠引擎最终，S6 同源验收）。",
+      "s6_verification_item": true,
+      "must_not_evaporate": true
+    },
+    {
+      "id": "S4.5-face-uv-single-island",
+      "severity": "quality",
+      "summary": "脸 UV 单岛未达成：原厂单 mesh 脸区 39 岛（全 mesh 118 岛，远优于旧 Smart UV 18789）。",
+      "root_cause": "原厂脸 UV 亦分 39 岛；脸单岛需手动 seam 工程。",
+      "follow_up": "S4.5 脸 perimeter seam 单岛展开。",
+      "must_not_evaporate": true
+    },
+    {
+      "id": "S4.5-tangent-nondeterminism",
+      "severity": "resolved",
+      "status": "resolved",
+      "summary": "TANGENT 两跑非严格字节一致（退化 UV calc_tangents 非确定性）——已根治。",
+      "resolution": "用户 21:53 授权自算确定性 TANGENT：UV 梯度切线+退化 UV 最近非退化邻域 fallback（6/9394 顶点）+Gram-Schmidt+bitangent 符号，写入 GLB，不靠 Blender 随机重算。两跑严格字节级一致（byte_identical=True）。",
+      "follow_up": "已闭环（s15_tangent_fix.json）。",
+      "must_not_evaporate": true
+    },
+    {
+      "id": "S15-internal-nonmanifold",
+      "severity": "resolved",
+      "status": "resolved",
+      "summary": "原厂网格 19 内部非流形边（服装/发片交界 T-junction）——已根治。",
+      "resolution": "用户 21:53 授权局部几何编辑：19 内部非法边 split 为流形对，内部非流形 19→0；+35 原位复制顶点，修复区外零位移（max 0.0，vertex_hash 不变）；边界 105→163（合法）；受影响权重 top4+normalize（零权0/Σw1/max≤4）。修复区特写 vision 无破面。",
+      "follow_up": "已闭环（s15_nm_fix.json / s15_repair_vision.json）。",
+      "must_not_evaporate": true
+    }
+  ],
+  "acceptance_vision": {
+    "quality_good": "YES",
+    "eyes_clear": "YES",
+    "skin_matte": "YES",
+    "face_line_clean": "YES",
+    "walk_plausible": "YES (pose)",
+    "repair_no_broken_faces": "YES",
+    "black_triangle_free": "NO in Blender Freestyle preview (boot line shards = preview-only artifact, defer S6 inverted-hull verification; geometry/texture clean)",
+    "record": "s15_vision.json / s15_repair_vision.json"
+  },
+  "evidence": {
+    "prepare": "s15_prepare.json",
+    "skin_fix": "s15_skin_fix.json",
+    "export": "s15_export.json",
+    "glb_verify": "s15_glb_verify.json",
+    "anim": "s15_anim.json",
+    "cameras": "s15_cameras.json",
+    "nm_fix": "s15_nm_fix.json",
+    "tangent_fix": "s15_tangent_fix.json",
+    "repair_vision": "s15_repair_vision.json",
+    "vision": "s15_vision.json",
+    "rig_task": "s15_rig_task.json",
+    "renders": "s15_npr_*.png / s15_flat_*.png / s15_walk_phase*.png / s15_idle_*.png"
+  }
+}

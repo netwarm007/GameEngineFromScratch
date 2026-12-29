@@ -1,0 +1,39 @@
+{
+  "contract": "myge-character-rig v1 (rev 2026-12-26)",
+  "runtime_format": "GLB node names (glb-direct-load-design.md 4.1); VRM 1.0 layer is naming-only, no VRM extension blob shipped (ai-character-workflow-plan.md 1.4)",
+  "vrm_spec": "https://github.com/vrm-c/vrm-specification/tree/master/specification/VRMC_vrm-1.0",
+  "template": "Asset/Characters/_template/humanoid-rig.blend",
+  "bones": {
+    "Hips": "root",
+    "Spine": "spine",
+    "Chest": "chest",
+    "Neck": "neck",
+    "Head": "head",
+    "LeftShoulder": "leftShoulder",
+    "LeftArm": "leftUpperArm",
+    "LeftForeArm": "leftLowerArm",
+    "LeftHand": "leftHand",
+    "RightShoulder": "rightShoulder",
+    "RightArm": "rightUpperArm",
+    "RightForeArm": "rightLowerArm",
+    "RightHand": "rightHand",
+    "LeftUpLeg": "leftUpperLeg",
+    "LeftLeg": "leftLowerLeg",
+    "LeftFoot": "leftFoot",
+    "LeftToeBase": "leftToes",
+    "RightUpLeg": "rightUpperLeg",
+    "RightLeg": "rightLowerLeg",
+    "RightFoot": "rightFoot",
+    "RightToeBase": "rightToes"
+  },
+  "budget": {
+    "max_bones_per_mesh": 60,
+    "max_influences_per_vertex": 4,
+    "weight_sum_tolerance": 1e-4,
+    "symmetry_tolerance": 1e-3
+  },
+  "deferred": [
+    "VRM expression/blendshape mapping (K-38 morph deferral, plan 1.5)",
+    "leftEye/rightEye bone split (texture-based expressions in pilot)"
+  ]
+}

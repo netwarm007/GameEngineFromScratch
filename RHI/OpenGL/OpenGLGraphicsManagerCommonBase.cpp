@@ -468,6 +468,8 @@ void OpenGLGraphicsManagerCommonBase::initializeGeometries(const Scene& scene) {
                     dbc->type = type;
                     dbc->count = indexCount;
                     dbc->node = pGeometryNode;
+                    dbc->doubleSided = material && material->GetDoubleSided();
+                    dbc->npr = material && material->GetNpr();
 
                     for (int32_t n = 0;
                          n < GfxConfiguration::kMaxInFlightFrameCount; n++) {
@@ -824,6 +826,15 @@ void OpenGLGraphicsManagerCommonBase::SetPipelineState(
             assert(0);
     }
 
+    // Inverted-hull outline shell is pushed behind the cel base so the base
+    // overwrites the interior, leaving a silhouette band (k52-s6b).
+    if (pipelineState->pipelineStateName == "NPR Outline") {
+        glEnable(GL_POLYGON_OFFSET_FILL);
+        glPolygonOffset(2.0f, 4000.0f);
+    } else {
+        glDisable(GL_POLYGON_OFFSET_FILL);
+    }
+
     // Prepare & Bind per frame constant buffer
     uint32_t blockIndex =
         glGetUniformBlockIndex(m_CurrentShader, "PerFrameConstants");
@@ -961,6 +972,27 @@ void OpenGLGraphicsManagerCommonBase::SetPerBatchConstants(
 }
 
 void OpenGLGraphicsManagerCommonBase::DrawBatch(const Frame& frame) {
+    // Per-batch pipeline selection (k52-s6b); the pass starts single-sided PBR.
+    // NPR batches draw the inverted-hull outline shell first, then the cel base.
+    std::shared_ptr<PipelineState> pbrSingle = TryGetPipelineState("PBR");
+    std::shared_ptr<PipelineState> pbrDouble = TryGetPipelineState("PBR Double Sided");
+    std::shared_ptr<PipelineState> nprBase = TryGetPipelineState("NPR");
+    std::shared_ptr<PipelineState> nprOutline = TryGetPipelineState("NPR Outline");
+    // 0 = PBR single, 1 = PBR double-sided, 2 = NPR base, 3 = NPR outline.
+    int currentMode = 0;
+    const auto selectMode = [&](int mode) {
+        const std::shared_ptr<PipelineState>* state = nullptr;
+        switch (mode) {
+            case 1: state = &pbrDouble; break;
+            case 2: state = &nprBase; break;
+            case 3: state = &nprOutline; break;
+            default: state = &pbrSingle; break;
+        }
+        if (*state) {
+            SetPipelineState(*state, frame);
+            currentMode = mode;
+        }
+    };
     for (size_t batchIndex = 0; batchIndex < frame.batchContexts.size();
          ++batchIndex) {
         const auto& pDbc = frame.batchContexts[batchIndex];
@@ -971,6 +1003,7 @@ void OpenGLGraphicsManagerCommonBase::DrawBatch(const Frame& frame) {
         SetPerBatchConstants(*pDbc);
 
         const auto& dbc = dynamic_cast<const OpenGLDrawBatchContext&>(*pDbc);
+        const int baseMode = dbc.npr ? 2 : (dbc.doubleSided ? 1 : 0);
         if (instanceRange.offset > frame.instanceTransformData.size() ||
             instanceRange.count >
                 frame.instanceTransformData.size() - instanceRange.offset ||
@@ -979,51 +1012,64 @@ void OpenGLGraphicsManagerCommonBase::DrawBatch(const Frame& frame) {
             throw std::logic_error("Invalid OpenGL draw batch instance range");
         }
 
-        // Bind textures
-        setShaderParameter("SPIRV_Cross_CombineddiffuseMapsamp0", 0);
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, dbc.material.diffuseMap.handler);
+        // Bind textures + vertex array and draw with the current program. The
+        // outline program samples no textures; its sampler uniforms resolve to -1
+        // and the binds are harmless.
+        const auto drawGeometry = [&]() {
+            setShaderParameter("SPIRV_Cross_CombineddiffuseMapsamp0", 0);
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, dbc.material.diffuseMap.handler);
 
-        setShaderParameter("SPIRV_Cross_CombinednormalMapsamp0", 1);
-        glActiveTexture(GL_TEXTURE1);
-        glBindTexture(GL_TEXTURE_2D, dbc.material.normalMap.handler);
+            setShaderParameter("SPIRV_Cross_CombinednormalMapsamp0", 1);
+            glActiveTexture(GL_TEXTURE1);
+            glBindTexture(GL_TEXTURE_2D, dbc.material.normalMap.handler);
 
-        setShaderParameter("SPIRV_Cross_CombinedmetallicMapsamp0", 2);
-        glActiveTexture(GL_TEXTURE2);
-        glBindTexture(GL_TEXTURE_2D, dbc.material.metallicMap.handler);
+            setShaderParameter("SPIRV_Cross_CombinedmetallicMapsamp0", 2);
+            glActiveTexture(GL_TEXTURE2);
+            glBindTexture(GL_TEXTURE_2D, dbc.material.metallicMap.handler);
 
-        setShaderParameter("SPIRV_Cross_CombinedroughnessMapsamp0", 3);
-        glActiveTexture(GL_TEXTURE3);
-        glBindTexture(GL_TEXTURE_2D, dbc.material.roughnessMap.handler);
+            setShaderParameter("SPIRV_Cross_CombinedroughnessMapsamp0", 3);
+            glActiveTexture(GL_TEXTURE3);
+            glBindTexture(GL_TEXTURE_2D, dbc.material.roughnessMap.handler);
 
-        setShaderParameter("SPIRV_Cross_CombinedaoMapsamp0", 4);
-        glActiveTexture(GL_TEXTURE4);
-        glBindTexture(GL_TEXTURE_2D, dbc.material.aoMap.handler);
+            setShaderParameter("SPIRV_Cross_CombinedaoMapsamp0", 4);
+            glActiveTexture(GL_TEXTURE4);
+            glBindTexture(GL_TEXTURE_2D, dbc.material.aoMap.handler);
 
-        setShaderParameter("SPIRV_Cross_CombinedheightMapsamp0", 5);
-        glActiveTexture(GL_TEXTURE5);
-        glBindTexture(GL_TEXTURE_2D, dbc.material.heightMap.handler);
+            setShaderParameter("SPIRV_Cross_CombinedheightMapsamp0", 5);
+            glActiveTexture(GL_TEXTURE5);
+            glBindTexture(GL_TEXTURE_2D, dbc.material.heightMap.handler);
 
-        glBindVertexArray(dbc.vao);
-        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, dbc.indexBuffer);
-        glBindBuffer(GL_ARRAY_BUFFER,
-                     m_instanceTransformBuffers[frame.frameIndex]);
-        const auto baseOffset =
-            static_cast<size_t>(instanceRange.offset) *
-            sizeof(frame.instanceTransformData.front());
-        for (GLuint row = 0; row < 4; ++row) {
-            const auto attribute = 4 + row;
-            const auto byteOffset = baseOffset + row * 4 * sizeof(float);
-            glEnableVertexAttribArray(attribute);
-            glVertexAttribPointer(
-                attribute, 4, GL_FLOAT, GL_FALSE,
-                static_cast<GLsizei>(sizeof(frame.instanceTransformData.front())),
-                reinterpret_cast<const void*>(byteOffset));
-            glVertexAttribDivisor(attribute, 1);
+            glBindVertexArray(dbc.vao);
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, dbc.indexBuffer);
+            glBindBuffer(GL_ARRAY_BUFFER,
+                         m_instanceTransformBuffers[frame.frameIndex]);
+            const auto baseOffset =
+                static_cast<size_t>(instanceRange.offset) *
+                sizeof(frame.instanceTransformData.front());
+            for (GLuint row = 0; row < 4; ++row) {
+                const auto attribute = 4 + row;
+                const auto byteOffset = baseOffset + row * 4 * sizeof(float);
+                glEnableVertexAttribArray(attribute);
+                glVertexAttribPointer(
+                    attribute, 4, GL_FLOAT, GL_FALSE,
+                    static_cast<GLsizei>(sizeof(frame.instanceTransformData.front())),
+                    reinterpret_cast<const void*>(byteOffset));
+                glVertexAttribDivisor(attribute, 1);
+            }
+
+            glDrawElementsInstanced(dbc.mode, dbc.count, dbc.type, nullptr,
+                                    static_cast<GLsizei>(instanceRange.count));
+        };
+        if (dbc.npr && nprOutline) {
+            selectMode(3);
+            drawGeometry();
+            selectMode(2);
+            drawGeometry();
+        } else {
+            if (baseMode != currentMode) selectMode(baseMode);
+            drawGeometry();
         }
-
-        glDrawElementsInstanced(dbc.mode, dbc.count, dbc.type, nullptr,
-                                static_cast<GLsizei>(instanceRange.count));
     }
 
     glBindVertexArray(0);

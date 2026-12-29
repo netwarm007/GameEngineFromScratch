@@ -34,15 +34,16 @@ static void initMtlVertexDescriptor(MTLVertexDescriptor* mtlVertexDescriptor,
     vertexBufferLayoutNormalDesc.stepRate = 1;
     vertexBufferLayoutNormalDesc.stepFunction = MTLVertexStepFunctionPerVertex;
 
-    // Tangent
+    // Tangent is float4 (glTF handedness w) since k52-s6b; the importer pads
+    // legacy float3 tangents to w=+1, so the stride is 16, not 12.
     MTLVertexAttributeDescriptor* vertexAttributeTangentDesc = [MTLVertexAttributeDescriptor new];
-    vertexAttributeTangentDesc.format = MTLVertexFormatFloat3;
+    vertexAttributeTangentDesc.format = MTLVertexFormatFloat4;
     vertexAttributeTangentDesc.offset = 0;
     vertexAttributeTangentDesc.bufferIndex = VertexAttribute::VertexAttributeTangent;
 
     MTLVertexBufferLayoutDescriptor* vertexBufferLayoutTangentDesc =
         [MTLVertexBufferLayoutDescriptor new];
-    vertexBufferLayoutTangentDesc.stride = 12;
+    vertexBufferLayoutTangentDesc.stride = 16;
     vertexBufferLayoutTangentDesc.stepRate = 1;
     vertexBufferLayoutTangentDesc.stepFunction = MTLVertexStepFunctionPerVertex;
 

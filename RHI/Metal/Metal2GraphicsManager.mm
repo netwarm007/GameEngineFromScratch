@@ -241,6 +241,7 @@ void Metal2GraphicsManager::initializeGeometries(const Scene& scene) {
                 }
 
                 dbc->node = pGeometryNode;
+                dbc->doubleSided = material && material->GetDoubleSided();
 
                 for (uint32_t i = 0; i < GfxConfiguration::kMaxInFlightFrameCount; i++) {
                     m_Frames[i].batchContexts.push_back(dbc);

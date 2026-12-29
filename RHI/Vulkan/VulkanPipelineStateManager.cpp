@@ -242,8 +242,10 @@ void VulkanPipelineStateManager::CreateGraphicsPipeline(VulkanPipelineState& sta
         const auto binding = static_cast<uint32_t>(bindings.size());
         bindings.emplace_back(binding, components * kFloatSize,
                               vk::VertexInputRate::eVertex);
-        attributes.emplace_back(binding, binding, components == 2 ? vk::Format::eR32G32Sfloat
-                                                                  : vk::Format::eR32G32B32Sfloat, 0);
+        const auto format = components == 2 ? vk::Format::eR32G32Sfloat
+                            : components == 4 ? vk::Format::eR32G32B32A32Sfloat
+                                              : vk::Format::eR32G32B32Sfloat;
+        attributes.emplace_back(binding, binding, format, 0);
     };
     const auto instanceMatrix = [&] {
         constexpr uint32_t binding = 4;
@@ -257,7 +259,7 @@ void VulkanPipelineStateManager::CreateGraphicsPipeline(VulkanPipelineState& sta
     };
     switch (state.a2vType) {
         case A2V_TYPES_FULL:
-            attribute(3); attribute(3); attribute(2); attribute(3);
+            attribute(3); attribute(3); attribute(2); attribute(4);
             instanceMatrix();
             break;
         case A2V_TYPES_SIMPLE: attribute(3); attribute(2); break;
@@ -283,10 +285,16 @@ void VulkanPipelineStateManager::CreateGraphicsPipeline(VulkanPipelineState& sta
         default: throw std::invalid_argument("Unsupported Vulkan cull mode");
     }
     // Paired with a negative-height viewport for the engine's Y-up rendering convention.
+    // Inverted-hull outline shell is pushed behind the cel base so the base
+    // overwrites the interior and the shell survives only as a silhouette band
+    // (the character's thin-shell / inward normals make depth ordering otherwise
+    // unreliable, k52-s6b).
+    const bool outlineBias = state.pipelineStateName == "NPR Outline";
     const vk::PipelineRasterizationStateCreateInfo raster(
         {}, VK_FALSE, VK_FALSE, vk::PolygonMode::eFill, cull,
         state.flag == PIPELINE_FLAG::SHADOW ? vk::FrontFace::eClockwise : vk::FrontFace::eCounterClockwise,
-        VK_FALSE, 0, 0, 0, 1);
+        outlineBias ? VK_TRUE : VK_FALSE, outlineBias ? 4000.0f : 0.0f, 0,
+        outlineBias ? 2.0f : 0.0f, 1);
     vk::PipelineMultisampleStateCreateInfo multisample({}, samples);
     // Alpha-to-coverage (roadmap step 2) for PBR cutout leaves; opaque
     // fragments keep full coverage.

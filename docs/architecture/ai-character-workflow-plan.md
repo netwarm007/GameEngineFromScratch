@@ -670,6 +670,72 @@ baseline. For K-47:
    left for 司需's review pass — this change ships the design document only.
 8. Vulkan-native and Metal character captures on hosts without those drivers
    remain unverified and must be reported as unknown, not passed.
+9. S4 candidate `p01_s4_v1.*` / `v2.*` / `v3.*` / `v4.*` / `v40.*`
+   (`build-nprcheck/s13/`) known limitations, for S4.5 cleanup / S5 calibration
+   / S6 shader alignment:
+   - v34 decal finishing (`p01_s4_v2.*`) resolved the v1 neck/collar AO band,
+     temple skin-bleed, blank eye sockets, and forehead UV-island seam: face
+     base is now a contour-masked uniform skin tone with feature-only decals
+     (blue irises, solid brows, circular blush), under-jaw repaint, and silver
+     hair cleanup. Acceptance closeups (front/34/side) + fullbody pass vision.
+   - v36 face微调 (`p01_s4_v3.*`): eyes enlarged to ~90% socket area and
+     centered on mesh-measured socket centers (IPD 0.092), mouth raised to the
+     nose-base–chin philtrum (~z1.418), blush temporarily disabled (params
+     archived in `s13_v3_post.json` for re-enable).
+   - v38 quick-fix (`p01_s4_v4.*`, current hero candidate): bangs-forehead
+     notch local Laplacian-smoothed; bow repainted to concept-A navy butterfly
+     + coat/skirt white-blotch cleanup (shirt preserved); brows redrawn as
+     solid filled anime arcs on continuous forehead skin (below bangs edge).
+     Closeups front/34 + fullbody pass vision; albedo two-run hash reproducible.
+   - v37 Tripo full-auto reference (`s13/autofull/`, 25cr rig v3.0 vrm on the
+     v35.2 delight-textured H3.1): correct on-model base, clean hair/outfit,
+     arm-45 deformation mostly clean, but washed eyes (no pupil/catchlight),
+     melted bow, and baked under-jaw/neck AO persist — delight+VRM does NOT
+     resolve them. Verdict: viable as fallback / fast-tier / LOD / base mesh,
+     not hero; keep self-authored v4 for hero/closeup.
+   - v39 OFFICIAL direct chain (`s13/official/`, 45cr H3.1 one-shot
+     multiview+quad+smart_low_poly+texture+pbr from R2v2b + 25cr native rig
+     v3.0 vrm = 70cr): three-way face comparison ranks official direct BEST
+     (eyes sharp + bow defined), v4 hero next (crisp saturated eyes but bow
+     UV-blocky), v37 retexture WORST (delight washes eyes/bow to blobs). The
+     one-shot PBR preserves high-frequency decal work; geo-first + later
+     retexture (v37) is a REGRESSION on face decals. Official arm-45 deform
+     clean. Face metallic mean 0.036 (max 0.216, 5.8% texels >0.1 — mild
+     tutorial face-metallic problem; v4 metallic=0 avoids it). Verdict:
+     official direct chain IS a viable standard production line (faithful,
+     rigs clean, fewer steps); v37 retexture route is redundant. Ship caveats:
+     fix eye desaturation + under-jaw AO + hair glitch.
+   - v40 local polish (`p01_s4_v40.*`): lash red-liner noise RESOLVED
+     (R-dominant pixels neutralized); hairline subdivide+smooth and shirt
+     smudge-lift applied. Residual hairline UV-seam scratches and chest
+     white-block/blotch persist (H3.1 atlas UV-island seams + low-poly bangs);
+     fix = UV repack + retopo + re-bake (S4.5). Albedo two-run hash reproducible.
+   - Residual: low-poly hair-strand faceting and faint UV-island seam scribbles
+     on cheek/jaw/skirt/gold-trim from the H3.1 atlas; fix = mesh smoothing /
+     UV repack + re-bake (S4.5).
+   - UV overlap 0.303% inherited from the H3.1 atlas (contract target 0);
+     fix = UV repack + re-bake.
+   - 10 residual interior non-manifold fold edges (body surface watertight,
+     hair boundaries legal); fix = interior-fold cleanup.
+   - Shoulder-cap/armpit LBS hotspots (worst 0.23% faces, expansion 2.11,
+     armpit compression 0.085 at arm ±45°) are inherent to the 21-bone
+     template; twist bones / corrective shapes are out of template scope.
+   - Mirror asymmetry up to 3.9 cm (Tripo sculpt, informational; the 1e-3
+     symmetry gate applies to procedural meshes only).
+   - Viewer import calibration deferred to S4.5: worktree submodules are
+     uninitialized and K-38 GLB direct load is design-only. Interface ready:
+     `p01_s4_v2.glb` (six attributes, 21-joint skin, inverseBindMatrices,
+     Z-up, embedded albedo); OGEX skin path exists via
+     `scripts/OpenGex-Blender.py` `ExportSkin`; `npr.vert.hlsl`/`npr.frag.hlsl`
+     present; Viewer CLI takes a positional scene file plus `-screenshot`.
+   - v35 texture experiment (`s13/texlab/`, 60/100 credits): native Tripo
+     `/models/texture` v3.5-detailed gives the best anime eyes but retains the
+     under-jaw AO; S-v1.0-delight removes the AO but washes out eyes/mouth;
+     extreme 8K gives no meaningful gold-trim/button gain (mesh+UV bound).
+     No brush-mask texture-edit API exists (text/image/style whole-model +
+     `part_names` part-local only; brush editing is Studio-web UI). Conclusion:
+     keep the self-authored decal route (v2 eyes beat Tripo); Tripo delight
+     base is a optional reference, not a replacement.
 
 ---
 

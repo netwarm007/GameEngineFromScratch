@@ -146,6 +146,7 @@ static const NSUInteger GEFSMaxBuffersInFlight = GfxConfiguration::kMaxInFlightF
     NSUInteger _instanceTransformBufferSizes[GEFSMaxBuffersInFlight];
     ShadowMapConstants shadow_map_constants;
     NSUInteger _shadowInstanceCount;
+    BOOL _isShadowPass;
     std::vector<id<MTLBuffer>> _vertexBuffers;
     std::vector<std::array<id<MTLBuffer>, GEFSMaxBuffersInFlight>> _skinnedVertexBuffers;
     std::vector<id<MTLBuffer>> _indexBuffers;
@@ -895,6 +896,7 @@ static const NSUInteger GEFSMaxBuffersInFlight = GfxConfiguration::kMaxInFlightF
 
 - (void)setPipelineState:(const MetalPipelineState&)pipelineState frameContext:(const Frame&)frame {
     _shadowInstanceCount = 1;
+    _isShadowPass = (pipelineState.flag == PIPELINE_FLAG::SHADOW);
     switch (pipelineState.pipelineType) {
         case PIPELINE_TYPE::GRAPHIC: {
             switch (pipelineState.cullFaceMode) {
@@ -1020,6 +1022,16 @@ static const NSUInteger GEFSMaxBuffersInFlight = GfxConfiguration::kMaxInFlightF
                                atIndex:11];
 
         const auto& dbc = dynamic_cast<const MtlDrawBatchContext&>(*pDbc);
+        // Per-batch double-sided in the color pass (k52-s6b); shadow passes keep
+        // their front-face culling. The default color pass culls back faces. NPR
+        // materials are thin-shell too, so render them double-sided; the Metal
+        // cel/outline pass selection is a follow-up (NPR renders via the bound
+        // PBR pipeline here, reported unknown for S6b).
+        if (!_isShadowPass) {
+            [_renderEncoder setCullMode:((dbc.doubleSided || dbc.npr)
+                                             ? MTLCullModeNone
+                                             : MTLCullModeBack)];
+        }
         if (instanceRange.offset > frame.instanceTransformData.size() ||
             instanceRange.count >
                 frame.instanceTransformData.size() - instanceRange.offset) {

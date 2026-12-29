@@ -59,14 +59,19 @@ bool My::DeformSkin(const Scene& scene, const SceneGeometryNode& node,
         const auto& array = mesh.GetVertexPropertyArray(i);
         const auto& name = array.GetAttributeName();
         if (name != "position" && name != "normal" && name != "tangent") continue;
-        if (array.GetDataType() != VertexDataType::kVertexDataTypeFloat3 ||
+        // Tangent may be float4 (glTF handedness w) or legacy float3; position
+        // and normal stay float3.
+        const auto type = array.GetDataType();
+        const bool tangent4 =
+            name == "tangent" && type == VertexDataType::kVertexDataTypeFloat4;
+        if ((type != VertexDataType::kVertexDataTypeFloat3 && !tangent4) ||
             array.GetVertexCount() != vertexCount || !array.GetData()) {
             error = "unsupported skinned vertex stream " + name;
             return false;
         }
         hasPositions |= name == "position";
         hasNormals |= name == "normal";
-        output.attributes[i].resize(vertexCount * 3);
+        output.attributes[i].resize(vertexCount * (tangent4 ? 4 : 3));
     }
     if (!hasPositions) {
         error = "skinned mesh has no position stream";
@@ -118,8 +123,10 @@ bool My::DeformSkin(const Scene& scene, const SceneGeometryNode& node,
             auto& target = output.attributes[i];
             if (target.empty()) continue;
             const auto& array = mesh.GetVertexPropertyArray(i);
-            const auto* source = static_cast<const float*>(array.GetData()) + vertex * 3;
             const auto& name = array.GetAttributeName();
+            const size_t components = target.size() / vertexCount;
+            const auto* source =
+                static_cast<const float*>(array.GetData()) + vertex * components;
             for (size_t column = 0; column < 3; ++column) {
                 float value = name == "position" ? blended[3][column] : 0.0f;
                 for (size_t row = 0; row < 3; ++row) {
@@ -130,7 +137,12 @@ bool My::DeformSkin(const Scene& scene, const SceneGeometryNode& node,
                     error = "non-finite skinned vertex";
                     return false;
                 }
-                target[vertex * 3 + column] = value;
+                target[vertex * components + column] = value;
+            }
+            if (components == 4) {
+                // Tangent handedness (glTF bitangent sign) is invariant under
+                // skinning; pass w through unchanged.
+                target[vertex * components + 3] = source[3];
             }
         }
     }

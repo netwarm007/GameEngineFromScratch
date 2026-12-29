@@ -1,0 +1,376 @@
+{
+  "s15_npr_front.png": {
+    "loc": [
+      4,
+      0,
+      0.85
+    ],
+    "target": [
+      0,
+      0,
+      0.85
+    ],
+    "ortho_scale": 1.85,
+    "type": "ORTHO",
+    "exposure": 0.0,
+    "view_transform": "Standard",
+    "sun_energy": 3.141592653589793
+  },
+  "s15_npr_side.png": {
+    "loc": [
+      0,
+      4,
+      0.85
+    ],
+    "target": [
+      0,
+      0,
+      0.85
+    ],
+    "ortho_scale": 1.85,
+    "type": "ORTHO",
+    "exposure": 0.0,
+    "view_transform": "Standard",
+    "sun_energy": 3.141592653589793
+  },
+  "s15_npr_back.png": {
+    "loc": [
+      -4,
+      0,
+      0.85
+    ],
+    "target": [
+      0,
+      0,
+      0.85
+    ],
+    "ortho_scale": 1.85,
+    "type": "ORTHO",
+    "exposure": 0.0,
+    "view_transform": "Standard",
+    "sun_energy": 3.141592653589793
+  },
+  "s15_npr_head.png": {
+    "loc": [
+      3,
+      0,
+      1.47
+    ],
+    "target": [
+      0.05,
+      0,
+      1.47
+    ],
+    "ortho_scale": 0.34,
+    "type": "ORTHO",
+    "exposure": 0.0,
+    "view_transform": "Standard",
+    "sun_energy": 3.141592653589793
+  },
+  "s15_npr_head34.png": {
+    "loc": [
+      3,
+      -1.6,
+      1.47
+    ],
+    "target": [
+      0.05,
+      0,
+      1.47
+    ],
+    "ortho_scale": 0.34,
+    "type": "ORTHO",
+    "exposure": 0.0,
+    "view_transform": "Standard",
+    "sun_energy": 3.141592653589793
+  },
+  "s15_npr_cheek.png": {
+    "loc": [
+      3,
+      -1.2,
+      1.44
+    ],
+    "target": [
+      0.07,
+      -0.035,
+      1.42
+    ],
+    "ortho_scale": 0.2,
+    "type": "ORTHO",
+    "exposure": 0.0,
+    "view_transform": "Standard",
+    "sun_energy": 3.141592653589793
+  },
+  "s15_npr_leg.png": {
+    "loc": [
+      0,
+      4,
+      0.55
+    ],
+    "target": [
+      0,
+      0,
+      0.55
+    ],
+    "ortho_scale": 0.7,
+    "type": "ORTHO",
+    "exposure": 0.0,
+    "view_transform": "Standard",
+    "sun_energy": 3.141592653589793
+  },
+  "s15_npr_boot.png": {
+    "loc": [
+      0,
+      4,
+      0.12
+    ],
+    "target": [
+      0,
+      0,
+      0.12
+    ],
+    "ortho_scale": 0.5,
+    "type": "ORTHO",
+    "exposure": 0.0,
+    "view_transform": "Standard",
+    "sun_energy": 3.141592653589793
+  },
+  "s15_flat_front.png": {
+    "loc": [
+      4,
+      0,
+      0.85
+    ],
+    "target": [
+      0,
+      0,
+      0.85
+    ],
+    "ortho_scale": 1.85,
+    "type": "ORTHO",
+    "exposure": 0.0,
+    "view_transform": "Standard",
+    "sun_energy": 3.141592653589793
+  },
+  "s15_flat_side.png": {
+    "loc": [
+      0,
+      4,
+      0.85
+    ],
+    "target": [
+      0,
+      0,
+      0.85
+    ],
+    "ortho_scale": 1.85,
+    "type": "ORTHO",
+    "exposure": 0.0,
+    "view_transform": "Standard",
+    "sun_energy": 3.141592653589793
+  },
+  "s15_flat_back.png": {
+    "loc": [
+      -4,
+      0,
+      0.85
+    ],
+    "target": [
+      0,
+      0,
+      0.85
+    ],
+    "ortho_scale": 1.85,
+    "type": "ORTHO",
+    "exposure": 0.0,
+    "view_transform": "Standard",
+    "sun_energy": 3.141592653589793
+  },
+  "s15_flat_head.png": {
+    "loc": [
+      3,
+      0,
+      1.47
+    ],
+    "target": [
+      0.05,
+      0,
+      1.47
+    ],
+    "ortho_scale": 0.34,
+    "type": "ORTHO",
+    "exposure": 0.0,
+    "view_transform": "Standard",
+    "sun_energy": 3.141592653589793
+  },
+  "s15_flat_head34.png": {
+    "loc": [
+      3,
+      -1.6,
+      1.47
+    ],
+    "target": [
+      0.05,
+      0,
+      1.47
+    ],
+    "ortho_scale": 0.34,
+    "type": "ORTHO",
+    "exposure": 0.0,
+    "view_transform": "Standard",
+    "sun_energy": 3.141592653589793
+  },
+  "s15_flat_cheek.png": {
+    "loc": [
+      3,
+      -1.2,
+      1.44
+    ],
+    "target": [
+      0.07,
+      -0.035,
+      1.42
+    ],
+    "ortho_scale": 0.2,
+    "type": "ORTHO",
+    "exposure": 0.0,
+    "view_transform": "Standard",
+    "sun_energy": 3.141592653589793
+  },
+  "s15_flat_leg.png": {
+    "loc": [
+      0,
+      4,
+      0.55
+    ],
+    "target": [
+      0,
+      0,
+      0.55
+    ],
+    "ortho_scale": 0.7,
+    "type": "ORTHO",
+    "exposure": 0.0,
+    "view_transform": "Standard",
+    "sun_energy": 3.141592653589793
+  },
+  "s15_flat_boot.png": {
+    "loc": [
+      0,
+      4,
+      0.12
+    ],
+    "target": [
+      0,
+      0,
+      0.12
+    ],
+    "ortho_scale": 0.5,
+    "type": "ORTHO",
+    "exposure": 0.0,
+    "view_transform": "Standard",
+    "sun_energy": 3.141592653589793
+  },
+  "s15_walk_phase0.png": {
+    "loc": [
+      0,
+      4,
+      0.85
+    ],
+    "target": [
+      0,
+      0,
+      0.85
+    ],
+    "ortho_scale": 1.85,
+    "type": "ORTHO",
+    "exposure": 0.0,
+    "view_transform": "Standard",
+    "sun_energy": 3.141592653589793
+  },
+  "s15_walk_phase1.png": {
+    "loc": [
+      0,
+      4,
+      0.85
+    ],
+    "target": [
+      0,
+      0,
+      0.85
+    ],
+    "ortho_scale": 1.85,
+    "type": "ORTHO",
+    "exposure": 0.0,
+    "view_transform": "Standard",
+    "sun_energy": 3.141592653589793
+  },
+  "s15_walk_phase2.png": {
+    "loc": [
+      0,
+      4,
+      0.85
+    ],
+    "target": [
+      0,
+      0,
+      0.85
+    ],
+    "ortho_scale": 1.85,
+    "type": "ORTHO",
+    "exposure": 0.0,
+    "view_transform": "Standard",
+    "sun_energy": 3.141592653589793
+  },
+  "s15_walk_phase3.png": {
+    "loc": [
+      0,
+      4,
+      0.85
+    ],
+    "target": [
+      0,
+      0,
+      0.85
+    ],
+    "ortho_scale": 1.85,
+    "type": "ORTHO",
+    "exposure": 0.0,
+    "view_transform": "Standard",
+    "sun_energy": 3.141592653589793
+  },
+  "s15_idle_a.png": {
+    "loc": [
+      4,
+      0,
+      0.85
+    ],
+    "target": [
+      0,
+      0,
+      0.85
+    ],
+    "ortho_scale": 1.85,
+    "type": "ORTHO",
+    "exposure": 0.0,
+    "view_transform": "Standard",
+    "sun_energy": 3.141592653589793
+  },
+  "s15_idle_b.png": {
+    "loc": [
+      4,
+      0,
+      0.85
+    ],
+    "target": [
+      0,
+      0,
+      0.85
+    ],
+    "ortho_scale": 1.85,
+    "type": "ORTHO",
+    "exposure": 0.0,
+    "view_transform": "Standard",
+    "sun_energy": 3.141592653589793
+  }
+}

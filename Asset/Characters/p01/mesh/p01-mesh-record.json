@@ -1,0 +1,46 @@
+{
+  "asset": "p01 character mesh — K-47 pilot deliverable",
+  "stage": "S4/S5 gate-5 final (user approved 2026-12-27 22:05)",
+  "route": "Tripo factory PBR full set (geometry+textures as-is) + VRM-1.0-55 bones",
+  "lineage": "R2v2b 3-view -> Tripo H3.1 multiview+quad+smart_low_poly+texture+pbr factory -> skin metallic fix -> native rig v3.0 spec=vrm (VRM-55) -> idle/walk procedural -> COLOR_1 line control -> p01.glb deterministic export",
+  "supersedes": "part-flat-paint pipeline v41-v46 (archived build-nprcheck/s14, see SUPERSEDED.md); hybrid route v33-v39; self-built shell convergence v26-v28",
+  "files": {
+    "p01.glb": "primary deliverable, SHA256 0822e2a5089c5a38cd242845e1845367bede2fd4fc8d96060e3d3cbeb6ca1239, 5899848 bytes, two-run byte-identical",
+    "p01_run2.glb": "determinism second run (byte-identical to p01.glb)",
+    "manifest.json": "full manifest (skeleton VRM-1.0-55, geometry freeze, known-issues, lineage), SHA256 10fa1a447807c2603e227906f93b9d686534fe4381ccd5de92efb8f505617d0c",
+    "s15_glb_verify.json": "GLB attribute/joints/animation verification",
+    "s15_cameras.json": "same-camera same-exposure render parameters (reproducible)",
+    "s15_npr_*.png": "NPR cel+Freestyle renders (front/side/back/head)",
+    "s15_flat_*.png": "FLAT albedo renders (lighting-independent reference)",
+    "s15_pbr_*.png": "PBR real-lighting renders (front/side/back)",
+    "s15_walk_phase*.png": "walk cycle 4 phases",
+    "s15_idle_a/b.png": "idle breathing 2 frames"
+  },
+  "gates": {
+    "attributes_7": true,
+    "joints": 55,
+    "skeleton_spec": "VRM-1.0-55bones",
+    "inverseBindMatrices": 55,
+    "animations": ["idle 3s", "walk 1s"],
+    "embedded_textures": ["baseColor", "normal", "metallicRoughness"],
+    "color_1_line_control": "face 1430 verts 100% R=0",
+    "max_influences": 4,
+    "zero_weight_verts": 0,
+    "sum_w_dev": 0.000169,
+    "internal_nonmanifold": 0,
+    "tangent_determinism": "self-computed, two-run byte-identical",
+    "geometry_freeze": "factory sculpt zero-edit, vertex_hash 72f4862067b79a16b8bd9bbc7f1feb1870b7c8dd79d4379f71507ba9ca2d7655, local nm-fix displacement 0 / +35 in-place duplicated verts"
+  },
+  "known_issues_open": [
+    "S4.5-face-uv-single-island (face 39 islands, full mesh 118)",
+    "S15-boot-line-shards (preview-only/defer-S6, Blender Freestyle artifact, engine inverted-hull pending S6)",
+    "S4.5-skirt-stride-tear (garment binding, actual anim spine±2deg unaffected)",
+    "S4.5-lbs-hotspots (shoulder/armpit/sleeve-hand/neck, twist/corrective)"
+  ],
+  "known_issues_resolved": [
+    "S15-internal-nonmanifold (19->0)",
+    "S4.5-tangent-nondeterminism (self-computed byte-identical)"
+  ],
+  "source_workspace": "build-nprcheck/s15 (gitignored working dir); this asset tree copy is the committed deliverable",
+  "approval": "user 2026-12-27 22:05 '过'; 司需 seq855 conditional final release pending asset commit (hard item A)"
+}

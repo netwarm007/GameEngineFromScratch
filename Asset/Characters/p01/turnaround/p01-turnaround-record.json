@@ -1,0 +1,19 @@
+{
+  "panel": "turnaround-tpose2",
+  "channel": "bailian-standard-API-sync",
+  "model": "qwen-image-2.0-pro",
+  "gate2_condition": "T-pose required (司需 seq815)",
+  "started": "2026-12-26T20:33:49+0800",
+  "attempts": [
+    {
+      "request_id": "03683532-34e0-9b9e-be54-21ca370b892c",
+      "usage": {
+        "image_count": 1,
+        "height": 1024,
+        "width": 1024
+      },
+      "n_urls": 1
+    }
+  ],
+  "finished": "2026-12-26T20:34:02+0800"
+}
