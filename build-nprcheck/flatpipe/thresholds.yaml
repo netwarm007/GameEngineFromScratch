@@ -1,0 +1,130 @@
+# K-47 平涂流水线契约常数集中表（§9.1 分治之③ thresholds.yaml）
+# ---------------------------------------------------------------
+# 用途：验收契约数/预算数/门限数一律写在这里并带出处；脚本经 paramlib.contract()
+#       读取。红线（§9.1）：diff 新增裸阈值 = 打回。
+# 分类：contract=契约常数（本文件）；export=每次运行从当次输入实测导出（paramlib）；
+#       anchor=锚定当次几何/分辨率归一（paramlib.geometry）。
+# 状态：migrated=代码已改读本文件；deferred=已立册但代码迁移让渡给领地方（见 owner）。
+# 脱敏：本文件禁写本机绝对路径 / 会话全 id / IP（D65）。
+# ---------------------------------------------------------------
+schema: 1
+meta:
+  created: "2026-12-30"
+  task: "K-47 返工11 任务A（参数重构席）"
+  rule: "diff 新增裸阈值 = 打回；新增契约数必须带出处（裁定/信件/seq）"
+
+contract:
+
+  # --- 渲染色差闸（maskread 报告 -> maskgate_formal 判定） ---
+  render_dE:
+    default: 25
+    by_class:
+      hair: 40
+    provenance: "default=16:07 返工单6 A2（其余类统一 25）；hair=40 为 17:4x 回报提议、18:3x 复核定数"
+    consumers: ["maskgate_formal.check/render_ok", "maskread.read/报告"]
+    status: migrated
+
+  # --- 视图一致性闸（背面不得携带正面结构；16:13 批准基准 + 余量，待重标定） ---
+  view_consistency:
+    back_face_max: 300
+    back_ribbon_max: 1500
+    back_shirt_max: 3000
+    provenance: "16:13 批准基准（back face<=300 / ribbon<=1500 / shirt<=3000）+ 余量；余量待重标定"
+    consumers: ["maskgate_formal.check/view_consist_ok"]
+    status: migrated
+
+  # --- 部件 mask 存在矩阵与手部 sanity（返工单6 A1/A2；px 基准=ref_size 分辨率） ---
+  mask_presence:
+    face_min_px: 300          # front/left/right 必须有脸
+    face_max_px: 300          # back 必须无脸（<=）
+    hands_min_px: 600
+    hand_blob_min_px: 120     # 位置门只统计 >=120px 的手部 blob
+    provenance: "16:07 返工单6 A1（存在矩阵）/ A2（area>=600、位置带）；px 数为 ref_size=1024 基准，按面积比归一"
+    consumers: ["maskgate_formal.check/face_present|face_absent|hands_present|pos_ok"]
+    status: migrated
+
+  hands_share:
+    warm_min: 0.5
+    coat_max: 0.2
+    provenance: "16:07 返工单6 A2（warm-skin share>=0.5、coat share<=0.2）"
+    consumers: ["maskgate_formal.check/hands_warm_ok|hands_cuff_ok"]
+    status: migrated
+
+  # --- maskapply 一致性门（iou 有输入佐证；计数按面积归一） ---
+  maskapply:
+    iou_min: 0.80
+    legs_min_px: 800
+    skirt_min_px: 800
+    boots_min_px: 400
+    provenance: "maskapply v2 验收门（iou>=0.80；legs/skirt>800、boots>400 为 ref_size=1024 基准计数，按面积比归一）"
+    consumers: ["flatpipe_orthof.apply_regions/ok"]
+    status: migrated
+
+  # --- 裙 sanity（rework-10：面积下限按 fg 占比、位置按 HH 归一、neutral share） ---
+  skirt_gate:
+    fg_floor_frac: 0.002
+    neutral_share_min: 0.45
+    centroid_row_frac: 0.45
+    provenance: "rework-10 裙 sanity（面积=fg 占比、位置=0.45HH、input-neutral share>=0.45）"
+    consumers: ["maskgate_formal.check/skirt_ok"]
+    status: migrated
+
+  # --- 现金护栏 ---
+  budget:
+    task_cash_max: 2.5
+    provenance: "现金护栏 ¥2.50 触顶冻结（任务冻结令）"
+    consumers: ["flatpipe_orthof.gen_mask/cash guard"]
+    status: migrated
+
+  # --- gold QC 带（QC 契约，非导出） ---
+  gold_qc:
+    h: [20, 65]
+    l: [40, 85]
+    s_min: 12
+    provenance: "flatpipe gold QC 内联口径（rework-8 前后沿用；原始裁定 seq 待补）"
+    consumers: ["flatpipe.run_view/gold QC"]
+    status: migrated
+
+  # --- region 信任层（mask 类必须被输入色佐证） ---
+  region_trust:
+    consistency_min: 0.5
+    gold_as_hair_share_min: 0.6
+    provenance: "rework-8 region_field 信任层（consistency<0.5 丢类；gold 冷调 0.6 归并 hair）"
+    consumers: ["flatpipe.region_field/cons_ok 与 gold 归并"]
+    status: migrated
+
+  # --- 分辨率基准（绝对 px 契约全部以该尺寸为基准，按面积比缩放） ---
+  anchor:
+    ref_size: 1024
+    provenance: "16:13 批准基准件为 1024 分辨率；2048 输入按 (H*W)/(ref_size^2) 缩放绝对 px 门"
+    consumers: ["paramlib.geometry/count_scale"]
+    status: migrated
+
+  # --- 导出方法常数（方法本身是 §9.1 规定，系数为契约） ---
+  export:
+    bright_neutral_mad_k: 2.0
+    provenance: "§9.1 方法（中位数±MAD）；k=2 为方法系数（返工11 立册）"
+    consumers: ["paramlib.export_bright_neutral_lum"]
+    status: migrated
+
+# 已立册、代码迁移让渡给领地方的常数（不改其算法，只登记；code 迁移见 owner）
+deferred:
+  shadow_flatten:            # flatpipe.region_field 压平 pass（§领地划分：任务B）
+    owner: "K-47 返工11 任务B（压平 pass 领地）"
+    note: >-
+      本 worktree 版本压平窗已按 hem 行 + 0.075*figH 锚定（rework-10 20:02，
+      注释明确 "NOT 30px euclid"）；review #4 的 distance_transform_edt(~Msk)<=30
+      行号对应另一副本。窗口内仍为绝对 px/标量的量：hemrow-12、deep>400、
+      dip>=6、opening(9,9)、shadow_px>200、corr clip 20、selm>0.15、
+      gaussian sigma 1.5 / gain 1.4 —— 代码迁移归任务B，本席只登记不出处。
+    constants:
+      hem_row_lookback_px: 12
+      hem_window_frac: 0.075
+      deep_erosion_px: 9
+      deep_min_px: 400
+      dip_lum_delta: 6
+      wide_open_px: 9
+      shadow_min_px: 200
+      corr_clip: 20
+      selm_min: 0.15
+    status: deferred
