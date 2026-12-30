@@ -8,12 +8,16 @@ A2 hand sanity: area>=600; warm-skin share>=0.5; coat-share<=0.2;
 A3 all earlier consistency gates retained (class vs input color, face_vs_skin).
 Writes maskgate-formal.json; exit 0 iff all pass.
 """
-import json, os, glob
+import json, os, glob, sys
 import numpy as np
 from PIL import Image
 from scipy import ndimage
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+import paramlib as PL          # contract constants: thresholds.yaml (rework-11)
+
 REFS = os.path.join(os.path.dirname(os.path.dirname(HERE)), "out", "char", "p01", "refs")
 MDIR = os.path.join(HERE, "masks")
 CANON = os.path.join(MDIR, "canonical")
@@ -75,24 +79,37 @@ def check(v, mask_override=None):
         if "hands" in rz.files:
             hands_all = rz["hands"]
     g = {"mask_file": os.path.basename(mpath), "render_dE": rde}
-    TH = {"hair": 40.0}          # hair=40（出处=17:4x 回报提议/18:3x 复核定数）; 其余类=25（16:07 返工单6 A2）
-    g["render_ok"] = bool(all(d <= TH.get(k, 25.0) for k, d in rde.items()))
+    # contract (thresholds.yaml render_dE): default=25 (16:07 返工单6 A2),
+    # hair=40 (17:4x 回报提议 / 18:3x 复核定数) — no bare literal here.
+    _th = PL.contract("render_dE")
+    _th_def = float(_th["default"])
+    _th_by = _th["by_class"]
+    g["render_ok"] = bool(all(d <= float(_th_by.get(k, _th_def)) for k, d in rde.items()))
+    # contract (thresholds.yaml mask_presence): A1 existence matrix + A2 hand
+    # sanity; px values are the ref_size=1024 baseline, area scaling is applied
+    # by the anchor batch (paramlib.count_scale).
+    _mp = PL.contract("mask_presence")
+    _face_min = int(_mp["face_min_px"])
+    _face_max = int(_mp["face_max_px"])
+    _hands_min = int(_mp["hands_min_px"])
     if v == "back":
-        g["face_absent"] = bool(int(face.sum()) <= 300)
+        g["face_absent"] = bool(int(face.sum()) <= _face_max)
     else:
-        g["face_present"] = bool(int(face.sum()) >= 300)
+        g["face_present"] = bool(int(face.sum()) >= _face_min)
     g["hands_px"] = int(hands_all.sum())
-    g["hands_present"] = bool(hands_all.sum() >= 600)
+    g["hands_present"] = bool(hands_all.sum() >= _hands_min)
     hm = hands_all & fg
     if hm.sum():
         g["hands_warm_share"] = round(float(warm[hm].mean()), 3)
         g["hands_coat_share"] = round(float(cool_dark[hm].mean()), 3)
-        g["hands_warm_ok"] = bool(warm[hm].mean() >= 0.5)
-        g["hands_cuff_ok"] = bool(cool_dark[hm].mean() <= 0.2)
+        _hs = PL.contract("hands_share")
+        g["hands_warm_ok"] = bool(warm[hm].mean() >= float(_hs["warm_min"]))
+        g["hands_cuff_ok"] = bool(cool_dark[hm].mean() <= float(_hs["coat_max"]))
         lbl, n = ndimage.label(hands_all)
         cents = ndimage.center_of_mass(hands_all, lbl, range(1, n + 1))
         sizes = ndimage.sum(hands_all, lbl, range(1, n + 1))
-        big = [(c, s) for c, s in zip(cents, sizes) if s >= 120]
+        _blob_min = int(_mp["hand_blob_min_px"])
+        big = [(c, s) for c, s in zip(cents, sizes) if s >= _blob_min]
 
         def pos_ok(c):
             cy, cx = c
@@ -121,20 +138,24 @@ def check(v, mask_override=None):
         g["skirt_neutral_share"] = None
     # floor = 0.5% of fg (measured per view), position within lower-middle band
     _cy = float(np.mean(ys2)) if len(ys2) else 0.0
-    g["skirt_ok"] = bool(g["skirt_px"] >= 0.002 * fg.sum()
-                         and (g.get("skirt_neutral_share") or 0) >= 0.45
-                         and len(ys2) and _cy > 0.45 * HH + y0)
+    _sg = PL.contract("skirt_gate")
+    g["skirt_ok"] = bool(g["skirt_px"] >= float(_sg["fg_floor_frac"]) * fg.sum()
+                         and (g.get("skirt_neutral_share") or 0) >= float(_sg["neutral_share_min"])
+                         and len(ys2) and _cy > float(_sg["centroid_row_frac"]) * HH + y0)
     # rework-12 view-consistency gate (RAW mask layer, NO regions fallback):
-    # faceless view must not carry front garment structure. Thresholds = raw
-    # counts of the approved 16:13 baseline + margin (contract constants ->
-    # thresholds.yaml in rework-11): face<=300 ribbon<=1500 shirt<=3000.
+    # faceless view must not carry front garment structure. Contract constants
+    # (thresholds.yaml view_consistency): 16:13 baseline + margin, pending
+    # re-calibration; px values are the ref_size=1024 baseline (area scaling
+    # applied by the anchor batch).
     raw = {}
     for cn in ("face", "ribbon", "shirt"):
         raw[cn] = int((seg == idx[cn]).sum()) if cn in idx else 0
     g["raw_counts"] = raw
+    _vc = PL.contract("view_consistency")
     if v == "back":
-        g["view_consist_ok"] = bool(raw["face"] <= 300 and raw["ribbon"] <= 1500
-                                    and raw["shirt"] <= 3000)
+        g["view_consist_ok"] = bool(raw["face"] <= int(_vc["back_face_max"])
+                                    and raw["ribbon"] <= int(_vc["back_ribbon_max"])
+                                    and raw["shirt"] <= int(_vc["back_shirt_max"]))
     else:
         g["view_consist_ok"] = True
     keys = ["face_absent" if v == "back" else "face_present",

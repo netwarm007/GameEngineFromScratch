@@ -28,6 +28,7 @@ try:
 except ImportError:
     identity=None
 sys.path.insert(0, HERE)
+import paramlib as PL          # contract constants: thresholds.yaml (rework-11)
 # rework-11 (#24 可移植性): repo-relative default, FP_WORKTREE override only.
 WORKTREE = os.environ.get("FP_WORKTREE") or os.path.dirname(os.path.dirname(HERE))
 REFS = os.environ.get("FP_REFS") or os.path.join(WORKTREE, "out", "char", "p01", "refs")
@@ -84,10 +85,16 @@ def task_cash():
     return round(tot, 2)
 
 
+def cash_guard_max():
+    """contract (thresholds.yaml budget): cash ceiling for this task."""
+    return float(PL.contract("budget.task_cash_max"))
+
+
 def gen_mask(model, cost, free, rej):
-    if not free and task_cash() + cost > 2.5:
-        raise SystemExit("CASH GUARD: task total %.2f + %.2f > 2.5 — stop and report"
-                         % (task_cash(), cost))
+    _cap = cash_guard_max()
+    if not free and task_cash() + cost > _cap:
+        raise SystemExit("CASH GUARD: task total %.2f + %.2f > %.2f — stop and report"
+                         % (task_cash(), cost, _cap))
     body = json.dumps({
         "model": model,
         "input": {"messages": [{"role": "user",
@@ -221,7 +228,11 @@ def apply_regions(mpath):
     counts = {"legs": int(legs.sum()), "skirt": int(skirt.sum()),
               "boots": int(boots.sum()), "hands": int(hands.sum()),
               "sock": int(socks.sum()), "face": int(red.sum())}
-    ok = iou >= 0.80 and counts["legs"] > 800 and counts["skirt"] > 800 and counts["boots"] > 400
+    # contract (thresholds.yaml maskapply): iou_min=0.80; the three px counts
+    # are ref_size=1024 baseline counts, area-scaled by the anchor batch.
+    _ma = PL.contract("maskapply")
+    ok = (iou >= float(_ma["iou_min"]) and counts["legs"] > 800
+          and counts["skirt"] > 800 and counts["boots"] > 400)
     if ok:
         np.savez_compressed(os.path.join(MDIR, "regions", "regions-orthof-%s.npz" % VIEW),
                             legs=legs, skirt=skirt, boots=boots, hands=hands,

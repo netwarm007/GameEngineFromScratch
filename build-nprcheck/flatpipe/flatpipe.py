@@ -16,6 +16,8 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage
 
+import paramlib as PL          # contract constants: thresholds.yaml (rework-11)
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 # rework-11 (#24 可移植性): the worktree root defaults to the repository that
 # contains this script — never another checkout. FP_WORKTREE / FP_REFS override
@@ -317,7 +319,7 @@ def region_field(a2, valid, view, hexmap0, fam_names, HERE):
         use = core if core.sum() > 150 else M
         cc = float(cons_ok(cn, a2[use]).mean()) if use.sum() else 0.0
         consistency[cn] = round(cc, 3)
-        if cc < 0.5:
+        if cc < float(PL.contract("region_trust.consistency_min")):
             if cn == "gold_trim":
                 # model paints hair as LIGHT purple (~207,74,220) which is
                 # closer to gold_trim legend than to hair legend; when the
@@ -326,7 +328,7 @@ def region_field(a2, valid, view, hexmap0, fam_names, HERE):
                 r_, g_, b_ = a2[..., 0], a2[..., 1], a2[..., 2]
                 hairish = float(((r_ - b_) <= 12)[M & valid].mean()) if (M & valid).any() else 0.0
                 consistency["gold_as_hair_share"] = round(hairish, 3)
-                if hairish >= 0.6:
+                if hairish >= float(PL.contract("region_trust.gold_as_hair_share_min")):
                     regions["hair"] = regions.get("hair", np.zeros_like(M)) | M
             continue          # uncorroborated class -> hole -> neighbor blend
         regions[cn] = M
@@ -829,7 +831,8 @@ def run_view(view, fn):
     mg = (famimg == fam_names.index("gold")) & valid
     mg0 = None
     h0, l0_, s0_ = rgb2hls_vec(a2[valid])
-    gold0 = in_band(h0, l0_, s0_, dict(h=[20, 65], l=[40, 85], s_min=12))
+    _gq = PL.contract("gold_qc")          # contract band: thresholds.yaml
+    gold0 = in_band(h0, l0_, s0_, dict(h=_gq["h"], l=_gq["l"], s_min=_gq["s_min"]))
     qc["gold"] = {"px_before_snap_region": int(gold0.sum()), "px_after": int(mg.sum())}
 
     sfx = os.environ.get("FP_SFX", "")

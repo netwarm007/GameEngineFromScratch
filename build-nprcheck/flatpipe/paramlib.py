@@ -30,13 +30,21 @@ def thresholds(force_reload=False):
 
 
 def contract(path, default=None):
-    """Dotted lookup into the contract section, e.g. contract('render_dE.default')."""
+    """Dotted lookup into the contract section, e.g. contract('render_dE.default').
+
+    A missing key raises KeyError when no default is given: thresholds.yaml is
+    the single source of truth, so a migrated constant must never silently fall
+    back to a literal baked into the code (that is the whack-a-mole pattern
+    this file exists to remove).
+    """
     node = thresholds().get("contract", {})
     for key in path.split("."):
         if not isinstance(node, dict) or key not in node:
-            return default
+            if default is not None:
+                return default
+            raise KeyError("thresholds.yaml contract.%s not found" % path)
         node = node[key]
-    return node if node is not None else default
+    return node
 
 
 # ---------------------------------------------------------------- export ----
@@ -161,7 +169,7 @@ def export_bright_neutral_lum(inp, fg=None, name="bright_neutral_lum"):
     if med is None:
         return {"name": name, "method": "median-2MAD(lum | chroma<=30, lum>=190)",
                 "value": None, "n_px": 0, "replaces": [245, 235, 225]}
-    k = float(contract("export.bright_neutral_mad_k", 2.0))
+    k = float(contract("export.bright_neutral_mad_k", 2.0))  # method coefficient
     return {"name": name, "method": "median-%g*MAD(lum | chroma<=30, lum>=190)" % k,
             "value": round(med - k * mad, 2),
             "median": round(med, 2), "mad": round(mad, 2),
@@ -181,7 +189,7 @@ def geometry(a, valid=None, ref_size=None):
     y0, y1 = int(rows[0]), int(rows[-1])
     x0, x1 = int(cols[0]), int(cols[-1])
     if ref_size is None:
-        ref_size = int(contract("anchor.ref_size", 1024))
+        ref_size = int(contract("anchor.ref_size"))
     return {"H": int(H), "W": int(W), "y0": y0, "y1": y1, "x0": x0, "x1": x1,
             "HH": y1 - y0, "WW": x1 - x0, "fg_px": int(m.sum()),
             "ref_size": int(ref_size),
