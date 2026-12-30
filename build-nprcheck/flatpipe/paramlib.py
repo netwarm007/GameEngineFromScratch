@@ -92,24 +92,82 @@ def _hist_peak_gap(lum):
 def export_fg_threshold(a, bg, ring=16, name="valid"):
     """Background/figure separation threshold (replaces the bare `> 24`).
 
-    Method: per-pixel max-channel distance to the background colour, Otsu
-    split between the background-noise mode and the figure mode. The border
-    ring is reported as the bg-noise reference (median +- MAD).
+    Method is selected by thresholds.yaml export.fg_method:
+      otsu        - Otsu split of the max-channel distance histogram
+                    (background-noise mode vs figure mode)
+      ring_margin - bg high-quantile + k * bg spread, i.e.
+                    q99.9 + k * (q99.9 - q50) over the border ring
+                    (k = export.fg_noise_spread_k). This tracks how far the
+                    background of THIS input actually wanders: it clears the
+                    background noise (otherwise stray bg pixels enter the
+                    figure) while staying below light figure material such as
+                    silver hair, which Otsu on the whole image cuts away.
+    The border ring is always reported (median/MAD/quantiles) so the QC record
+    shows how far the background of THIS input is from the value used.
     """
     a = np.asarray(a, float)
     d = np.abs(a - np.asarray(bg, float)).max(axis=2)
     border = np.concatenate([d[:ring].ravel(), d[-ring:].ravel(),
                              d[:, :ring].ravel(), d[:, -ring:].ravel()])
     bmed, bmad = robust(border)
-    t = otsu(d)
+    q50 = float(np.quantile(border, 0.50)) if border.size else 0.0
+    q999 = float(np.quantile(border, 0.999)) if border.size else 0.0
+    method = str(contract("export.fg_method"))
+    if method == "ring_margin":
+        k = float(contract("export.fg_noise_spread_k"))
+        t = q999 + k * max(q999 - q50, 1.0)
+        desc = "bg_ring_q99.9 + %g*(q99.9-q50)" % k
+    else:
+        t = otsu(d)
+        desc = "otsu(max|px-bg|, whole image)"
     if t is None:
-        t = 24.0
-    return {"name": name, "method": "otsu(max|px-bg|, whole image)",
+        raise RuntimeError("export_fg_threshold: empty distance sample")
+    return {"name": name, "method": desc,
             "value": round(float(t), 2),
             "bg_ring_median": round(bmed, 3) if bmed is not None else None,
             "bg_ring_mad": round(bmad, 3) if bmad is not None else None,
+            "bg_ring_q999": round(q999, 3),
             "n_px": int(d.size),
             "replaces": 24.0}
+
+
+def export_corner_bg(a, ring=20, name="bg_corner"):
+    """Background colour measured from the four corners (replaces a baked-in
+    RGB literal). Method: per-channel median of the corner patches."""
+    a = np.asarray(a, float)
+    r = int(ring)
+    corners = np.concatenate([a[:r, :r].reshape(-1, 3), a[:r, -r:].reshape(-1, 3),
+                              a[-r:, :r].reshape(-1, 3), a[-r:, -r:].reshape(-1, 3)])
+    med = np.median(corners, axis=0)
+    mad = np.median(np.abs(corners - med), axis=0)
+    return {"name": name, "method": "per-channel median of %dx%d corner patches" % (r, r),
+            "value": [round(float(x), 2) for x in med],
+            "mad": [round(float(x), 3) for x in mad],
+            "n_px": int(corners.shape[0])}
+
+
+def export_bright_neutral_rgb(inp, fg=None, name="bright_neutral_ref", q=0.99):
+    """Measured bright warm-white reference of THIS input (replaces the
+    #FDF5EC sample literals 245/235/225). Method: median RGB of the brightest
+    neutral figure pixels (top (1-q) luminance among chroma <= 40 pixels)."""
+    inp = np.asarray(inp, float)
+    lum = 0.299 * inp[..., 0] + 0.587 * inp[..., 1] + 0.114 * inp[..., 2]
+    chroma = inp.max(axis=2) - inp.min(axis=2)
+    cand = chroma <= 40
+    if fg is not None:
+        cand &= fg
+    px = lum[cand]
+    if px.size < 50:
+        raise RuntimeError("export_bright_neutral_rgb: not enough neutral pixels")
+    thr = float(np.quantile(px, q))
+    sel = cand & (lum >= thr)
+    ref = np.median(inp[sel], axis=0)
+    return {"name": name,
+            "method": "median RGB of top %.0f%% neutral figure px (lum>=%.1f)" % (
+                (1 - q) * 100, thr),
+            "ref": [round(float(x), 2) for x in ref],
+            "lum_p99": round(thr, 2),
+            "n_px": int(sel.sum())}
 
 
 def export_warm_skin_lum(inp, fg=None, name="warm_skin_lum_min"):

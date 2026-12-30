@@ -97,7 +97,12 @@ def load_l0(path, view=None):
     border = np.concatenate([a[:fr].reshape(-1, 3), a[-fr:].reshape(-1, 3),
                              a[:, :fr].reshape(-1, 3), a[:, -fr:].reshape(-1, 3)])
     bg = np.median(border, axis=0)
-    fg = (np.abs(a - bg).max(axis=2) > 24)
+    # export (§9.1): the bg/fg separation is measured from THIS input on every
+    # run (method picked by thresholds.yaml export.fg_method) and recorded in
+    # the QC json — the bare `> 24` whack-a-mole constant is gone.
+    _fgx = PL.export_fg_threshold(a, bg, ring=fr)
+    TH_FG = _fgx["value"]
+    fg = (np.abs(a - bg).max(axis=2) > TH_FG)
     # L0 card: near-white neutral blob in the bottom-left corner (threshold
     # relaxed to 195 + chroma gate per seq2742 defect #4; corner tightened so
     # bright legs are never inside reg)
@@ -136,10 +141,10 @@ def load_l0(path, view=None):
     erased = (card | wm)
     a2 = a.copy()
     a2[erased] = bg                      # L0: card+watermark painted out with bg
-    valid = (np.abs(a2 - bg).max(axis=2) > 24)
+    valid = (np.abs(a2 - bg).max(axis=2) > TH_FG)
     valid = ndimage.binary_fill_holes(valid)   # skirt gray ~= bg gray: fill
     valid[erased] = False                       # enclosed holes back into fg
-    return im, a, a2, valid, bg, card_box, erased
+    return im, a, a2, valid, bg, card_box, erased, {"fg_thresh": _fgx}
 
 
 def cluster_l1(a2, valid):
@@ -241,7 +246,7 @@ def CFG_line_guard_hex():
     return "#C4AB82"
 
 
-def region_field(a2, valid, view, hexmap0, fam_names, HERE):
+def region_field(a2, valid, view, hexmap0, fam_names, HERE, exports=None):
     """Rework-6 (15:37): region-level HLS transform field replacing point snap.
 
     Per mask region: rep color -> family target (dH + S scale/add + L shift).
@@ -254,6 +259,12 @@ def region_field(a2, valid, view, hexmap0, fam_names, HERE):
     from scipy import ndimage as _nd
     from skimage import color as _sk
     import maskread as _mr
+
+    exports = exports if exports is not None else {}
+    # export (§9.1): warm-skin luminance floor measured from THIS input
+    # (replaces the bare `>= 145` in the consistency predicates below).
+    _wl = float(exports.setdefault(
+        "warm_skin_lum", PL.export_warm_skin_lum(a2, valid))["value"])
 
     mpath = os.path.join(HERE, "masks", "canonical", "mask-%s-orthof.png" % view)
     if not os.path.exists(mpath):
@@ -295,9 +306,9 @@ def region_field(a2, valid, view, hexmap0, fam_names, HERE):
             "ribbon": (b >= r) & (lum <= 160),
             "shirt": (lum >= 195) & (np.abs(r0) <= 16),
             "skirt": (lum >= 135) & (np.abs(r0) <= 18),
-            "legs": (r0 >= 10) & (lum >= 145),
-            "hands": (r0 >= 10) & (lum >= 145),
-            "face": (r0 >= 10) & (lum >= 145),
+            "legs": (r0 >= 10) & (lum >= _wl),
+            "hands": (r0 >= 10) & (lum >= _wl),
+            "face": (r0 >= 10) & (lum >= _wl),
             "gold_trim": (r0 >= 25) & (lum >= 110) & (g >= b),
             # rework-10: ribbon must be corroborated by ribbon-FAMILY input
             # color (cool blue, b-r>=28, mid-dark lum) -- back-view phantoms
@@ -521,8 +532,15 @@ def run_view(view, fn):
         _alt = os.path.join(REFS, "_archive", "legacy-chain", fn)
         if os.path.exists(_alt):
             path = _alt
-    im, a0, a2, valid, bg, card_box, erased = load_l0(path, view)
+    im, a0, a2, valid, bg, card_box, erased, _ex0 = load_l0(path, view)
     H, W = valid.shape
+    # ---- exported parameters for THIS run (recorded in qc["params_export"]) --
+    lumA_all = 0.299 * a2[..., 0] + 0.587 * a2[..., 1] + 0.114 * a2[..., 2]
+    ex = dict(_ex0)
+    ex["figure_lum_split"] = PL.export_region_lum_split(
+        lumA_all, valid, name="figure_lum_split")
+    ex["warm_skin_lum"] = PL.export_warm_skin_lum(a2, valid)
+    ex["bright_neutral_ref"] = PL.export_bright_neutral_rgb(a2, valid)
     rows = np.flatnonzero(valid.any(1))
     cols = np.flatnonzero(valid.any(0))
     y0, y1 = int(rows[0]), int(rows[-1])
@@ -610,13 +628,17 @@ def run_view(view, fn):
     famimg = np.where(light & skirtz & ~((lumP > 92) & (np.abs(r0) <= 4)), li_skirt, famimg)
     famimg = np.where(light & legs, li_skin, famimg)
     # skirt-shadow band cleanup (rework-7): row-scan below the skirt hem — any
-    # skirt-family or warm-white (#FDF5EC) residue belongs to LEGS, not skirt
+    # skirt-family or warm-white residue belongs to LEGS, not skirt.
+    # export (§9.1): the warm-white reference colour is measured from THIS
+    # input (bright neutral centroid) instead of the #FDF5EC sample literals
+    # 245/235/225; only the tolerance stays a contract number (yaml).
     legrows_band = np.zeros((H, W), bool)
     legrows_band[hemx + 1:, :] = True
-    sh_dirty = legrows_band & (
-        (famimg == li_skirt) |
-        ((a2[..., 0] > 245) & (a2[..., 1] > 235) & (a2[..., 2] > 225) &
-         (a2[..., 0] - a2[..., 2] >= 8) & valid))
+    _bnref = np.array(ex["bright_neutral_ref"]["ref"], float)
+    _bntol = float(PL.contract("export.warm_white_dist_tol"))
+    _wwarm = ((np.abs(a2 - _bnref).max(axis=2) <= _bntol) &
+              (a2[..., 0] - a2[..., 2] >= 8))
+    sh_dirty = legrows_band & ((famimg == li_skirt) | (_wwarm & valid))
     famimg = np.where(sh_dirty, li_skin, famimg)
     # ---- region authority: AI part mask overrides row-band heuristics
     # (rework-7 supplement; cached masks consumed read-only) ----
@@ -627,17 +649,23 @@ def run_view(view, fn):
         li_boots = fam_names.index("boots")
         lumA2 = 0.299 * a2[..., 0] + 0.587 * a2[..., 1] + 0.114 * a2[..., 2]
         # luminance guard: bright-region keys (skirt/legs/hands) may only claim
-        # LIGHT pixels; dark key (boots) only dark — mask cannot repaint the
-        # dark coat panels it mislabels as skirt (rework-7 guard)
-        mleg = rz["legs"] & valid & (lumA2 > 150)
-        mhand = rz["hands"] & valid & (lumA2 > 150)
-        mskirt = rz["skirt"] & valid & (lumA2 > 125)  # 150->125: shadowed skirt band (lum~146) must claim (defect-3); coat panels stay <=120
-        mboots = rz["boots"] & valid & (lumA2 <= 120)
+        # LIGHT pixels; dark key (boots/socks) only dark — mask cannot repaint
+        # the dark coat panels it mislabels as skirt (rework-7 guard).
+        # export (§9.1): the dark/light boundary is measured from THIS input
+        # every run (qc.params_export.figure_lum_split = Otsu over the figure's
+        # luminance). It replaces the calibrated literals 150/125/120/140,
+        # which were four hand-tuned calibrations of the SAME boundary and the
+        # direct cause of the defect-3 whack-a-mole (150->125).
+        _lum_split = float(ex["figure_lum_split"]["value"])
+        mleg = rz["legs"] & valid & (lumA2 > _lum_split)
+        mhand = rz["hands"] & valid & (lumA2 > _lum_split)
+        mskirt = rz["skirt"] & valid & (lumA2 > _lum_split)
+        mboots = rz["boots"] & valid & (lumA2 <= _lum_split)
         famimg[mleg | mhand] = li_skin
         famimg[mskirt] = li_skirt
         famimg[mboots] = li_boots
         if "socks" in rz.files:  # defect-2 (12:4x): sock band -> boots family black
-            msock = rz["socks"] & valid & (lumA2 <= 140)
+            msock = rz["socks"] & valid & (lumA2 <= _lum_split)
             famimg[msock] = li_boots
             qc_socks_px = int(msock.sum())
         region_mode = "mask"
@@ -654,7 +682,7 @@ def run_view(view, fn):
     validr = valid
     if CFG.get("snap_mode") == "region_field":
         out, famimg, field_de, fmask_used, fcons, validr = region_field(
-            a2, valid, view, hexmap0, fam_names, HERE)
+            a2, valid, view, hexmap0, fam_names, HERE, ex)
         # rework-8 supplementary ruling (18:1x): NO per-pixel bg fallback ?
         # the field covers every pixel (maskread sole bg authority).
     ctabs = []
@@ -774,7 +802,9 @@ def run_view(view, fn):
     qc = {"view": view, "input": fn, "card_bbox": card_box,
           "card_erased_px": int(erased.sum()),
           "clusters": qc_dbg_clusters,
-          "unmatched_clusters_px": unmatched}
+          "unmatched_clusters_px": unmatched,
+          # every value exported from THIS input this run (§9.1 audit trail)
+          "params_export": ex}
     hexmap = {c["name"]: c["hex"] for c in CFG["colors"]}
     # hex exact rate & family px table (post-snap, excluding edge band)
     tab = {}

@@ -56,9 +56,19 @@ def check(v, mask_override=None):
     inp = np.asarray(Image.open(flat_of(v)).convert("RGB")).astype(float)
     r0 = inp[..., 0] - inp[..., 2]
     lum = 0.299 * inp[..., 0] + 0.587 * inp[..., 1] + 0.114 * inp[..., 2]
-    warm = (r0 >= 10) & (lum >= 145)
-    cool_dark = (lum <= 130) & (r0 <= 18)
-    fg = (np.abs(inp - np.array([181, 178, 179])).max(2) > 24)
+    # export (§9.1): bg colour, bg/fg separation, warm-skin floor and the
+    # dark/light split are measured from THIS input on every run and recorded
+    # in g["params_export"] — replaces the baked [181,178,179] / >24 / >=145 /
+    # <=130 literals (review #5, and the render-side whack-a-mole family).
+    _bgx = PL.export_corner_bg(inp, ring=20)
+    _fgx = PL.export_fg_threshold(inp, _bgx["value"], ring=20)
+    fg = (np.abs(inp - np.array(_bgx["value"])).max(2) > _fgx["value"])
+    _split = PL.export_region_lum_split(lum, fg, name="figure_lum_split")
+    _warmx = PL.export_warm_skin_lum(inp, fg)
+    warm = (r0 >= 10) & (lum >= float(_warmx["value"]))
+    cool_dark = (lum <= float(_split["value"])) & (r0 <= 18)
+    _pex = {"bg_corner": _bgx, "fg_thresh": _fgx,
+            "figure_lum_split": _split, "warm_skin_lum": _warmx}
     ys, xs = np.where(fg)
     y0, y1, x0, x1 = int(ys.min()), int(ys.max()), int(xs.min()), int(xs.max())
     HH, WW = y1 - y0, x1 - x0
@@ -78,7 +88,8 @@ def check(v, mask_override=None):
         rz = np.load(rpath)
         if "hands" in rz.files:
             hands_all = rz["hands"]
-    g = {"mask_file": os.path.basename(mpath), "render_dE": rde}
+    g = {"mask_file": os.path.basename(mpath), "render_dE": rde,
+         "params_export": _pex}
     # contract (thresholds.yaml render_dE): default=25 (16:07 返工单6 A2),
     # hair=40 (17:4x 回报提议 / 18:3x 复核定数) — no bare literal here.
     _th = PL.contract("render_dE")
