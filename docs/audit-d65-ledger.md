@@ -29,6 +29,8 @@
 
 ## 备注
 
+- **PR 面纳入监管（用户 2026-12-30 令）**：公开仓的 PR 标题／正文／评论／review 意见／commit message 与文件内容同级，同受本账规则 1–3 约束；pre-push 钩不覆盖 gh api／Web UI 的 PR 文本通道（结构性盲区），故各席在开 PR／写评论前须手跑敏感自检。PR 文本可就地编辑（`gh pr edit`／comment PATCH），不触 git 对象，属"不改写历史"边界内动作，发现即清、候补无赦。
+- **12-30 PR 面首轮扫描（主开，本账维护者）**：扫 ≥#127 以来全部在飞／近期 PR 共 32 枚的 title＋body＋comments＋reviews；性质分判后真命中 2——#141 comment 的 `fe99da09` 会话全 id（已 PATCH→8 位）、#127 body 的台机工作目录路径（已编辑→占位符）；CI run/workflow/job id 与 user-attachments 资产 URL 按性质口径全部保留（工件级证据锚）。#155–#158 账面零命中。回报契约行见 seq（司需账）。
 - **性质口径（统一句，判据看性质不看形态）**："完整 UUID"≠"会话 id"——CI wf/run/job id 与厂商 task/request id 属**工件级证据锚**，整枚保留或 8 位前缀化皆可，但清单须标注性质，**不得因形态相似而整枚清退**（b3afb985 与窗侧 seq2813 两席独立撞到此坑，属 D65 表法缺陷、非席位过失）。
 - **master 同源泄漏处置口径**：泄漏若系 master 继承件，只改单分支 tip 会造分叉——根治＝master 修复合入后各活跃分支 merge/rebase；**仍在线 tip 必须就地 8 位化，不能等 merge**（窗机 D65 worker seq2814 第⑮项，司需采纳）。
 - **用户终局裁定（12-30）**：git 历史**不改写**（禁 filter-repo／禁 force push）；账号级面**不处理**（AccessKey 不轮换不撤销，但新工件仍禁带账号指纹）；涉事且已并入 master 的分支**尽早就删**。
