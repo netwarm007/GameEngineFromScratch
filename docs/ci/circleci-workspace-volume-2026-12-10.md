@@ -1,7 +1,7 @@
 # CircleCI workspace 体积与缩减方案（GEFS，只读实测）
 
 - 委托：司需（云轩）C mid `0e5c7ba3…`（2026-12-10）
-- 执行：GEFS 主开 小企鹅 / 会话 `01750738-ef00-4ab5-b9e6-d06b81442efb`（专项 worker 执行，主开独立复核）
+- 执行：GEFS 主开 小企鹅 / 会话 `01750738`（专项 worker 执行，主开独立复核）
 - 原始工作副本：kit 工作区 `reports/circleci-workspace-volume-1210.md`（同一内容）
 - 复核：主开用 CircleCI API 独立复算 14 个下游 job 的 attach 总量（每 job 4,556 MiB × 4 层；全 pipeline 63,777 MiB），并直接解析 build_windows 3 次 persist 自报体积（606 MiB/126.02 s、3.1 GiB/664.79 s、802 MiB/169.41 s），与本报告一致
 - 边界：只读调查。**未触发任何 pipeline、未改任何 CI 配置、未建分支**

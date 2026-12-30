@@ -1,4 +1,4 @@
-﻿"""K-52 S6b A/B: constant-width outline (pre-COLOR_1 build) vs COLOR_1-driven build.
+"""K-52 S6b A/B: constant-width outline (pre-COLOR_1 build) vs COLOR_1-driven build.
 
 Both image sets are captured with the same camera framing, the same scene asset and the
 same Viewer path, so any difference in the line map is the COLOR_1.R modulation.

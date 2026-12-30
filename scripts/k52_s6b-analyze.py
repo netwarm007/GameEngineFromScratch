@@ -1,4 +1,4 @@
-﻿"""K-52 S6b NPR line-weight acceptance metrics: engine render vs Blender s15 references.
+"""K-52 S6b NPR line-weight acceptance metrics: engine render vs Blender s15 references.
 
 The S6b contract is that the engine's inverted-hull pass reproduces the authored
 line *structure* (COLOR_1-controlled weight, continuous silhouette band, clean face),

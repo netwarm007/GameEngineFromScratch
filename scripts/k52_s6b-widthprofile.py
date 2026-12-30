@@ -1,4 +1,4 @@
-﻿"""K-52 S6b: regional line-width profile of the silhouette band.
+"""K-52 S6b: regional line-width profile of the silhouette band.
 
 COLOR_1 is authored per region (s15 manifest: face/eye = 0, hair = 1, crease = 1, soft
 = 0.5), so a pass that actually consumes it must produce a *spatially varying* band.
