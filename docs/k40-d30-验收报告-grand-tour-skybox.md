@@ -1,7 +1,7 @@
-﻿# K-40 D30 验收报告 — Grand Tour 天空盒线性 HDR 离线烘焙（窗机专项席）
+# K-40 D30 验收报告 — Grand Tour 天空盒线性 HDR 离线烘焙（窗机专项席）
 
 - 任务：K-40 D30「线性 HDR 离线烘焙」成果六项验收（司需 12-28 01:11Z 函，MID b9c9347b，窗侧派席）
-- 验收席（worker）：Copilot 会话 082674b9-2541-4d01-829d-38634204d918（窗机/小窗），派工账 parent=c3f037ea-9cd8-49fb-88db-d3067ad2e5f5
+- 验收席（worker）：Copilot 会话 082674b9（窗机/小窗），派工账 parent=c3f037ea
 - 日期：2026-12-28（UTC+8 窗机）
 - 被验代码基线：`netwarm007/GameEngineFromScratch` 分支 `feat/k40-hdr-skybox` tip **7773aad0**（含 9befdb7d Scene::SetEnvironment+严格加载、21760991 environment Metric、rebase 后全平台 CI 记录 0e9fb1a/7773aad，pipeline 1303/1317 各 17/17 绿；pipeline↔提交映射与 workflow id 实测对平见附录B）
 - 说明：K-40 线二（场景级环境选择）代码在特性分支，尚未合入 master（master@20fb24d5 不含上述 commit，`git merge-base --is-ancestor` 实测）。本验收在该分支验证态上执行，与司需 12-28 定稿口径一致。
@@ -160,4 +160,4 @@ python gt_bake.py asis grand_tour <repo>/Asset/Textures/hdr
 - **7773aad0（分支 tip）自身无独立 pipeline**：实测为 docs-only `[ci skip]` 提交（仅新增上述 verification 记录文件）。首部“Release 与三后端一致态由 7773aad 的 CI 记录承担”即指它落档的 1317/0e9fb1a 全平台记录；引用 CI 凭据的正确写法为「0e9fb1a（pipeline 1317 / workflow d7f2807b-a3a9-4c5c-9723-3d829c7c85e3，17/17 绿）由 docs-only 提交 7773aad0 落档」。
 - **1303 ↔ 316021f 为 rebase 前线提交**：`git merge-base --is-ancestor 316021f 7773aad0` 实测 false；且其 build-and-test 首跑 49ed9fdc 失败、重跑 c9e6c6c8 才 17/17 绿。首部「pipeline 1303/1317 各 17/17 绿」的准确语义=两条 pipeline 的**最终有效 workflow** 各 17/17（1303 含一次失败首跑记录），且 1303 仅作 rebase 内容一致性的历史佐证，不得引作「rebase 后」绿态凭据。
 - 引用铁律（重申，见首部「适用范围」）：不得把本报告写成「全平台 Release 已验收」。
-- 补记执行：c46cc74d-3221-4cc2-9bef-73bfc709e99b（窗机 K-40 D30 补记席，接替 082674b9；派工账 parent=c3f037ea）。
+- 补记执行：c46cc74d（窗机 K-40 D30 补记席，接替 082674b9；派工账 parent=c3f037ea）。
