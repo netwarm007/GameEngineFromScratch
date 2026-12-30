@@ -39,22 +39,22 @@ SCHOOL_STRUCTURE_VERSION = "v1.1+ERRATA-STAIR-01-A"
 STAGE2_DECISION = dict(
     path="build/k42-school/concept-art-20261226/owner-stage2-decision.md",
     sha256="bd4af6e23c5821d3dc599bd6741b699fb276449d32a2f0b3ef3b2c452e087dac",
-    reviewer="aa78bd10-86ca-4b0c-b6b2-ccd8e2d0409c",
+    reviewer="aa78bd10",
     date="2026-12-26",
     scope=("APPROVE exterior concept direction only (chalk-white walls, school-blue "
            "doors/windows, warm-beige trim, rear escape stair); not final product, "
            "structural or visual acceptance."),
 )
+# Provenance: frozen inputs were archived in the authoring seats' session state
+# (seat-8 refs only; not part of this repo).  Integrity is pinned by sha256.
 FROZEN_STRUCTURE_BRIEF = dict(
     version="v1.1",
-    path=(r"C:\Users\wenli\.copilot\session-state\081a1c3d-6296-40b7-b388-74832be5f433"
-          r"\files\05-school-structure-brief.md"),
+    path="archive:seat-081a1c3d/files/05-school-structure-brief.md",
     sha256="58ad925a216605aa4715cec07a704cf3e0d206d563c9bb2682d612da629b6e51",
 )
 FROZEN_FACADE_SPEC = dict(
     id="S-01 Chalk Court r2",
-    path=(r"C:\Users\wenli\.copilot\session-state\3276ad66-528c-444e-85d1-9a44338bdec8"
-          r"\files\06-school-facade-spec.json"),
+    path="archive:seat-3276ad66/files/06-school-facade-spec.json",
     sha256="6dddc205304d04d9e300fb1c13c8ffd31abf34d21c2bb5897142aaa473c1fea8",
 )
 STAIR_NET_WIDTH = 1.80

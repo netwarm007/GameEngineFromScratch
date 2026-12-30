@@ -1616,7 +1616,7 @@ clear stair at x=1.5..3.3, its axis-centred 0.20 m stair screen wall at x=1.5, a
 east open-side steel handrail: as authored, wall solid x=1.40..1.60 overlapped the
 steps by 0.10 m, exposed width was 1.70 m to the step edge and 1.615 m to the
 reference handrail x=3.215..3.265 (posts x=3.222..3.258). After independent structure
-review, parent session `aa78bd10-86ca-4b0c-b6b2-ccd8e2d0409c` approved **Option A**
+review, parent session `aa78bd10` (seat-8) approved **Option A**
 as a prototype structure erratum on 2026-12-26, conditional on this traceable change
 record being recorded before implementation and on not claiming the result remains
 identical to v1.1. **Affected structure version:** `K-42 Stage 1 v1.1 + erratum
@@ -1653,7 +1653,7 @@ Change record `STAIR-FREEZE-01-A`:
   and is capsule-tested as a geometric route fact only; rear-field ground support
   beyond the bounded pad remains unmodeled.
 - Visual review status (formal stage 3): the owner Stage-2 decision
-  (`aa78bd10-86ca-4b0c-b6b2-ccd8e2d0409c`, SHA `bd4af6e23c5821d3dc599bd6741b699fb276449d32a2f0b3ef3b2c452e087dac`)
+  (`aa78bd10`, seat-8; SHA `bd4af6e23c5821d3dc599bd6741b699fb276449d32a2f0b3ef3b2c452e087dac`)
   approved the exterior concept direction only; final visual acceptance is not passed.
   The rear core high window `RP-SW1` (F1, u=1.35..3.15, z=1.40..2.40, looking into
   `school_core_f1`) sees the changed stair screen wall (x=1.30..1.50) and east handrail

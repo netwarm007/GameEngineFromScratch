@@ -720,7 +720,7 @@ class SchoolBuilding(Building):
             "id": "STAIR-FREEZE-01-A",
             "title": "Parent-approved prototype structure erratum: stair screen wall and east handrail",
             "status": "applied_approved_prototype_structure_erratum",
-            "approval": ("Parent session aa78bd10-86ca-4b0c-b6b2-ccd8e2d0409c approved Option A "
+            "approval": ("Parent session aa78bd10 approved Option A "
                          "as prototype structure erratum on 2026-12-26, conditional on traceable "
                          "change record before implementation and no claim of v1.1 identity."),
             "structure_version_before": "K-42 Stage 1 v1.1",

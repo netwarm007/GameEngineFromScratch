@@ -631,7 +631,7 @@ class SchoolModelingTest(unittest.TestCase):
         record = sv["structure_change_record"]
         self.assertEqual(record["id"], "STAIR-FREEZE-01-A")
         self.assertEqual(record["status"], "applied_approved_prototype_structure_erratum")
-        self.assertIn("aa78bd10-86ca-4b0c-b6b2-ccd8e2d0409c", record["approval"])
+        self.assertIn("aa78bd10", record["approval"])
         self.assertTrue(record["not_identical_to_v1_1"])
         self.assertEqual(record["old_v1_1"]["screen_wall_axis_x"], 1.50)
         self.assertEqual(record["old_v1_1"]["screen_wall_solid_x"], [1.40, 1.60])
@@ -783,8 +783,7 @@ class SchoolModelingTest(unittest.TestCase):
         decision = b.modeling_report["concept_art_direction_decision"]
         self.assertEqual(decision["sha256"],
                          "bd4af6e23c5821d3dc599bd6741b699fb276449d32a2f0b3ef3b2c452e087dac")
-        self.assertEqual(decision["reviewer"],
-                         "aa78bd10-86ca-4b0c-b6b2-ccd8e2d0409c")
+        self.assertEqual(decision["reviewer"], "aa78bd10")
         freeze = b.modeling_report["input_freeze"]
         self.assertEqual(freeze["structure_brief"]["sha256"],
                          "58ad925a216605aa4715cec07a704cf3e0d206d563c9bb2682d612da629b6e51")
