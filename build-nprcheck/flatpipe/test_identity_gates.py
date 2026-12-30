@@ -131,7 +131,7 @@ def site_tests():
     orig_env = os.environ.get("FP_REGIONS")
     os.environ["FP_REGIONS"] = "regions-orthof-front.npz"
     try:
-        _im, _a, a2, valid, _bg, _cb, _er = flatpipe.load_l0(BACK_FLAT, "back")
+        _im, _a, a2, valid, _bg, _cb, _er, _ex0 = flatpipe.load_l0(BACK_FLAT, "back")  # r11: 8-tuple (fg export dict)
         hexmap0 = {c["name"]: c["hex"] for c in flatpipe.CFG["colors"]}
         fam_names = [c["name"] for c in flatpipe.CFG["colors"]]
         expect_reject("S3a flatpipe.region_field npz",
