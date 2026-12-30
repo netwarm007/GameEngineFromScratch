@@ -8,16 +8,17 @@
 1. 公开仓允许：席位名、session 前 8 位（sess8）。
 2. 公开仓禁止：会话完整 UUID、机器 IP、本机绝对路径、账号级内部 id（含云凭证如 `OSSAccessKeyId`／预签名 URL）。
 3. 遮／留拿不准时按判据一句裁：「账号级＋无读回价值＝剥；工件级＋证据锚＝留」。
-4. 历史不改写（共享分支 force-push 属破坏性操作，候治理与用户单令）；本账止再犯。
+4. 历史不改写（用户 12-30 终局裁定，禁 filter-repo／force push）；本账止再犯。
 
 ## 已收口条目
 
-| 日期 | 条目 | 处置 | 凭据 |
-|---|---|---|---|
-| 12-30 | `docs/ci/circleci-orb-feasibility-2026-12-10.md`、`docs/ci/circleci-workspace-volume-2026-12-10.md` 含前身执行席会话全 UUID | 会话 id→sess8；CircleCI account id／org id 两处全剥（login/org 名保留，结论零损） | PR #155（commits `6d996d9`＋`1e8c1ba`，merged `e2823cd`） |
-| 12-30 | K-42 线（窗侧）整改 | 整改 commit `20e320f1`；全量复扫 `Ran 21 OK`；父席经 Contents API 对四文件逐一做全 UUID 正则命中 0；worker 本地前缀级残留 0；派工账行已 reclaim、执行席已 close | 窗执政 seq2813 |
-| 12-30 | bf492f3 验证记录面 sanitize（含 D59 24-cso md5+mtime 清单入册） | 按公开仓令就地脱敏 | commit `3e16670` |
-| 12-30 | 司库线 `ledger/usage-3662dbb2.jsonl` 20 枚完整 UUID | 止损令已发（属主整改，另账跟踪） | 司需 seq1123/1124/1131 |
+| 日期 | 条目 | 处置 | 凭据 | ＝master 同源件 | 分支 tip 是否仍公开可读 |
+|---|---|---|---|---|---|
+| 12-30 | `docs/ci/circleci-orb-feasibility-2026-12-10.md`、`docs/ci/circleci-workspace-volume-2026-12-10.md` 含前身执行席会话全 UUID | 会话 id→sess8；CircleCI account id／org id 两处全剥（login/org 名保留，结论零损） | PR #155（commits `6d996d9`＋`1e8c1ba`，merged `e2823cd`） | 是（12-10 即入 master，全部继承分支 tip 带同一泄漏） | 修复仅 master 面；未 merge 新 master 的在线 tip 需就地 8 位化，历史层不可消（候裁定=不改写） |
+| 12-30 | K-42 线（窗侧）整改 | 整改 commit `20e320f1`；全量复扫 `Ran 21 OK`；父席经 Contents API 对四文件逐一做全 UUID 正则命中 0；worker 本地前缀级残留 0；派工账行已 reclaim、执行席已 close | 窗执政 seq2813 | 否（分支内件） | 已 close，PR 未合前 tip 可读属预期 |
+| 12-30 | bf492f3 验证记录面 sanitize（含 D59 24-cso md5+mtime 清单入册） | 按公开仓令就地脱敏 | commit `3e16670` | 是 | master 面已净 |
+| 12-30 | 司库线 `ledger/usage-3662dbb2.jsonl` 20 枚完整 UUID | 止损令已发（属主整改，另账跟踪） | 司需 seq1123/1124/1131 | 是 | 属主线收口候验 |
+| 12-30 | 窗机 D65 worker `b3afb985` 交付行 | ①`081d9d58d`：usage 账 20 枚→8 位＋去 BOM（9 枚会话 id／11 枚厂商 task-request id）；②`737d4f337`：k56 内网 IP×2→占位符、p01-concept-A-record.json 预签 query 剥离（对象路径留）、docs/ci×2 的 01750738 与 account/org id→8 位；③pre-push 守卫装于窗机共享 git-dir `.git/hooks/pre-push`（全 worktree 共享；原 LFS 钩逻辑保留钩尾并转发 stdin；备份 `.pre-push.lfs-original.bak`；selftest 5/5、拦截自测 exit=1、放行真实 push `737d4f33` exit=0）；④API 补送红线：gh api／Contents API 直推不经钩，补送前必手跑 `sensitive_check.py --staged` 并贴结果 | commits `081d9d58d`／`737d4f337`；钩 selftest 5/5 | 部分（docs/ci 与 #155 同件双轨，以 master 合入为准） | 钩只拦新推；历史层与仍在线旧 tip 按"master 同源列"口径处理 |
 
 ## 在册候检
 
@@ -28,5 +29,8 @@
 
 ## 备注
 
+- **性质口径（统一句，判据看性质不看形态）**："完整 UUID"≠"会话 id"——CI wf/run/job id 与厂商 task/request id 属**工件级证据锚**，整枚保留或 8 位前缀化皆可，但清单须标注性质，**不得因形态相似而整枚清退**（b3afb985 与窗侧 seq2813 两席独立撞到此坑，属 D65 表法缺陷、非席位过失）。
+- **master 同源泄漏处置口径**：泄漏若系 master 继承件，只改单分支 tip 会造分叉——根治＝master 修复合入后各活跃分支 merge/rebase；**仍在线 tip 必须就地 8 位化，不能等 merge**（窗机 D65 worker seq2814 第⑮项，司需采纳）。
+- **用户终局裁定（12-30）**：git 历史**不改写**（禁 filter-repo／禁 force push）；账号级面**不处理**（AccessKey 不轮换不撤销，但新工件仍禁带账号指纹）；涉事且已并入 master 的分支**尽早就删**。
 - master 面上原两处残留（`docs/ci` 两行的前身席全 id 与 account/org id）随 #155 合并即毕，窗侧背书不补刀。
 - 本账新增条目须带可回读凭据（commit sha／API 命中数），只写叙述不落 sha 不收。
