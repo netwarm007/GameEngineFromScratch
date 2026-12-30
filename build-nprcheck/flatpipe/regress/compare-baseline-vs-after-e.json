@@ -1,0 +1,97 @@
+{
+ "a": "baseline",
+ "b": "after-e",
+ "all_bit_identical": false,
+ "rows": [
+  {
+   "view": "front",
+   "bit_identical": false,
+   "changed_px": 29498,
+   "dE_mean_all": 0.0502,
+   "dE_p95": 0.0,
+   "dE_max": 34.353,
+   "coverage_a": 100.0,
+   "coverage_b": 100.0,
+   "coverage_delta": 0.0,
+   "line_px_a": 15759,
+   "line_px_b": 16831,
+   "fam_px_delta": {
+    "bg": 3625,
+    "boots": 234,
+    "coat": 381,
+    "gold": 7,
+    "hair": -290,
+    "shirt": 252,
+    "skin": 1107,
+    "skirt": 20643
+   }
+  },
+  {
+   "view": "back",
+   "bit_identical": false,
+   "changed_px": 7326,
+   "dE_mean_all": 0.022,
+   "dE_p95": 0.0,
+   "dE_max": 33.307,
+   "coverage_a": 100.0,
+   "coverage_b": 100.0,
+   "coverage_delta": 0.0,
+   "line_px_a": 10727,
+   "line_px_b": 11687,
+   "fam_px_delta": {
+    "bg": 3606,
+    "boots": 28,
+    "coat": -29,
+    "hair": 220,
+    "shirt": 78,
+    "skin": 1263,
+    "skirt": 291
+   }
+  },
+  {
+   "view": "left",
+   "bit_identical": false,
+   "changed_px": 8168,
+   "dE_mean_all": 0.0206,
+   "dE_p95": 0.0,
+   "dE_max": 73.017,
+   "coverage_a": 100.0,
+   "coverage_b": 100.0,
+   "coverage_delta": 0.0,
+   "line_px_a": 9165,
+   "line_px_b": 10173,
+   "fam_px_delta": {
+    "bg": 166,
+    "boots": 20,
+    "coat": 12,
+    "gold": 3,
+    "hair": -996,
+    "shirt": -7,
+    "skin": 33,
+    "skirt": -18
+   }
+  },
+  {
+   "view": "right",
+   "bit_identical": false,
+   "changed_px": 2125,
+   "dE_mean_all": 0.0074,
+   "dE_p95": 0.0,
+   "dE_max": 59.72,
+   "coverage_a": 100.0,
+   "coverage_b": 100.0,
+   "coverage_delta": 0.0,
+   "line_px_a": 9322,
+   "line_px_b": 9979,
+   "fam_px_delta": {
+    "bg": 164,
+    "boots": 7,
+    "coat": 31,
+    "hair": -39,
+    "shirt": 25,
+    "skin": -12,
+    "skirt": -15
+   }
+  }
+ ]
+}

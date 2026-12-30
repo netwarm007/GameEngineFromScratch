@@ -2,7 +2,7 @@
 
 > 判据：`docs/architecture/k47-character-modeling-playbook.md` §9.1 三类分治。
 > 独立 review：`build-nprcheck/flatpipe/REVIEW-independence-20261230.md`（24 项锚定清单 + Top5）。
-> 本清单是"85 行阈值型常数"的逐项台账，行号为**返工11 重构后**的行号（重构前快照见分支提交 `chore(k47): r11-A baseline snapshot`）。
+> 本清单是"85 行阈值型常数"的逐项台账，行号为**返工11 重构后**的行号（基线快照见分支提交 `chore(k47): r11-A baseline snapshot`；台账定稿于 `feat(k47): r11-A deliverables 4/6 ...`，其后如有微调行号可能±数行，以文件内注释锚点为准）。
 
 ## 0. 三类分治与状态图例
 

@@ -47,7 +47,8 @@ def pick(setname, view):
 def extract(path, view):
     """All parameters this pipeline exports/anchors from one input image."""
     a = np.asarray(Image.open(path).convert("RGB")).astype(float)
-    fr = max(4, pl.px(pl.contract("anchor.border_ring_px"), a.shape))
+    fr = max(int(pl.contract("anchor.ring_min_px")),
+             pl.px(pl.contract("anchor.border_ring_px"), a.shape))
     border = np.concatenate([a[:fr].reshape(-1, 3), a[-fr:].reshape(-1, 3),
                              a[:, :fr].reshape(-1, 3), a[:, -fr:].reshape(-1, 3)])
     bg = np.median(border, axis=0)
