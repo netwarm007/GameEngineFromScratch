@@ -124,7 +124,7 @@
 - "**Every organization registered on CircleCI is able to claim one unique Namespace. This includes your personal organization** and any organization you are a member of." — <https://circleci.com/docs/orbs/author/create-test-and-publish-a-registry-orb/>（2026-10-23）
 - "Each user or organization can claim **one** unique and **immutable** namespace." 需 org **owner**；改 namespace 需联系 support。— <https://circleci.com/docs/orbs/use/orb-concepts/>
 - 命令：`circleci namespace create <name> --org-id <your-organization-id>`（org id 在 web app Org 页，或 API `GET /api/v2/me/collaborations`）。
-- **本账号实测**：`GET /api/v2/me` → `login=netwarm007`，`id=2409a70d-8a14-4d82-851e-6ad2eba09a64`；`GET /api/v2/me/collaborations` 中个人 org = `gh/netwarm007`，`org id = 7a136cb0-281c-4f46-89e3-71a9d75486a6`。
+- **本账号实测**：`GET /api/v2/me` → `login=netwarm007`；`GET /api/v2/me/collaborations` 中个人 org = `gh/netwarm007`（账号 id／org id 属账号级标识符，已按 D65 剥除，对读回无价值）。
 - **本账号实测**：`circleci namespace get netwarm007` → `error: No namespace named "netwarm007" exists.`；`circleci orb list netwarm007` → 同错。→ **尚未认领 namespace，private orb 需先认领（一次、不可逆命名）。**
   - 说明：`GET /api/v2/orb/namespaces?org-id=...` 对个人 org / EpicGames / NVIDIAGameWorks **均返回 404**，该端点形态不可用于判断，改用 CLI 判定（已证）。
 
@@ -193,7 +193,7 @@ error: Config file "/tmp/continue_probe.yml" contains compilation errors.
 
 **故意未执行（需要授权，且会改账号状态）**：
 
-- `circleci namespace create netwarm007 --org-id 7a136cb0-...`：namespace 每 org 仅 1 个且**不可改**，命名是用户决策。
+- `circleci namespace create netwarm007 --org-id <org-id，已按 D65 剥除>`：namespace 每 org 仅 1 个且**不可改**，命名是用户决策。
 - `circleci orb publish ...` / 首次生产版本发布：会写入 Orbit Registry 归属与 context（org owner token），属账号级副作用。
 - 用 orb 跑一条真实 pipeline：会新增 CI 消耗且需改分支 config。
 
