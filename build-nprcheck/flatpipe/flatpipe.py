@@ -11,6 +11,7 @@ import colorsys
 import json
 import os
 import sys
+import time
 
 import numpy as np
 from PIL import Image
@@ -20,12 +21,18 @@ import paramlib as PL          # contract constants: thresholds.yaml (rework-11)
 import runversion as RV        # artifact versioning (rework-11 追加项)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-# rework-11 (#24 可移植性): the worktree root defaults to the repository that
-# contains this script — never another checkout. FP_WORKTREE / FP_REFS override
-# the input/output root explicitly when a run needs one.
-WORKTREE = os.environ.get("FP_WORKTREE") or os.path.dirname(os.path.dirname(HERE))
-REFS = os.environ.get("FP_REFS") or os.path.join(WORKTREE, "out", "char", "p01", "refs")
+# K47_WORKTREE: default unchanged (author worktree); the assert-gate worktree
+# sets it so every read/write stays inside its own data copy.
+WORKTREE = os.environ.get("K47_WORKTREE") or os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # D65: derive from __file__, no hardcoded local path
+REFS = os.path.join(WORKTREE, "out", "char", "p01", "refs")
 CFG = json.load(open(os.path.join(HERE, "flatpipe-palette.json"), encoding="utf-8"))
+
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "flatbake"))
+try:
+    import identity
+except ImportError as _e:
+    raise SystemExit("IDENTITY REJECT: identity module unavailable (%s) — "
+                     "refusing to run an unguarded pipeline" % _e)
 
 VIEWS = {
     "front": "R2frontstab-front-20261229-1325.png",
@@ -91,6 +98,9 @@ def bands_overlap_check():
 
 
 def load_l0(path, view=None):
+    # K-47 9.4: the four-view main-chain inputs die here on identity mismatch
+    # (view=None is never a pass: assert_view rejects it against any sidecar).
+    identity.assert_view(path, view)
     im = Image.open(path).convert("RGB")
     a = np.asarray(im).astype(float)
     h, w, _ = a.shape
@@ -373,6 +383,7 @@ def region_field(a2, valid, view, hexmap0, fam_names, HERE, exports=None):
         if Mw.sum() > PL.px(PL.contract("anchor.region_trim_min_px"), valid.shape):
             regions["hands"] = Mw
     if os.path.exists(rpath):
+        identity.assert_view(rpath, view)   # regions npz: view + content hash
         rz = np.load(rpath)
         if "socks" in rz.files and rz["socks"].sum() > 100 and "boots" in regions:
             regions["boots"] = regions["boots"] | rz["socks"]
@@ -464,10 +475,17 @@ def region_field(a2, valid, view, hexmap0, fam_names, HERE, exports=None):
     # rework-6 C: skirt-shadow flatten pass. Region transform preserves relative
     # L (=line retention), so cast shadow at the top of the skin zone below the
     # skirt hem must be explicitly flattened: WIDE dips (>=9px blobs) within
-    # dilate(skirt) & skin-adjacent get L normalized to the skin interior
-    # median; narrow line structure is excluded by the open filter; the
-    # correction never crosses the skirt mask boundary.
+    # the rework-10 hem-anchored row window & skin-adjacent get aligned to the
+    # legs-core median Lab; narrow line structure is excluded by the open
+    # filter; the correction never crosses the skirt mask boundary.
+    # K-47 task-B (21:16 root cause): the old correction aligned L only
+    # ("H/S不动" was an untested implementation assumption, playbook 9.2) and
+    # left the band's chroma different from the skin below it (band C*5.0 vs
+    # below C*9.5 -> dE 4.9). The target is now the full Lab vector of the
+    # legs core (deep median): ONE region-level constant, soft-weighted by
+    # wsh — no per-pixel target, detection (dip/open/window) unchanged.
     shadow_px = 0
+    shadow_qc = None
     if "skirt" in regions and "legs" in regions:
         Msk = regions["skirt"]
         # rework-10 ?? (20:02): window = row scan band below skirt mass
@@ -491,16 +509,48 @@ def region_field(a2, valid, view, hexmap0, fam_names, HERE, exports=None):
             if shadow_px > 200:
                 wsh = np.clip(_nd.gaussian_filter(wide.astype(float), 1.5) * 1.4, 0.0, 1.0)
                 selm = wsh > 0.15
-                hs, ls, ss = rgb2hls_vec(outv[selm].astype(float))
-                corr = np.clip(Lmed - lumo[selm], 0, 20) * wsh[selm]
-                # lum<->L is non-linear: 2 refine iterations close the gap
-                for it in range(2):
-                    rgbt = hls2rgb_vec(hs, np.clip(ls + corr, 0, 100), ss)
-                    lvv = 0.299 * rgbt[:, 0] + 0.587 * rgbt[:, 1] + 0.114 * rgbt[:, 2]
-                    corr = np.clip(Lmed - lvv, 0, 20) * wsh[selm]
-                rgbf = hls2rgb_vec(hs, np.clip(ls + corr, 0, 100), ss)
-                outv2 = outv.copy()
-                outv2[selm] = np.clip(rgbf, 0, 255)
+                # Lab full-dim alignment (region-level): pull the band to the
+                # legs-core median Lab, weighted by the soft mask wsh so the
+                # feathered ring transitions gradually. Detection, window,
+                # 9x9 narrow-line exemption and skirt boundary all as above.
+                _rr = np.arange(H)[:, None]
+                lab0 = _sk.rgb2lab(np.clip(outv, 0, 255) / 255.0)
+                _bmask = Msk_h & ~Msk & regions["legs"] & valid
+                _qmask = regions["legs"] & valid & (_rr > hemrow + _N)
+                if _qmask.sum() <= 50:
+                    _qmask = deep
+                tgt = np.median(lab0[deep], 0)          # legs-core median (constant)
+                lab1 = lab0.copy()
+                _aw = wsh[selm][:, None]
+                lab1[selm] = lab0[selm] + _aw * (tgt - lab0[selm])
+                outv2 = np.clip(_sk.lab2rgb(lab1) * 255.0, 0, 255)
+                # QC on the QUANTIZED artifact (save path truncates to uint8)
+                outvq = np.clip(outv2, 0, 255).astype(np.uint8).astype(float)
+                labq = _sk.rgb2lab(outvq / 255.0)
+                if _bmask.sum() > 50 and _qmask.sum() > 50:
+                    pb, qb = np.median(lab0[_bmask], 0), np.median(lab0[_qmask], 0)
+                    qq, qb2 = np.median(labq[_bmask], 0), np.median(labq[_qmask], 0)
+                    de_pre = float(np.linalg.norm(pb - qb))
+                    de_post = float(np.linalg.norm(qq - qb2))
+                    dl_post = float(qq[0] - qb2[0])
+                    med_post = float(np.median(np.linalg.norm(
+                        labq[_bmask] - qb2[None, :], axis=1)))
+                    shadow_qc = {
+                        "window_rows": [max(0, hemrow - 12), hemrow + _N],
+                        "band_px": int(_bmask.sum()), "corrected_px": int(selm.sum()),
+                        "below_px": int(_qmask.sum()),
+                        "target_lab": [round(float(x), 2) for x in tgt],
+                        "pre": {"band_lab": [round(float(x), 2) for x in pb],
+                                "below_lab": [round(float(x), 2) for x in qb],
+                                "de_mean": round(de_pre, 2)},
+                        "post": {"band_lab": [round(float(x), 2) for x in qq],
+                                 "below_lab": [round(float(x), 2) for x in qb2],
+                                 "de_mean": round(de_post, 2),
+                                 "de_median_px": round(med_post, 2),
+                                 "dL": round(dl_post, 2)},
+                        # acceptance (task-B): band vs below dE <= 2, |dL| <= 2
+                        "pass": bool(de_post <= 2.0 and abs(dl_post) <= 2.0),
+                    }
                 outv = outv2
 
     famimg = np.full((H, W), -1, np.int8)
@@ -528,6 +578,8 @@ def region_field(a2, valid, view, hexmap0, fam_names, HERE, exports=None):
     de["uncovered_px"] = int((famimg < 0).sum())
     de["bg_const_px"] = bg_const_px
     de["shadow_flatten_px"] = shadow_px
+    if shadow_qc is not None:
+        de["shadow_band"] = shadow_qc
     return outv, famimg, de, mpath, consistency, valid
 
 
@@ -606,6 +658,7 @@ def run_view(view, fn):
     _rzp = os.path.join(HERE, "masks", "regions", os.environ.get("FP_REGIONS", "regions-%s.npz" % view))
     mface = None
     if os.path.exists(_rzp):
+        identity.assert_view(_rzp, view)    # regions npz: view + content hash
         _rz0 = np.load(_rzp)
         if "face" in _rz0.files and _rz0["face"].sum() > 200:
             mface = ndimage.binary_closing(_rz0["face"], np.ones((3, 3)))
@@ -652,6 +705,7 @@ def run_view(view, fn):
     region_mode = "heuristic"
     rz_path = os.path.join(HERE, "masks", "regions", os.environ.get("FP_REGIONS", "regions-%s.npz" % view))
     if os.path.exists(rz_path):
+        identity.assert_view(rz_path, view)  # regions npz: view + content hash
         rz = np.load(rz_path)
         li_boots = fam_names.index("boots")
         lumA2 = 0.299 * a2[..., 0] + 0.587 * a2[..., 1] + 0.114 * a2[..., 2]
@@ -884,6 +938,11 @@ def run_view(view, fn):
     # first, and every artifact gets a same-frame <artifact>.run.json sidecar.
     _arch = {os.path.basename(p): RV.stage(p) for p in (op, qcp, crp)}
     Image.fromarray(out.astype(np.uint8)).save(op)
+    # K-47 9.4: sidecar written in the same frame as the product, so every
+    # consumer (enhance/maskverify/align) can assert_view it at load.
+    identity.write_meta(op, view=view, size=[out.shape[0], out.shape[1]],
+                        produced_by="flatpipe.run_view",
+                        ts=time.strftime("%Y-%m-%dT%H:%M:%S%z"))
     json.dump(qc, open(qcp, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     # evidence crops: torso (coat/gold) 2x on output & input
     Image.fromarray(out.astype(np.uint8)).crop((fig[4], waist - 40, fig[5], hem + 80)).resize(
