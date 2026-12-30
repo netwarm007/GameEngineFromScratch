@@ -96,8 +96,17 @@ contract:
   # --- 分辨率基准（绝对 px 契约全部以该尺寸为基准，按面积比缩放） ---
   anchor:
     ref_size: 1024
-    provenance: "16:13 批准基准件为 1024 分辨率；2048 输入按 (H*W)/(ref_size^2) 缩放绝对 px 门"
-    consumers: ["paramlib.geometry/count_scale"]
+    gen_size: "1024*1024"      # AI mask 生成分辨率（review #9：参数化，禁写死）
+    border_ring_px: 16         # bg 采样环宽（review #14：按分辨率缩放）
+    card_blob_min_px: 4000     # L0 卡片 blob 下限（ref_size 基准；原始出处待补）
+    region_min_px: 150         # region core/size 下限（region_field 三处）
+    region_use_min_px: 60      # ΔE 代表样本下限（两处）
+    region_trim_min_px: 300    # gold/hands 裁剪后保留下限
+    bleed_min_px: 50           # bleed 度量的族尺寸下限
+    noise_merge_px: 30         # L2 小块合并上限
+    provenance: "16:13 批准基准件为 1024 分辨率；2048 输入按 (H*W)/(ref_size^2) 缩放绝对 px 门；card_blob 原始出处待补"
+    consumers: ["paramlib.geometry/count_scale/px", "flatpipe_orthof.SIZE",
+                "flatpipe.load_l0/region_field/run_view"]
     status: migrated
 
   # --- 导出方法常数（方法本身是 §9.1 规定，系数为契约） ---

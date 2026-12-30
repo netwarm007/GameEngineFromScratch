@@ -39,7 +39,9 @@ VIEW = (sys.argv[1] if len(sys.argv) > 1 else "front")
 FLAT = sorted([f for f in glob.glob(os.path.join(REFS, "orthof-%s-flat-*.png" % VIEW)) if "record" not in f], key=os.path.getmtime)[-1]
 BATCH = "orthomask"
 URL = "https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation"
-SIZE = "1024*1024"
+# anchor (thresholds.yaml anchor.gen_size): generation resolution is a
+# parameter, not a baked string (review #9: 1024/2048 must be switchable).
+SIZE = os.environ.get("FP_GEN_SIZE") or str(PL.contract("anchor.gen_size"))
 
 import detail_maskgen as mg  # noqa: E402  (P/NEG/MK/key/b64 reusable; no side effects)
 
@@ -229,10 +231,12 @@ def apply_regions(mpath):
               "boots": int(boots.sum()), "hands": int(hands.sum()),
               "sock": int(socks.sum()), "face": int(red.sum())}
     # contract (thresholds.yaml maskapply): iou_min=0.80; the three px counts
-    # are ref_size=1024 baseline counts, area-scaled by the anchor batch.
+    # are ref_size=1024 baseline counts, area-scaled to this mask's resolution.
     _ma = PL.contract("maskapply")
-    ok = (iou >= float(_ma["iou_min"]) and counts["legs"] > 800
-          and counts["skirt"] > 800 and counts["boots"] > 400)
+    ok = (iou >= float(_ma["iou_min"])
+          and counts["legs"] > PL.px(_ma["legs_min_px"], (H, W))
+          and counts["skirt"] > PL.px(_ma["skirt_min_px"], (H, W))
+          and counts["boots"] > PL.px(_ma["boots_min_px"], (H, W)))
     if ok:
         np.savez_compressed(os.path.join(MDIR, "regions", "regions-orthof-%s.npz" % VIEW),
                             legs=legs, skirt=skirt, boots=boots, hands=hands,

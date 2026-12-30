@@ -72,6 +72,10 @@ def check(v, mask_override=None):
     ys, xs = np.where(fg)
     y0, y1, x0, x1 = int(ys.min()), int(ys.max()), int(xs.min()), int(xs.max())
     HH, WW = y1 - y0, x1 - x0
+    # geometry anchor record (§9.1 ②): bbox + area scale used for px gates
+    _geom = {"y0": y0, "y1": y1, "x0": x0, "x1": x1,
+             "HH": HH, "WW": WW,
+             "area_scale": round(PL.area_scale(inp.shape), 4)}
     face_raw = seg == idx["face"] if "face" in idx else np.zeros_like(fg)
     # face presence/absence measured on INPUT-SKIN-Corroborated pixels only
     # (phantom red on hair is not a face; apply-layer invalidates it anyway)
@@ -89,7 +93,7 @@ def check(v, mask_override=None):
         if "hands" in rz.files:
             hands_all = rz["hands"]
     g = {"mask_file": os.path.basename(mpath), "render_dE": rde,
-         "params_export": _pex}
+         "params_export": _pex, "geometry": _geom}
     # contract (thresholds.yaml render_dE): default=25 (16:07 返工单6 A2),
     # hair=40 (17:4x 回报提议 / 18:3x 复核定数) — no bare literal here.
     _th = PL.contract("render_dE")
@@ -97,12 +101,13 @@ def check(v, mask_override=None):
     _th_by = _th["by_class"]
     g["render_ok"] = bool(all(d <= float(_th_by.get(k, _th_def)) for k, d in rde.items()))
     # contract (thresholds.yaml mask_presence): A1 existence matrix + A2 hand
-    # sanity; px values are the ref_size=1024 baseline, area scaling is applied
-    # by the anchor batch (paramlib.count_scale).
+    # sanity; px values are the ref_size=1024 baseline, area-scaled to this
+    # input by paramlib.px (identity at the reference resolution).
     _mp = PL.contract("mask_presence")
-    _face_min = int(_mp["face_min_px"])
-    _face_max = int(_mp["face_max_px"])
-    _hands_min = int(_mp["hands_min_px"])
+    _shape = inp.shape          # px contracts scale with this input's resolution
+    _face_min = PL.px(_mp["face_min_px"], _shape)
+    _face_max = PL.px(_mp["face_max_px"], _shape)
+    _hands_min = PL.px(_mp["hands_min_px"], _shape)
     if v == "back":
         g["face_absent"] = bool(int(face.sum()) <= _face_max)
     else:
@@ -119,7 +124,7 @@ def check(v, mask_override=None):
         lbl, n = ndimage.label(hands_all)
         cents = ndimage.center_of_mass(hands_all, lbl, range(1, n + 1))
         sizes = ndimage.sum(hands_all, lbl, range(1, n + 1))
-        _blob_min = int(_mp["hand_blob_min_px"])
+        _blob_min = PL.px(_mp["hand_blob_min_px"], _shape)
         big = [(c, s) for c, s in zip(cents, sizes) if s >= _blob_min]
 
         def pos_ok(c):
@@ -164,9 +169,9 @@ def check(v, mask_override=None):
     g["raw_counts"] = raw
     _vc = PL.contract("view_consistency")
     if v == "back":
-        g["view_consist_ok"] = bool(raw["face"] <= int(_vc["back_face_max"])
-                                    and raw["ribbon"] <= int(_vc["back_ribbon_max"])
-                                    and raw["shirt"] <= int(_vc["back_shirt_max"]))
+        g["view_consist_ok"] = bool(raw["face"] <= PL.px(_vc["back_face_max"], _shape)
+                                    and raw["ribbon"] <= PL.px(_vc["back_ribbon_max"], _shape)
+                                    and raw["shirt"] <= PL.px(_vc["back_shirt_max"], _shape))
     else:
         g["view_consist_ok"] = True
     keys = ["face_absent" if v == "back" else "face_present",

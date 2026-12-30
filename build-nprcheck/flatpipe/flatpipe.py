@@ -93,7 +93,8 @@ def load_l0(path, view=None):
     im = Image.open(path).convert("RGB")
     a = np.asarray(im).astype(float)
     h, w, _ = a.shape
-    fr = 16
+    # anchor: border ring width scales with the resolution (16 px at ref_size)
+    fr = max(4, PL.px(PL.contract("anchor.border_ring_px"), (h, w)))
     border = np.concatenate([a[:fr].reshape(-1, 3), a[-fr:].reshape(-1, 3),
                              a[:, :fr].reshape(-1, 3), a[:, -fr:].reshape(-1, 3)])
     bg = np.median(border, axis=0)
@@ -113,7 +114,8 @@ def load_l0(path, view=None):
     nw = ndimage.binary_fill_holes(ndimage.binary_dilation(nw, iterations=12))
     nw = ndimage.binary_opening(nw, iterations=4)   # drop thin bridges
     lab0, n0 = ndimage.label(nw)
-    keep = [i for i in range(1, n0 + 1) if (lab0 == i).sum() > 4000]
+    keep = [i for i in range(1, n0 + 1)
+            if (lab0 == i).sum() > PL.px(PL.contract("anchor.card_blob_min_px"), (h, w))]
     card = np.isin(lab0, keep) & reg if keep else np.zeros((h, w), bool)
     card_box = None
     labf, nf = ndimage.label(fg)
@@ -324,10 +326,10 @@ def region_field(a2, valid, view, hexmap0, fam_names, HERE, exports=None):
         if cn not in idx:
             continue
         M = seg == idx[cn]
-        if M.sum() <= 150:
+        if M.sum() <= PL.px(PL.contract("anchor.region_min_px"), valid.shape):
             continue
         core = _nd.binary_erosion(M, np.ones((3, 3)))
-        use = core if core.sum() > 150 else M
+        use = core if core.sum() > PL.px(PL.contract("anchor.region_min_px"), valid.shape) else M
         cc = float(cons_ok(cn, a2[use]).mean()) if use.sum() else 0.0
         consistency[cn] = round(cc, 3)
         if cc < float(PL.contract("region_trust.consistency_min")):
@@ -354,16 +356,16 @@ def region_field(a2, valid, view, hexmap0, fam_names, HERE, exports=None):
         rg, gg, bg_ = a2[..., 0], a2[..., 1], a2[..., 2]
         goldish = (rg - bg_ >= 25) & (rg >= 110) & (gg >= bg_)
         Mg = regions["gold_trim"] & goldish
-        if Mg.sum() > 300:
+        if Mg.sum() > PL.px(PL.contract("anchor.region_trim_min_px"), valid.shape):
             regions["gold_trim"] = Mg
         else:
             del regions["gold_trim"]
     if "hands" in regions:
         r_, g_, b_ = a2[..., 0], a2[..., 1], a2[..., 2]
         lum_ = 0.299 * r_ + 0.587 * g_ + 0.114 * b_
-        warmm = (r_ - b_ >= 8) & (lum_ >= 140)
+        warmm = (r_ - b_ >= 8) & (lum_ >= _wl)   # exported warm-skin floor
         Mw = regions["hands"] & warmm
-        if Mw.sum() > 300:
+        if Mw.sum() > PL.px(PL.contract("anchor.region_trim_min_px"), valid.shape):
             regions["hands"] = Mw
     if os.path.exists(rpath):
         rz = np.load(rpath)
@@ -377,8 +379,8 @@ def region_field(a2, valid, view, hexmap0, fam_names, HERE, exports=None):
     for cn, M in regions.items():
         famn = CL2FAM[cn]
         core = _nd.binary_erosion(M, np.ones((3, 3)))
-        use = (core if core.sum() > 150 else M) & valid
-        if use.sum() < 60:
+        use = (core if core.sum() > PL.px(PL.contract("anchor.region_min_px"), valid.shape) else M) & valid
+        if use.sum() < PL.px(PL.contract("anchor.region_use_min_px"), valid.shape):
             continue
         rep = np.median(a2[use], 0)
         if famn is None:                       # face: identity transform
@@ -511,8 +513,8 @@ def region_field(a2, valid, view, hexmap0, fam_names, HERE, exports=None):
             continue
         own = (widx == i) & valid
         core = _nd.binary_erosion(own, np.ones((3, 3)))
-        use = core if core.sum() > 150 else own
-        if use.sum() < 60:
+        use = core if core.sum() > PL.px(PL.contract("anchor.region_min_px"), valid.shape) else own
+        if use.sum() < PL.px(PL.contract("anchor.region_use_min_px"), valid.shape):
             continue
         rop = np.median(outv[use], 0) / 255.0
         L1 = _sk.rgb2lab(np.array([[rop]])) [0, 0]
@@ -701,7 +703,7 @@ def run_view(view, fn):
         if n <= 1:
             continue
         sizes = ndimage.sum(cm, lb, range(1, n + 1))
-        small_ids = np.flatnonzero(sizes < 30) + 1
+        small_ids = np.flatnonzero(sizes < PL.px(PL.contract("anchor.noise_merge_px"), valid.shape)) + 1
         if not small_ids.size:
             continue
         prot = any(p["color"] == nm for p in CFG["protect"])
@@ -803,6 +805,8 @@ def run_view(view, fn):
           "card_erased_px": int(erased.sum()),
           "clusters": qc_dbg_clusters,
           "unmatched_clusters_px": unmatched,
+          # current-geometry anchors (§9.1 ②: HH/WW + area scale for px gates)
+          "geometry": PL.geometry(a0, valid),
           # every value exported from THIS input this run (§9.1 audit trail)
           "params_export": ex}
     hexmap = {c["name"]: c["hex"] for c in CFG["colors"]}
@@ -837,7 +841,8 @@ def run_view(view, fn):
         A, B = [fam_names.index(x) for x in pair]
         mA = (famimg == A) & ~edge
         mB = (famimg == B) & ~edge
-        if mA.sum() < 50 or mB.sum() < 50:
+        if mA.sum() < PL.px(PL.contract("anchor.bleed_min_px"), valid.shape) or \
+                mB.sum() < PL.px(PL.contract("anchor.bleed_min_px"), valid.shape):
             bleed["%s|%s" % pair] = "skip(small)"
             continue
         dt = ndimage.distance_transform_edt(mB)

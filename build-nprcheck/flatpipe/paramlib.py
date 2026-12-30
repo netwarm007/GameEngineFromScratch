@@ -251,7 +251,21 @@ def geometry(a, valid=None, ref_size=None):
     return {"H": int(H), "W": int(W), "y0": y0, "y1": y1, "x0": x0, "x1": x1,
             "HH": y1 - y0, "WW": x1 - x0, "fg_px": int(m.sum()),
             "ref_size": int(ref_size),
-            "area_scale": round((H * W) / float(ref_size * ref_size), 4)}
+            "area_scale": round(area_scale((H, W)), 4)}
+
+
+def area_scale(shape):
+    """(H*W) / ref_size^2 for this image: 1.0 at the contract reference
+    resolution, 4.0 at double the linear size (1024 <-> 2048 mixing)."""
+    H, W = int(shape[0]), int(shape[1])
+    ref = int(contract("anchor.ref_size"))
+    return (H * W) / float(ref * ref)
+
+
+def px(value, shape):
+    """Scale an absolute-pixel contract value (measured at ref_size) to this
+    image's resolution. Identical at the reference size, x4 at 2048."""
+    return int(round(float(value) * area_scale(shape)))
 
 
 def count_scale(geom):
