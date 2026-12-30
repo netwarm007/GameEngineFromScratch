@@ -1,7 +1,7 @@
 # CircleCI private orb 可行性研究（GEFS）
 
 - 研究委托：司需（云轩，C mid 91f13ff9…，2026-12-10T11:57:37Z）
-- 执行：GEFS 主开 小企鹅 / 会话 `01750738-ef00-4ab5-b9e6-d06b81442efb`（专项 worker 执行，主开复核）
+- 执行：GEFS 主开 小企鹅 / 会话 `01750738`（专项 worker 执行，主开复核）
 - 复核方式：主开独立复算 pipeline 1243 的 job 耗时（`build_linux` 35.27 min、`build_windows` 49.87 min、`build_macos` 23.60 min），与本文一致；并纠正一处分母：本地主检出曾落后 `origin/master` 229 个提交，本文一律以 `origin/master`（`0197933a`）为基线。
 - 硬约束遵守：**未修改任何生产 CI 配置**（`master` 与 `continue_config.yml` 未动）、未创建/发布任何 orb、未打印任何 token、未新增 CI 消耗。
 
@@ -124,7 +124,7 @@
 - "**Every organization registered on CircleCI is able to claim one unique Namespace. This includes your personal organization** and any organization you are a member of." — <https://circleci.com/docs/orbs/author/create-test-and-publish-a-registry-orb/>（2026-10-23）
 - "Each user or organization can claim **one** unique and **immutable** namespace." 需 org **owner**；改 namespace 需联系 support。— <https://circleci.com/docs/orbs/use/orb-concepts/>
 - 命令：`circleci namespace create <name> --org-id <your-organization-id>`（org id 在 web app Org 页，或 API `GET /api/v2/me/collaborations`）。
-- **本账号实测**：`GET /api/v2/me` → `login=netwarm007`，`id=2409a70d-8a14-4d82-851e-6ad2eba09a64`；`GET /api/v2/me/collaborations` 中个人 org = `gh/netwarm007`，`org id = 7a136cb0-281c-4f46-89e3-71a9d75486a6`。
+- **本账号实测**：`GET /api/v2/me` → `login=netwarm007`，`id=2409a70d`；`GET /api/v2/me/collaborations` 中个人 org = `gh/netwarm007`，`org id = 7a136cb0`。
 - **本账号实测**：`circleci namespace get netwarm007` → `error: No namespace named "netwarm007" exists.`；`circleci orb list netwarm007` → 同错。→ **尚未认领 namespace，private orb 需先认领（一次、不可逆命名）。**
   - 说明：`GET /api/v2/orb/namespaces?org-id=...` 对个人 org / EpicGames / NVIDIAGameWorks **均返回 404**，该端点形态不可用于判断，改用 CLI 判定（已证）。
 
