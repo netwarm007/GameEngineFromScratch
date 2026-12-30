@@ -1,0 +1,30 @@
+{
+ "runid": "20261230T145144Z-b2b137",
+ "ts_utc": "2026-12-30T14:52:11Z",
+ "artifact": "after-d.json",
+ "thresholds_sha256": "b2b137b859854e23651953650bad0f6082f2506cb573b7577674cabcb12084fc",
+ "input": {
+  "front": "orthof-front-flat-n1-20261230-132944.png",
+  "back": "orthof-back-flat-n1-20261230-132951.png",
+  "left": "orthof-left-flat-n1-20261230-132958.png",
+  "right": "orthof-right-flat-n1-20261230-133006.png"
+ },
+ "gate": {
+  "front": {
+   "sha256": "58b385fb9955c4ed763bd4172035b4a622cae1d3d18cc2dd25291c2aa26700ba",
+   "coverage_pct": 100.0
+  },
+  "back": {
+   "sha256": "d15fba673aec116f63ec2865210860b215bdf02ff05f7e3442c441b108953b74",
+   "coverage_pct": 100.0
+  },
+  "left": {
+   "sha256": "5cb3cdde0bdf2cddfee4a5f176e159392bff6e9a77dfd01835dfaf374d26bb06",
+   "coverage_pct": 100.0
+  },
+  "right": {
+   "sha256": "912aba85583b0f0f8b7c68d5a55b2f5fb4a06c4927d460747fc8e2c190d9a541",
+   "coverage_pct": 100.0
+  }
+ }
+}

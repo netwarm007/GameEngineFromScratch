@@ -98,6 +98,8 @@ contract:
     ref_size: 1024
     gen_size: "1024*1024"      # AI mask 生成分辨率（review #9：参数化，禁写死）
     border_ring_px: 16         # bg 采样环宽（review #14：按分辨率缩放）
+    ring_min_px: 4             # bg 采样环宽下限
+    corner_ring_px: 20         # 角采样窗（maskgate/maskread 同族；按分辨率缩放，review #14）
     card_blob_min_px: 4000     # L0 卡片 blob 下限（ref_size 基准；原始出处待补）
     region_min_px: 150         # region core/size 下限（region_field 三处）
     region_use_min_px: 60      # ΔE 代表样本下限（两处）
@@ -113,11 +115,22 @@ contract:
   export:
     fg_method: ring_margin      # otsu | ring_margin（两种可复核的 bg/fg 分界方法）
     fg_noise_spread_k: 6.0      # ring_margin: q75 + k*max(q75-q50,1)，以 otsu 封顶
+    min_spread: 1.0             # ring_margin 展宽下限（防 q75==q50 时归零）
     warm_white_dist_tol: 16.0  # 暖白残留判定：到实测亮中性色心的最大通道距离
     bright_neutral_mad_k: 2.0
-    provenance: "§9.1 方法（中位数±MAD / Otsu / 簇间距）；系数为返工11 立册方法常数"
+    # 以下为返工11 收编的原代码字面量（同族色距/采样窗，出处见各行原注释）
+    warm_r0_min: 10             # 暖色距下限 r-b（cons_ok 暖肤 / maskgate warm / 导出采样）
+    warm_white_r0_min: 8        # 暖白残留暖度下限 r-b（原 #FDF5EC 判定）
+    cool_dark_r0_max: 18        # 冷暗袖口色距上限 r-b（原 cool_dark 谓词）
+    bright_chroma_max: 30       # 亮中性采样窗 chroma 上限（median±MAD 导出）
+    bright_lum_min: 190         # 亮中性采样窗 lum 下限（median±MAD 导出）
+    neutral_chroma_max: 40      # 亮中性色心采样 chroma 上限（top-q 导出）
+    bright_q: 0.99              # 亮中性色心分位
+    min_sample_px: 50           # 导出样本量下限（不足即 fail loud）
+    provenance: "§9.1 方法（中位数±MAD / Otsu / 簇间距）；系数与收编字面量为返工11 立册方法常数"
     consumers: ["paramlib.export_fg_threshold", "paramlib.export_bright_neutral_lum",
-                "paramlib.export_bright_neutral_rgb", "flatpipe warm-white 残留判定"]
+                "paramlib.export_bright_neutral_rgb", "paramlib.export_warm_skin_lum",
+                "flatpipe region_field/cons_ok 与暖白残留", "maskgate_formal warm/cool_dark"]
     status: migrated
 
 # 已立册、代码迁移让渡给领地方的常数（不改其算法，只登记；code 迁移见 owner）

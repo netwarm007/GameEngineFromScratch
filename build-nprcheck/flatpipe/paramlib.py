@@ -82,13 +82,6 @@ def robust(values):
     return med, mad
 
 
-def _hist_peak_gap(lum):
-    """Second-strongest histogram mode distance guard: returns the dominant
-    peak (0..255) so callers can sanity-check a bimodal split."""
-    hist, _ = np.histogram(lum, bins=256, range=(0.0, 255.0))
-    return int(np.argmax(hist))
-
-
 def export_fg_threshold(a, bg, ring=16, name="valid"):
     """Background/figure separation threshold (replaces the bare `> 24`).
 
@@ -121,7 +114,7 @@ def export_fg_threshold(a, bg, ring=16, name="valid"):
     method = str(contract("export.fg_method"))
     if method == "ring_margin":
         k = float(contract("export.fg_noise_spread_k"))
-        t = q75 + k * max(q75 - q50, 1.0)
+        t = q75 + k * max(q75 - q50, float(contract("export.min_spread")))
         if t_otsu is not None:
             t = min(t, t_otsu)
         desc = "min(bg_ring_q75 + %g*max(q75-q50,1), otsu)" % k
@@ -155,18 +148,21 @@ def export_corner_bg(a, ring=20, name="bg_corner"):
             "n_px": int(corners.shape[0])}
 
 
-def export_bright_neutral_rgb(inp, fg=None, name="bright_neutral_ref", q=0.99):
+def export_bright_neutral_rgb(inp, fg=None, name="bright_neutral_ref", q=None):
     """Measured bright warm-white reference of THIS input (replaces the
     #FDF5EC sample literals 245/235/225). Method: median RGB of the brightest
-    neutral figure pixels (top (1-q) luminance among chroma <= 40 pixels)."""
+    neutral figure pixels (top (1-q) luminance among neutral-chroma pixels);
+    q and the sampling windows come from thresholds.yaml export.*."""
     inp = np.asarray(inp, float)
+    if q is None:
+        q = float(contract("export.bright_q"))
     lum = 0.299 * inp[..., 0] + 0.587 * inp[..., 1] + 0.114 * inp[..., 2]
     chroma = inp.max(axis=2) - inp.min(axis=2)
-    cand = chroma <= 40
+    cand = chroma <= float(contract("export.neutral_chroma_max"))
     if fg is not None:
         cand &= fg
     px = lum[cand]
-    if px.size < 50:
+    if px.size < float(contract("export.min_sample_px")):
         raise RuntimeError("export_bright_neutral_rgb: not enough neutral pixels")
     thr = float(np.quantile(px, q))
     sel = cand & (lum >= thr)
@@ -182,13 +178,14 @@ def export_bright_neutral_rgb(inp, fg=None, name="bright_neutral_ref", q=0.99):
 def export_warm_skin_lum(inp, fg=None, name="warm_skin_lum_min"):
     """Luminance floor for warm-skin predicates (replaces the bare `>= 145`).
 
-    Method: Otsu over the luminance of warm candidates (r-b >= 10) inside the
-    figure — splits bright skin from warm-but-dark material (gold/brown/dark).
+    Method: Otsu over the luminance of warm candidates (r-b >= export.warm_r0_min)
+    inside the figure — splits bright skin from warm-but-dark material
+    (gold/brown/dark).
     """
     inp = np.asarray(inp, float)
     r0 = inp[..., 0] - inp[..., 2]
     lum = 0.299 * inp[..., 0] + 0.587 * inp[..., 1] + 0.114 * inp[..., 2]
-    cand = r0 >= 10
+    cand = r0 >= float(contract("export.warm_r0_min"))
     if fg is not None:
         cand &= fg
     px = lum[cand]
@@ -228,7 +225,8 @@ def export_bright_neutral_lum(inp, fg=None, name="bright_neutral_lum"):
     inp = np.asarray(inp, float)
     lum = 0.299 * inp[..., 0] + 0.587 * inp[..., 1] + 0.114 * inp[..., 2]
     chroma = inp.max(axis=2) - inp.min(axis=2)
-    cand = (chroma <= 30) & (lum >= 190)
+    cand = ((chroma <= float(contract("export.bright_chroma_max"))) &
+            (lum >= float(contract("export.bright_lum_min"))))
     if fg is not None:
         cand &= fg
     px = lum[cand]

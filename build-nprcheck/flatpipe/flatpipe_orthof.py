@@ -29,6 +29,7 @@ except ImportError:
     identity=None
 sys.path.insert(0, HERE)
 import paramlib as PL          # contract constants: thresholds.yaml (rework-11)
+import runversion as RV        # artifact versioning (rework-11 追加项)
 # rework-11 (#24 可移植性): repo-relative default, FP_WORKTREE override only.
 WORKTREE = os.environ.get("FP_WORKTREE") or os.path.dirname(os.path.dirname(HERE))
 REFS = os.environ.get("FP_REFS") or os.path.join(WORKTREE, "out", "char", "p01", "refs")
@@ -249,6 +250,7 @@ def apply_regions(mpath):
 
 def main():
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    fg = None                      # formal gate verdict (set in the gen branch)
     if identity:
         identity.assert_view(FLAT, VIEW)
     print("FLAT input:", FLAT)
@@ -297,11 +299,18 @@ def main():
                                "unmatched_clusters_px", "line_px", "face_px", "drift", "bleed")}
     fam = {n: v.get("hex_rate", 0) for n, v in qc["families"].items() if v.get("px", 0) > 0}
     print("QC", json.dumps({"keep": keep, "hex_rates": fam}, ensure_ascii=False, indent=1))
+    vp = os.path.join(HERE, "orthomask-verify-%s.json" % VIEW)
+    RV.stage(vp)                     # versioning: archive instead of overwrite
     json.dump({"mask_model": model, "mask_cost": cost, "validation": val,
                "qc_keep": keep, "hex_rates": fam,
                "input": os.path.basename(FLAT)},
-              open(os.path.join(HERE, "orthomask-verify-%s.json" % VIEW), "w", encoding="utf-8"),
+              open(vp, "w", encoding="utf-8"),
               ensure_ascii=False, indent=1)
+    RV.sidecar(vp, input={"path": os.path.basename(FLAT),
+                          "content_sha256": RV.sha256_file(FLAT)},
+               gate={"mask_ok": bool(val.get("ok")),
+                     "formal_gate": bool(fg.get("PASS")) if isinstance(fg, dict) else None,
+                     "coverage_pct": keep.get("coverage_pct")})
     make_compare()
 
 
@@ -319,8 +328,12 @@ def make_compare():
     for i, (t, lb) in enumerate(zip(tiles, labs)):
         canvas.paste(t, (i * (s + 12) + 6, 24))
         dr.text((i * (s + 12) + 8, 6), lb, fill=(0, 0, 0))
-    canvas.save(os.path.join(REFS, "orthof-maskverify-%s-compare.png" % VIEW))
-    print("COMPARE", os.path.join(REFS, "orthof-maskverify-%s-compare.png" % VIEW))
+    cp = os.path.join(REFS, "orthof-maskverify-%s-compare.png" % VIEW)
+    RV.stage(cp)                     # versioning: archive instead of overwrite
+    canvas.save(cp)
+    RV.sidecar(cp, input={"path": os.path.basename(FLAT)},
+               gate={"note": "visual compare only"})
+    print("COMPARE", cp)
 
 
 if __name__ == "__main__":

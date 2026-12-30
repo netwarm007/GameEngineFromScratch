@@ -25,6 +25,7 @@ from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import flatpipe  # noqa: E402
+import runversion as RV  # noqa: E402  (artifact versioning, rework-11 追加项)
 
 REFS = os.path.join(os.path.dirname(os.path.dirname(HERE)), "out", "char", "p01", "refs")
 REG = os.path.join(HERE, "masks", "regions")
@@ -75,9 +76,16 @@ def run(tag, setname="new"):
                                         qc.get("families", {}).items()}}
         print("RUN", tag, v, man["views"][v]["sha256"][:16],
               "cov", keep.get("coverage_pct"))
-    json.dump(man, open(os.path.join(OUTDIR, "%s.json" % tag), "w", encoding="utf-8"),
+    mpath = os.path.join(OUTDIR, "%s.json" % tag)
+    RV.stage(mpath)                       # never overwrite a manifest in place
+    json.dump(man, open(mpath, "w", encoding="utf-8"),
               ensure_ascii=False, indent=1)
-    print("MANIFEST", os.path.join(OUTDIR, "%s.json" % tag))
+    RV.sidecar(mpath,
+               input={v: man["views"][v]["input"] for v in man["views"]},
+               gate={v: {"sha256": man["views"][v]["sha256"],
+                         "coverage_pct": man["views"][v]["qc"].get("coverage_pct")}
+                     for v in man["views"]})
+    print("MANIFEST", mpath)
     return man
 
 

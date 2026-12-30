@@ -17,6 +17,7 @@ from PIL import Image
 from scipy import ndimage
 
 import paramlib as PL          # contract constants: thresholds.yaml (rework-11)
+import runversion as RV        # artifact versioning (rework-11 追加项)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # rework-11 (#24 可移植性): the worktree root defaults to the repository that
@@ -94,7 +95,8 @@ def load_l0(path, view=None):
     a = np.asarray(im).astype(float)
     h, w, _ = a.shape
     # anchor: border ring width scales with the resolution (16 px at ref_size)
-    fr = max(4, PL.px(PL.contract("anchor.border_ring_px"), (h, w)))
+    fr = max(int(PL.contract("anchor.ring_min_px")),
+             PL.px(PL.contract("anchor.border_ring_px"), (h, w)))
     border = np.concatenate([a[:fr].reshape(-1, 3), a[-fr:].reshape(-1, 3),
                              a[:, :fr].reshape(-1, 3), a[:, -fr:].reshape(-1, 3)])
     bg = np.median(border, axis=0)
@@ -264,9 +266,12 @@ def region_field(a2, valid, view, hexmap0, fam_names, HERE, exports=None):
 
     exports = exports if exports is not None else {}
     # export (§9.1): warm-skin luminance floor measured from THIS input
-    # (replaces the bare `>= 145` in the consistency predicates below).
+    # (replaces the bare `>= 145` in the consistency predicates below); the
+    # warm chroma width stays a contract number (thresholds.yaml export.*).
     _wl = float(exports.setdefault(
         "warm_skin_lum", PL.export_warm_skin_lum(a2, valid))["value"])
+    _warm_r0 = float(PL.contract("export.warm_r0_min"))
+    _warm_white_r0 = float(PL.contract("export.warm_white_r0_min"))
 
     mpath = os.path.join(HERE, "masks", "canonical", "mask-%s-orthof.png" % view)
     if not os.path.exists(mpath):
@@ -308,9 +313,9 @@ def region_field(a2, valid, view, hexmap0, fam_names, HERE, exports=None):
             "ribbon": (b >= r) & (lum <= 160),
             "shirt": (lum >= 195) & (np.abs(r0) <= 16),
             "skirt": (lum >= 135) & (np.abs(r0) <= 18),
-            "legs": (r0 >= 10) & (lum >= _wl),
-            "hands": (r0 >= 10) & (lum >= _wl),
-            "face": (r0 >= 10) & (lum >= _wl),
+            "legs": (r0 >= _warm_r0) & (lum >= _wl),
+            "hands": (r0 >= _warm_r0) & (lum >= _wl),
+            "face": (r0 >= _warm_r0) & (lum >= _wl),
             "gold_trim": (r0 >= 25) & (lum >= 110) & (g >= b),
             # rework-10: ribbon must be corroborated by ribbon-FAMILY input
             # color (cool blue, b-r>=28, mid-dark lum) -- back-view phantoms
@@ -363,7 +368,7 @@ def region_field(a2, valid, view, hexmap0, fam_names, HERE, exports=None):
     if "hands" in regions:
         r_, g_, b_ = a2[..., 0], a2[..., 1], a2[..., 2]
         lum_ = 0.299 * r_ + 0.587 * g_ + 0.114 * b_
-        warmm = (r_ - b_ >= 8) & (lum_ >= _wl)   # exported warm-skin floor
+        warmm = (r_ - b_ >= _warm_white_r0) & (lum_ >= _wl)  # exported floor
         Mw = regions["hands"] & warmm
         if Mw.sum() > PL.px(PL.contract("anchor.region_trim_min_px"), valid.shape):
             regions["hands"] = Mw
@@ -639,7 +644,7 @@ def run_view(view, fn):
     _bnref = np.array(ex["bright_neutral_ref"]["ref"], float)
     _bntol = float(PL.contract("export.warm_white_dist_tol"))
     _wwarm = ((np.abs(a2 - _bnref).max(axis=2) <= _bntol) &
-              (a2[..., 0] - a2[..., 2] >= 8))
+              (a2[..., 0] - a2[..., 2] >= float(PL.contract("export.warm_white_r0_min"))))
     sh_dirty = legrows_band & ((famimg == li_skirt) | (_wwarm & valid))
     famimg = np.where(sh_dirty, li_skin, famimg)
     # ---- region authority: AI part mask overrides row-band heuristics
@@ -872,13 +877,26 @@ def run_view(view, fn):
 
     sfx = os.environ.get("FP_SFX", "")
     op = os.path.join(REFS, "flatpipe-%s%s.png" % (view, sfx))
+    qcp = os.path.join(HERE, "qc-%s%s.json" % (view, sfx))
+    crp = os.path.join(HERE, "crop-%s-torso%s.png" % (view, sfx))
+    # versioning (追加项, review N7): never overwrite in place — the previous
+    # artifact of the same name is archived under _archive/versions/<runid>/
+    # first, and every artifact gets a same-frame <artifact>.run.json sidecar.
+    _arch = {os.path.basename(p): RV.stage(p) for p in (op, qcp, crp)}
     Image.fromarray(out.astype(np.uint8)).save(op)
-    json.dump(qc, open(os.path.join(HERE, "qc-%s%s.json" % (view, sfx)), "w", encoding="utf-8"),
-              ensure_ascii=False, indent=1)
+    json.dump(qc, open(qcp, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     # evidence crops: torso (coat/gold) 2x on output & input
     Image.fromarray(out.astype(np.uint8)).crop((fig[4], waist - 40, fig[5], hem + 80)).resize(
-        ((fig[5] - fig[4]) * 2, (hem + 120 - waist + 40) * 2), Image.LANCZOS).save(
-        os.path.join(HERE, "crop-%s-torso%s.png" % (view, sfx)))
+        ((fig[5] - fig[4]) * 2, (hem + 120 - waist + 40) * 2), Image.LANCZOS).save(crp)
+    _meta = {"input": {"path": os.path.relpath(path, REFS).replace("\\", "/"),
+                       "content_sha256": RV.sha256_file(path)},
+             "gate": {"orientation_ok": qc.get("orientation_ok"),
+                      "coverage_pct": qc.get("coverage_pct"),
+                      "region_mode": qc.get("region_mode"),
+                      "params_export": qc.get("params_export")},
+             "archived_previous": {k: v for k, v in _arch.items() if v}}
+    for _p in (op, qcp, crp):
+        RV.sidecar(_p, **_meta)
     return qc
 
 
@@ -891,6 +909,12 @@ if __name__ == "__main__":
     rep = {}
     for v, f in VIEWS.items():
         rep[v] = run_view(v, f)
-    json.dump(rep, open(os.path.join(HERE, "report.json"), "w", encoding="utf-8"),
+    rep_path = os.path.join(HERE, "report.json")
+    RV.stage(rep_path)
+    json.dump(rep, open(rep_path, "w", encoding="utf-8"),
               ensure_ascii=False, indent=1)
+    RV.sidecar(rep_path,
+               gate={v: {"orientation_ok": r.get("orientation_ok"),
+                         "coverage_pct": r.get("coverage_pct")}
+                     for v, r in rep.items()})
     print(json.dumps(rep, ensure_ascii=False, indent=1)[:4000])

@@ -17,6 +17,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import paramlib as PL          # contract constants: thresholds.yaml (rework-11)
+import runversion as RV        # artifact versioning (rework-11 追加项)
 
 REFS = os.path.join(os.path.dirname(os.path.dirname(HERE)), "out", "char", "p01", "refs")
 MDIR = os.path.join(HERE, "masks")
@@ -60,13 +61,16 @@ def check(v, mask_override=None):
     # dark/light split are measured from THIS input on every run and recorded
     # in g["params_export"] — replaces the baked [181,178,179] / >24 / >=145 /
     # <=130 literals (review #5, and the render-side whack-a-mole family).
-    _bgx = PL.export_corner_bg(inp, ring=20)
-    _fgx = PL.export_fg_threshold(inp, _bgx["value"], ring=20)
+    _ring = PL.px(PL.contract("anchor.corner_ring_px"), inp.shape)
+    _bgx = PL.export_corner_bg(inp, ring=_ring)
+    _fgx = PL.export_fg_threshold(inp, _bgx["value"], ring=_ring)
     fg = (np.abs(inp - np.array(_bgx["value"])).max(2) > _fgx["value"])
     _split = PL.export_region_lum_split(lum, fg, name="figure_lum_split")
     _warmx = PL.export_warm_skin_lum(inp, fg)
-    warm = (r0 >= 10) & (lum >= float(_warmx["value"]))
-    cool_dark = (lum <= float(_split["value"])) & (r0 <= 18)
+    warm = ((r0 >= float(PL.contract("export.warm_r0_min"))) &
+            (lum >= float(_warmx["value"])))
+    cool_dark = ((lum <= float(_split["value"])) &
+                 (r0 <= float(PL.contract("export.cool_dark_r0_max"))))
     _pex = {"bg_corner": _bgx, "fg_thresh": _fgx,
             "figure_lum_split": _split, "warm_skin_lum": _warmx}
     ys, xs = np.where(fg)
@@ -93,6 +97,7 @@ def check(v, mask_override=None):
         if "hands" in rz.files:
             hands_all = rz["hands"]
     g = {"mask_file": os.path.basename(mpath), "render_dE": rde,
+         "flat_input": os.path.basename(flat_of(v)),
          "params_export": _pex, "geometry": _geom}
     # contract (thresholds.yaml render_dE): default=25 (16:07 返工单6 A2),
     # hair=40 (17:4x 回报提议 / 18:3x 复核定数) — no bare literal here.
@@ -191,7 +196,18 @@ def run():
         print(v, json.dumps(g, ensure_ascii=False), flush=True)
     rep["_all"] = bool(allpass)
     os.makedirs(os.path.join(MDIR, "gates"), exist_ok=True)
-    json.dump(rep, open(os.path.join(MDIR, "gates", "maskgate-formal.json"), "w"), indent=2)
+    gp = os.path.join(MDIR, "gates", "maskgate-formal.json")
+    # versioning (追加项): archive the previous gate record, then write the new
+    # one with a same-frame run sidecar (which inputs, which config, verdict)
+    RV.stage(gp)
+    json.dump(rep, open(gp, "w"), indent=2)
+    RV.sidecar(gp,
+               input={"path": {v: rep[v].get("flat_input") for v in rep if v != "_all"},
+                      "content_sha256": {v: RV.sha256_file(
+                          os.path.join(REFS, rep[v]["flat_input"]))
+                          for v in rep if v != "_all" and rep[v].get("flat_input")}},
+               gate={"_all": bool(allpass),
+                     "per_view": {v: rep[v].get("PASS") for v in rep if v != "_all"}})
     print("ALLPASS", allpass)
     return allpass
 
