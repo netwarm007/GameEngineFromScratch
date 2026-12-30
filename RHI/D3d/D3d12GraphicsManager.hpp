@@ -74,6 +74,13 @@ class D3d12GraphicsManager : public GraphicsManager {
 
     void BindTextureForWrite(Texture2D& texture, const uint32_t slot_index) final;
 
+    // K-39 P1: the D3D12 backend keeps one UAV heap per compute region, so a
+    // staged pass can bind several typed storage resources on their own slots
+    // and order them with an explicit barrier.
+    bool SupportsComputeStages() const final { return true; }
+    void BindTextureForAccess(Texture2D& texture, const uint32_t slot_index,
+                              const ComputeAccess access) final;
+
     void BindTexture(Texture2D& texture, const uint32_t slot_index) final;
     void BindDebugTexture(Texture2D& texture, const uint32_t slot_index) final;
 
@@ -91,6 +98,7 @@ class D3d12GraphicsManager : public GraphicsManager {
 
     void BeginCompute() final;
     void EndCompute() final;
+    void BarrierCompute() final;
 
     void initializeGeometries(const Scene& scene) final;
     void initializeSkyBox(const Scene& scene) final;
