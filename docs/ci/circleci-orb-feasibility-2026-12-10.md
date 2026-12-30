@@ -1,7 +1,7 @@
 # CircleCI private orb 可行性研究（GEFS）
 
 - 研究委托：司需（云轩，C mid 91f13ff9…，2026-12-10T11:57:37Z）
-- 执行：GEFS 主开 小企鹅 / 会话 `01750738-ef00-4ab5-b9e6-d06b81442efb`（专项 worker 执行，主开复核）
+- 执行：GEFS 主开 小企鹅 / 会话 `01750738`（sess8；专项 worker 执行，主开复核）
 - 复核方式：主开独立复算 pipeline 1243 的 job 耗时（`build_linux` 35.27 min、`build_windows` 49.87 min、`build_macos` 23.60 min），与本文一致；并纠正一处分母：本地主检出曾落后 `origin/master` 229 个提交，本文一律以 `origin/master`（`0197933a`）为基线。
 - 硬约束遵守：**未修改任何生产 CI 配置**（`master` 与 `continue_config.yml` 未动）、未创建/发布任何 orb、未打印任何 token、未新增 CI 消耗。
 
