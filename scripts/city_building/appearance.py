@@ -35,6 +35,10 @@ COLORS = {
     "sidewalk_stone": (.55, .55, .52), "road": (.34, .35, .34),
     "soil": (.24, .19, .14), "foliage": (.31, .42, .29),
     "vegetation_bark": (.24, .14, .07), "vegetation_leaf": (.12, .34, .10),
+    "school_furniture": (.48, .56, .63), "school_floor": (.84, .82, .77),
+    "school_tile": (.78, .84, .85), "school_wall": (.95, .94, .91),
+    "school_board": (.15, .27, .37), "school_sign_text": (.96, .94, .89),
+    "school_wood": (.76, .60, .39),
 }
 # Pattern, repeat size in metres, metallic, roughness, opacity.
 SURFACES = {
@@ -85,6 +89,13 @@ SURFACES = {
     "foliage": ("solid", (1, 1), 0, .80, 1),
     "vegetation_bark": ("mineral", (1, 1), 0, .88, 1),
     "vegetation_leaf": ("k41_atlas", (1, 1), 0, .70, 1),
+    "school_furniture": ("paint", (.80, .80), 0, .58, 1),
+    "school_floor": ("resin", (.85, .85), 0, .55, 1),
+    "school_tile": ("tile", (1.20, 1.20), 0, .68, 1),
+    "school_wall": ("paint", (1, 1), 0, .84, 1),
+    "school_board": ("solid", (1, 1), 0, .72, 1),
+    "school_sign_text": ("solid", (1, 1), 0, .42, 1),
+    "school_wood": ("paint", (1.9, .95), 0, .50, 1),
 }
 
 
@@ -334,13 +345,13 @@ def _write_png(path, size, rgba, *, height=None):
             temporary.unlink()
 
 
-def write_maps(out, name, read_asset, *, shared_root=None):
+def write_maps(out, name, read_asset, color=None, *, shared_root=None):
     shared_root = shared_material_root() if shared_root is None else Path(shared_root)
     shared_root = shared_root / "procedural"
     if SURFACES[name][0] == "k41_atlas":
         return _write_leaf_atlas_maps(out, name)
     kind, _, metal, rough, alpha = SURFACES[name]
-    color = COLORS[name]
+    color = COLORS[name] if color is None else color
     if name in BRICK_FAMILY:
         return _write_brick_family_maps(out, name, read_asset, shared_root=shared_root)
     if kind == "asset":
@@ -348,6 +359,12 @@ def write_maps(out, name, read_asset, *, shared_root=None):
         base, normal, metalness, roughness, ao = (
             read_asset(file, size) if file else bytes(size * size * 4)
             for file in SOURCE_MAPS[name])
+        if color != COLORS[name]:
+            base = bytearray(base)
+            for index in range(0, len(base), 4):
+                for channel in range(3):
+                    factor = color[channel] / COLORS[name][channel]
+                    base[index + channel] = _byte(base[index + channel] / 255 * factor)
         if name == "timber":
             base = base.translate(bytes(min(255, round(255 * (n / 255) ** .76)) for n in range(256)))
         elif name in ("warm_brick", "oak_door"):

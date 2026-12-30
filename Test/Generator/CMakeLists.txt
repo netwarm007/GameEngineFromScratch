@@ -17,10 +17,27 @@ if(NOT CMAKE_CROSSCOMPILING)
             COMMAND Python3::Interpreter -B -m unittest discover
                 -s "${CMAKE_CURRENT_SOURCE_DIR}" -p CityBuildingLayoutTest.py
             WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}/scripts")
+        add_test(NAME CheckCityBuilding_School
+            COMMAND Python3::Interpreter -B -m unittest discover
+                -s "${CMAKE_CURRENT_SOURCE_DIR}" -p CityBuildingSchoolTest.py
+            WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}/scripts")
     endif()
 
     add_executable(CityBuildingWalk CityBuildingWalk.cpp)
     target_link_libraries(CityBuildingWalk PRIVATE CityBuildingStream)
+    if(Python3_Interpreter_FOUND)
+        set(city_school "${CMAKE_CURRENT_BINARY_DIR}/city-school")
+        add_test(NAME GenerateCityBuilding_SchoolHeadless
+            COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/scripts/generate_city_building.py"
+                --building-type school --out "${city_school}"
+            WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}/scripts")
+        set_tests_properties(GenerateCityBuilding_SchoolHeadless
+            PROPERTIES FIXTURES_SETUP city_school)
+        add_test(NAME CheckCityBuilding_SchoolWalk
+            COMMAND CityBuildingWalk "${city_school}" --check-school)
+        set_tests_properties(CheckCityBuilding_SchoolWalk
+            PROPERTIES FIXTURES_REQUIRED city_school)
+    endif()
     add_executable(CityBuildingVisibilityTest CityBuildingVisibilityTest.cpp)
     target_link_libraries(CityBuildingVisibilityTest PRIVATE CityBuildingStream)
     add_test(NAME CheckCityBuilding_Visibility COMMAND CityBuildingVisibilityTest)

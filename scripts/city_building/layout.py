@@ -37,6 +37,7 @@ ESCAPE_START = DEPTH + 1.25
 ESCAPE_RUN = 2.8
 ESCAPE_END = ESCAPE_START + ESCAPE_RUN + 1.3
 PUBLIC_HALL_TYPES = ("market-hall", "library-hall")
+SCHOOL_TYPE = "school"
 FACADE_STYLES = (
     dict(pier_width=.30, pier_proj=.08, belt_height=.12, belt_proj=.05,
          plinth_height=.14, plinth_proj=.050, cornice_height=.16,
@@ -85,25 +86,26 @@ def generate_building(*, building_type="mixed-use", profile=None, floors=None, s
                       library_form="wing", library_width=None, market_form="legacy", market_trades=None,
                       shop_trades=None):
     """Return a fresh layout with chunk geometry and door descriptors in metres."""
-    if building_type not in ("mixed-use", "walkup", *PUBLIC_HALL_TYPES):
+    if building_type not in ("mixed-use", "walkup", *PUBLIC_HALL_TYPES, SCHOOL_TYPE):
         raise ValueError(f"unknown building type: {building_type}")
     if profile is None:
-        profile = ("concrete" if building_type == "library-hall" or
+        profile = ("concrete" if building_type in ("library-hall", SCHOOL_TYPE) or
                    building_type == "market-hall" and market_form == "linear" else "masonry")
     if profile not in PROFILES:
         raise ValueError(f"unknown building profile: {profile}")
+    two_floor_types = (*PUBLIC_HALL_TYPES, SCHOOL_TYPE)
     if floors is None:
-        floors = 2 if building_type in PUBLIC_HALL_TYPES else 4 if building_type == "walkup" else 5
-    valid_floors = (2,) if building_type in PUBLIC_HALL_TYPES else range(4, 7)
+        floors = 2 if building_type in two_floor_types else 4 if building_type == "walkup" else 5
+    valid_floors = (2,) if building_type in two_floor_types else range(4, 7)
     if not isinstance(floors, int) or floors not in valid_floors:
         requirement = (f"{building_type} buildings require exactly 2 floors" if
-                       building_type in PUBLIC_HALL_TYPES else "floors must be an integer from 4 to 6")
+                       building_type in two_floor_types else "floors must be an integer from 4 to 6")
         raise ValueError(requirement)
     if exhaust not in ("sidewall", "roof-shafts"):
         raise ValueError(f"unknown exhaust route: {exhaust}")
     if street_doors not in ("open", "closed"):
         raise ValueError(f"unknown street door pose: {street_doors}")
-    if building_type in PUBLIC_HALL_TYPES and exhaust != "sidewall":
+    if building_type in two_floor_types and exhaust != "sidewall":
         raise ValueError(f"roof-shafts exhaust is not implemented for {building_type} buildings")
     if building_type == "walkup":
         if floors != 4:
@@ -155,9 +157,20 @@ def generate_building(*, building_type="mixed-use", profile=None, floors=None, s
         width = library_width
     if building_type == "market-hall" and market_form == "linear":
         width = 18.0
+    if building_type == SCHOOL_TYPE:
+        if width != 30.0:
+            width = 30.0
+        if profile != "concrete":
+            raise ValueError("school prototype is frozen to the concrete profile; "
+                             "masonry is not implemented")
+        if exhaust != "sidewall":
+            raise ValueError("roof-shafts exhaust is not implemented for school buildings")
     if lot_width is not None and (not math.isfinite(lot_width) or lot_width < width):
         raise ValueError(f"{profile} requires at least {width:.2f} m of frontage")
-    if building_type == "library-hall":
+    if building_type == SCHOOL_TYPE:
+        from .school import SchoolBuilding
+        building = SchoolBuilding(floors, profile, width, seed, street_doors)
+    elif building_type == "library-hall":
         from .library import LibraryBuilding
         building = LibraryBuilding(floors, profile, width, seed, street_doors, library_form)
     elif building_type == "market-hall" and market_form == "linear":
@@ -267,7 +280,7 @@ class Building:
                            if x <= a and b <= y and z + bottom <= lo and hi <= z + top]
                 if len(matches) > 1:
                     raise ValueError(f"{name}: overlapping openings")
-                if matches == ["door"] or matches == ["vent"]:
+                if matches == ["door"] or matches == ["vent"] or matches == ["opening"]:
                     continue
                 if matches:
                     half = .025
