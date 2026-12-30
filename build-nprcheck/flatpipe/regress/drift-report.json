@@ -1,0 +1,474 @@
+{
+ "set_new": "n1",
+ "set_old": "superseded",
+ "limit": 0.2,
+ "alarms": 0,
+ "rows": [
+  {
+   "view": "front",
+   "param": "HH",
+   "old": 955,
+   "new": 937,
+   "drift": -0.0188,
+   "alarm": false
+  },
+  {
+   "view": "front",
+   "param": "WW",
+   "old": 1023,
+   "new": 882,
+   "drift": -0.1378,
+   "alarm": false
+  },
+  {
+   "view": "front",
+   "param": "area_scale",
+   "old": 1.0,
+   "new": 1.0,
+   "drift": 0.0,
+   "alarm": false
+  },
+  {
+   "view": "front",
+   "param": "bg_b",
+   "old": 175.0,
+   "new": 173.0,
+   "drift": -0.0114,
+   "alarm": false
+  },
+  {
+   "view": "front",
+   "param": "bg_g",
+   "old": 175.0,
+   "new": 174.0,
+   "drift": -0.0057,
+   "alarm": false
+  },
+  {
+   "view": "front",
+   "param": "bg_r",
+   "old": 177.0,
+   "new": 177.0,
+   "drift": 0.0,
+   "alarm": false
+  },
+  {
+   "view": "front",
+   "param": "bright_neutral_b",
+   "old": 244.0,
+   "new": 242.0,
+   "drift": -0.0082,
+   "alarm": false
+  },
+  {
+   "view": "front",
+   "param": "bright_neutral_g",
+   "old": 246.0,
+   "new": 243.0,
+   "drift": -0.0122,
+   "alarm": false
+  },
+  {
+   "view": "front",
+   "param": "bright_neutral_r",
+   "old": 247.0,
+   "new": 244.0,
+   "drift": -0.0121,
+   "alarm": false
+  },
+  {
+   "view": "front",
+   "param": "fg_px",
+   "old": 172801,
+   "new": 166577,
+   "drift": -0.036,
+   "alarm": false
+  },
+  {
+   "view": "front",
+   "param": "fg_thresh",
+   "old": 7.0,
+   "new": 7.0,
+   "drift": 0.0,
+   "alarm": false
+  },
+  {
+   "view": "front",
+   "param": "figure_lum_split",
+   "old": 124.1,
+   "new": 131.42,
+   "drift": 0.059,
+   "alarm": false
+  },
+  {
+   "view": "front",
+   "param": "skirt_lum_split",
+   "old": 154.93,
+   "new": 133.43,
+   "drift": -0.1388,
+   "alarm": false
+  },
+  {
+   "view": "front",
+   "param": "warm_skin_lum",
+   "old": 159.16,
+   "new": 189.72,
+   "drift": 0.192,
+   "alarm": false
+  },
+  {
+   "view": "back",
+   "param": "HH",
+   "old": 949,
+   "new": 937,
+   "drift": -0.0126,
+   "alarm": false
+  },
+  {
+   "view": "back",
+   "param": "WW",
+   "old": 894,
+   "new": 882,
+   "drift": -0.0134,
+   "alarm": false
+  },
+  {
+   "view": "back",
+   "param": "area_scale",
+   "old": 1.0,
+   "new": 1.0,
+   "drift": 0.0,
+   "alarm": false
+  },
+  {
+   "view": "back",
+   "param": "bg_b",
+   "old": 177.0,
+   "new": 174.0,
+   "drift": -0.0169,
+   "alarm": false
+  },
+  {
+   "view": "back",
+   "param": "bg_g",
+   "old": 176.0,
+   "new": 174.0,
+   "drift": -0.0114,
+   "alarm": false
+  },
+  {
+   "view": "back",
+   "param": "bg_r",
+   "old": 178.0,
+   "new": 177.0,
+   "drift": -0.0056,
+   "alarm": false
+  },
+  {
+   "view": "back",
+   "param": "bright_neutral_b",
+   "old": 249.0,
+   "new": 213.0,
+   "drift": -0.1446,
+   "alarm": false
+  },
+  {
+   "view": "back",
+   "param": "bright_neutral_g",
+   "old": 249.0,
+   "new": 227.0,
+   "drift": -0.0884,
+   "alarm": false
+  },
+  {
+   "view": "back",
+   "param": "bright_neutral_r",
+   "old": 249.0,
+   "new": 246.0,
+   "drift": -0.012,
+   "alarm": false
+  },
+  {
+   "view": "back",
+   "param": "fg_px",
+   "old": 171704,
+   "new": 170683,
+   "drift": -0.0059,
+   "alarm": false
+  },
+  {
+   "view": "back",
+   "param": "fg_thresh",
+   "old": 7.0,
+   "new": 7.0,
+   "drift": 0.0,
+   "alarm": false
+  },
+  {
+   "view": "back",
+   "param": "figure_lum_split",
+   "old": 119.79,
+   "new": 130.81,
+   "drift": 0.092,
+   "alarm": false
+  },
+  {
+   "view": "back",
+   "param": "skirt_lum_split",
+   "old": 144.78,
+   "new": 172.42,
+   "drift": 0.1909,
+   "alarm": false
+  },
+  {
+   "view": "back",
+   "param": "warm_skin_lum",
+   "old": 178.12,
+   "new": 190.01,
+   "drift": 0.0668,
+   "alarm": false
+  },
+  {
+   "view": "left",
+   "param": "HH",
+   "old": 949,
+   "new": 937,
+   "drift": -0.0126,
+   "alarm": false
+  },
+  {
+   "view": "left",
+   "param": "WW",
+   "old": 599,
+   "new": 588,
+   "drift": -0.0184,
+   "alarm": false
+  },
+  {
+   "view": "left",
+   "param": "area_scale",
+   "old": 1.0,
+   "new": 1.0,
+   "drift": 0.0,
+   "alarm": false
+  },
+  {
+   "view": "left",
+   "param": "bg_b",
+   "old": 178.0,
+   "new": 175.0,
+   "drift": -0.0169,
+   "alarm": false
+  },
+  {
+   "view": "left",
+   "param": "bg_g",
+   "old": 177.0,
+   "new": 175.0,
+   "drift": -0.0113,
+   "alarm": false
+  },
+  {
+   "view": "left",
+   "param": "bg_r",
+   "old": 180.0,
+   "new": 177.0,
+   "drift": -0.0167,
+   "alarm": false
+  },
+  {
+   "view": "left",
+   "param": "bright_neutral_b",
+   "old": 240.0,
+   "new": 255.0,
+   "drift": 0.0625,
+   "alarm": false
+  },
+  {
+   "view": "left",
+   "param": "bright_neutral_g",
+   "old": 241.0,
+   "new": 253.0,
+   "drift": 0.0498,
+   "alarm": false
+  },
+  {
+   "view": "left",
+   "param": "bright_neutral_r",
+   "old": 245.0,
+   "new": 253.0,
+   "drift": 0.0327,
+   "alarm": false
+  },
+  {
+   "view": "left",
+   "param": "fg_px",
+   "old": 99184,
+   "new": 98318,
+   "drift": -0.0087,
+   "alarm": false
+  },
+  {
+   "view": "left",
+   "param": "fg_thresh",
+   "old": 7.0,
+   "new": 7.0,
+   "drift": 0.0,
+   "alarm": false
+  },
+  {
+   "view": "left",
+   "param": "figure_lum_split",
+   "old": 122.18,
+   "new": 120.39,
+   "drift": -0.0147,
+   "alarm": false
+  },
+  {
+   "view": "left",
+   "param": "skirt_lum_split",
+   "old": 138.01,
+   "new": 156.3,
+   "drift": 0.1325,
+   "alarm": false
+  },
+  {
+   "view": "left",
+   "param": "warm_skin_lum",
+   "old": 162.74,
+   "new": 160.67,
+   "drift": -0.0127,
+   "alarm": false
+  },
+  {
+   "view": "right",
+   "param": "HH",
+   "old": 949,
+   "new": 938,
+   "drift": -0.0116,
+   "alarm": false
+  },
+  {
+   "view": "right",
+   "param": "WW",
+   "old": 600,
+   "new": 587,
+   "drift": -0.0217,
+   "alarm": false
+  },
+  {
+   "view": "right",
+   "param": "area_scale",
+   "old": 1.0,
+   "new": 1.0,
+   "drift": 0.0,
+   "alarm": false
+  },
+  {
+   "view": "right",
+   "param": "bg_b",
+   "old": 178.0,
+   "new": 175.0,
+   "drift": -0.0169,
+   "alarm": false
+  },
+  {
+   "view": "right",
+   "param": "bg_g",
+   "old": 177.0,
+   "new": 175.0,
+   "drift": -0.0113,
+   "alarm": false
+  },
+  {
+   "view": "right",
+   "param": "bg_r",
+   "old": 180.0,
+   "new": 178.0,
+   "drift": -0.0111,
+   "alarm": false
+  },
+  {
+   "view": "right",
+   "param": "bright_neutral_b",
+   "old": 229.0,
+   "new": 254.0,
+   "drift": 0.1092,
+   "alarm": false
+  },
+  {
+   "view": "right",
+   "param": "bright_neutral_g",
+   "old": 229.0,
+   "new": 252.0,
+   "drift": 0.1004,
+   "alarm": false
+  },
+  {
+   "view": "right",
+   "param": "bright_neutral_r",
+   "old": 230.0,
+   "new": 253.0,
+   "drift": 0.1,
+   "alarm": false
+  },
+  {
+   "view": "right",
+   "param": "fg_px",
+   "old": 98899,
+   "new": 95754,
+   "drift": -0.0318,
+   "alarm": false
+  },
+  {
+   "view": "right",
+   "param": "fg_thresh",
+   "old": 7.0,
+   "new": 7.0,
+   "drift": 0.0,
+   "alarm": false
+  },
+  {
+   "view": "right",
+   "param": "figure_lum_split",
+   "old": 119.6,
+   "new": 129.06,
+   "drift": 0.0791,
+   "alarm": false
+  },
+  {
+   "view": "right",
+   "param": "skirt_lum_split",
+   "old": 126.4,
+   "new": 130.87,
+   "drift": 0.0354,
+   "alarm": false
+  },
+  {
+   "view": "right",
+   "param": "warm_skin_lum",
+   "old": 163.56,
+   "new": 175.1,
+   "drift": 0.0706,
+   "alarm": false
+  }
+ ],
+ "inputs": {
+  "front": {
+   "new": "D:\\GameEngineFromScratch.worktrees\\k47-r11-params\\out\\char\\p01\\refs\\orthof-front-flat-n1-20261230-132944.png",
+   "old": "D:\\GameEngineFromScratch.worktrees\\k47-r11-params\\out\\char\\p01\\refs\\_archive\\superseded-inputs\\orthof-front-flat-p3-20261230-1205.png"
+  },
+  "back": {
+   "new": "D:\\GameEngineFromScratch.worktrees\\k47-r11-params\\out\\char\\p01\\refs\\orthof-back-flat-n1-20261230-132951.png",
+   "old": "D:\\GameEngineFromScratch.worktrees\\k47-r11-params\\out\\char\\p01\\refs\\_archive\\superseded-inputs\\orthof-back-flat-p3-20261230-1206.png"
+  },
+  "left": {
+   "new": "D:\\GameEngineFromScratch.worktrees\\k47-r11-params\\out\\char\\p01\\refs\\orthof-left-flat-n1-20261230-132958.png",
+   "old": "D:\\GameEngineFromScratch.worktrees\\k47-r11-params\\out\\char\\p01\\refs\\_archive\\superseded-inputs\\orthof-left-flat-p3-20261230-1207.png"
+  },
+  "right": {
+   "new": "D:\\GameEngineFromScratch.worktrees\\k47-r11-params\\out\\char\\p01\\refs\\orthof-right-flat-n1-20261230-133006.png",
+   "old": "D:\\GameEngineFromScratch.worktrees\\k47-r11-params\\out\\char\\p01\\refs\\_archive\\superseded-inputs\\orthof-right-flat-p3-20261230-1207.png"
+  }
+ }
+}

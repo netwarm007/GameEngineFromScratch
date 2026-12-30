@@ -94,14 +94,18 @@ def export_fg_threshold(a, bg, ring=16, name="valid"):
 
     Method is selected by thresholds.yaml export.fg_method:
       otsu        - Otsu split of the max-channel distance histogram
-                    (background-noise mode vs figure mode)
-      ring_margin - bg high-quantile + k * bg spread, i.e.
-                    q99.9 + k * (q99.9 - q50) over the border ring
-                    (k = export.fg_noise_spread_k). This tracks how far the
-                    background of THIS input actually wanders: it clears the
-                    background noise (otherwise stray bg pixels enter the
-                    figure) while staying below light figure material such as
-                    silver hair, which Otsu on the whole image cuts away.
+                    (background-noise mode vs figure mode). Cuts light figure
+                    material (silver hair) out of the figure on this input
+                    family, so it is kept only as a selectable alternative.
+      ring_margin - background spread from the border ring:
+                    q75 + k * max(q75 - q50, 1), capped by the Otsu split
+                    (k = export.fg_noise_spread_k). q75 (not q99.9) is used
+                    because a figure that touches the border puts ~1% of
+                    figure pixels into the ring: the cross-version drift run
+                    measured q99.9 = 54 on the archived p3 inputs, which
+                    would push a q99.9-based formula to 372 and empty the
+                    figure. The Otsu cap keeps any such contamination below
+                    the content split.
     The border ring is always reported (median/MAD/quantiles) so the QC record
     shows how far the background of THIS input is from the value used.
     """
@@ -111,14 +115,18 @@ def export_fg_threshold(a, bg, ring=16, name="valid"):
                              d[:, :ring].ravel(), d[:, -ring:].ravel()])
     bmed, bmad = robust(border)
     q50 = float(np.quantile(border, 0.50)) if border.size else 0.0
+    q75 = float(np.quantile(border, 0.75)) if border.size else 0.0
     q999 = float(np.quantile(border, 0.999)) if border.size else 0.0
+    t_otsu = otsu(d)
     method = str(contract("export.fg_method"))
     if method == "ring_margin":
         k = float(contract("export.fg_noise_spread_k"))
-        t = q999 + k * max(q999 - q50, 1.0)
-        desc = "bg_ring_q99.9 + %g*(q99.9-q50)" % k
+        t = q75 + k * max(q75 - q50, 1.0)
+        if t_otsu is not None:
+            t = min(t, t_otsu)
+        desc = "min(bg_ring_q75 + %g*max(q75-q50,1), otsu)" % k
     else:
-        t = otsu(d)
+        t = t_otsu
         desc = "otsu(max|px-bg|, whole image)"
     if t is None:
         raise RuntimeError("export_fg_threshold: empty distance sample")
@@ -126,6 +134,7 @@ def export_fg_threshold(a, bg, ring=16, name="valid"):
             "value": round(float(t), 2),
             "bg_ring_median": round(bmed, 3) if bmed is not None else None,
             "bg_ring_mad": round(bmad, 3) if bmad is not None else None,
+            "bg_ring_q75": round(q75, 3),
             "bg_ring_q999": round(q999, 3),
             "n_px": int(d.size),
             "replaces": 24.0}
@@ -244,6 +253,9 @@ def geometry(a, valid=None, ref_size=None):
     m = np.asarray(valid, bool) if valid is not None else np.ones((H, W), bool)
     rows = np.flatnonzero(m.any(1))
     cols = np.flatnonzero(m.any(0))
+    if rows.size == 0 or cols.size == 0:
+        raise RuntimeError("geometry: empty figure mask "
+                           "(fg threshold too high for this input?)")
     y0, y1 = int(rows[0]), int(rows[-1])
     x0, x1 = int(cols[0]), int(cols[-1])
     if ref_size is None:

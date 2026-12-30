@@ -1,0 +1,265 @@
+{
+ "tag": "after-b-ring",
+ "set": "new",
+ "views": {
+  "front": {
+   "input": "orthof-front-flat-n1-20261230-132944.png",
+   "output": "flatpipe-front-r11-after-b-ring.png",
+   "sha256": "4ff39b98209af56ec8b797a63383f95985c0248f6a73768824632476ef7e0eaf",
+   "qc": {
+    "coverage_pct": 100.0,
+    "line_px": 16831,
+    "face_px": 5048,
+    "region_mode": "mask",
+    "rescued_px": 481,
+    "unmatched_clusters_px": 5932,
+    "orientation_ok": true,
+    "deltaE_to_palette": {
+     "hair": 0.27,
+     "coat": 0.66,
+     "skirt": 0.24,
+     "legs": 0.04,
+     "hands": 0.09,
+     "boots": 1.42,
+     "ribbon": 0.27,
+     "shirt": 0.0,
+     "gold_trim": 0.4,
+     "bg": 0.0,
+     "face": "identity",
+     "uncovered_px": 0,
+     "bg_const_px": 883137,
+     "shadow_flatten_px": 0
+    },
+    "mask_class_consistency": {
+     "hair": 0.998,
+     "coat": 0.992,
+     "skirt": 1.0,
+     "legs": 1.0,
+     "hands": 0.99,
+     "boots": 1.0,
+     "ribbon": 0.539,
+     "shirt": 0.987,
+     "gold_trim": 0.943,
+     "bg": 1.0,
+     "face": 0.825
+    },
+    "gold": {
+     "px_before_snap_region": 6754,
+     "px_after": 3919
+    },
+    "shadow_flatten_px": null,
+    "drift": {
+     "coat_mean_lum_before": 61.1,
+     "coat_mean_lum_after": 38.1,
+     "coat_target_lum": 35.4,
+     "bg_mean_lum_before": 175.2,
+     "bg_target_lum": 179.0
+    }
+   },
+   "families": {
+    "boots": 9525,
+    "coat": 58277,
+    "ribbon": 922,
+    "eye": 0,
+    "gold": 3886,
+    "bg": 3624,
+    "skirt": 20643,
+    "hair": 7910,
+    "shirt": 8484,
+    "skin": 22699
+   }
+  },
+  "back": {
+   "input": "orthof-back-flat-n1-20261230-132951.png",
+   "output": "flatpipe-back-r11-after-b-ring.png",
+   "sha256": "b355600818331e96aa850659779d8a9a3c24ef50f9fcb3ed5604638a28ec0787",
+   "qc": {
+    "coverage_pct": 100.0,
+    "line_px": 12158,
+    "face_px": 4137,
+    "region_mode": "mask",
+    "rescued_px": 4,
+    "unmatched_clusters_px": 3595,
+    "orientation_ok": true,
+    "deltaE_to_palette": {
+     "hair": 0.36,
+     "coat": 0.27,
+     "skirt": 0.08,
+     "legs": 0.06,
+     "boots": 0.38,
+     "shirt": 0.23,
+     "bg": 0.0,
+     "uncovered_px": 0,
+     "bg_const_px": 884032,
+     "shadow_flatten_px": 0
+    },
+    "mask_class_consistency": {
+     "hair": 1.0,
+     "coat": 0.971,
+     "skirt": 0.99,
+     "legs": 0.986,
+     "boots": 1.0,
+     "ribbon": 0.0,
+     "shirt": 0.915,
+     "gold_trim": 0.0,
+     "gold_as_hair_share": 1.0,
+     "bg": 1.0
+    },
+    "gold": {
+     "px_before_snap_region": 4133,
+     "px_after": 0
+    },
+    "shadow_flatten_px": null,
+    "drift": {
+     "coat_mean_lum_before": 55.3,
+     "coat_mean_lum_after": 38.8,
+     "coat_target_lum": 35.4,
+     "bg_mean_lum_before": 174.9,
+     "bg_target_lum": 179.0
+    }
+   },
+   "families": {
+    "boots": 9308,
+    "coat": 87766,
+    "ribbon": 0,
+    "eye": 0,
+    "gold": 0,
+    "bg": 4247,
+    "skirt": 1287,
+    "hair": 15874,
+    "shirt": 1982,
+    "skin": 24731
+   }
+  },
+  "left": {
+   "input": "orthof-left-flat-n1-20261230-132958.png",
+   "output": "flatpipe-left-r11-after-b-ring.png",
+   "sha256": "c3363a01632dca6b855ec8beaae32883ce92e3ba152b308374257413ab32b043",
+   "qc": {
+    "coverage_pct": 100.0,
+    "line_px": 10892,
+    "face_px": 3883,
+    "region_mode": "mask",
+    "rescued_px": 17,
+    "unmatched_clusters_px": 5175,
+    "orientation_ok": true,
+    "deltaE_to_palette": {
+     "hair": 0.15,
+     "coat": 0.07,
+     "skirt": 0.0,
+     "legs": 0.66,
+     "hands": 0.77,
+     "boots": 0.14,
+     "shirt": 2.7,
+     "gold_trim": 8.52,
+     "bg": 0.0,
+     "face": "identity",
+     "uncovered_px": 0,
+     "bg_const_px": 954857,
+     "shadow_flatten_px": 3563
+    },
+    "mask_class_consistency": {
+     "hair": 0.995,
+     "coat": 0.997,
+     "skirt": 0.98,
+     "legs": 1.0,
+     "hands": 0.768,
+     "boots": 1.0,
+     "ribbon": 0.056,
+     "shirt": 0.556,
+     "gold_trim": 0.603,
+     "bg": 1.0,
+     "face": 0.975
+    },
+    "gold": {
+     "px_before_snap_region": 7801,
+     "px_after": 639
+    },
+    "shadow_flatten_px": null,
+    "drift": {
+     "coat_mean_lum_before": 48.1,
+     "coat_mean_lum_after": 36.3,
+     "coat_target_lum": 35.4,
+     "bg_mean_lum_before": 175.3,
+     "bg_target_lum": 179.0
+    }
+   },
+   "families": {
+    "boots": 7831,
+    "coat": 39652,
+    "ribbon": 0,
+    "eye": 0,
+    "gold": 618,
+    "bg": 1720,
+    "skirt": 4582,
+    "hair": 7393,
+    "shirt": 439,
+    "skin": 11879
+   }
+  },
+  "right": {
+   "input": "orthof-right-flat-n1-20261230-133006.png",
+   "output": "flatpipe-right-r11-after-b-ring.png",
+   "sha256": "d30c3103cc0626e769cd0d882ad2b55d9baabbab83021ec06910e823a8e04c63",
+   "qc": {
+    "coverage_pct": 100.0,
+    "line_px": 9979,
+    "face_px": 3749,
+    "region_mode": "mask",
+    "rescued_px": 9,
+    "unmatched_clusters_px": 5979,
+    "orientation_ok": true,
+    "deltaE_to_palette": {
+     "hair": 0.0,
+     "coat": 0.03,
+     "skirt": 0.04,
+     "legs": 0.11,
+     "hands": 0.67,
+     "boots": 1.27,
+     "shirt": 0.14,
+     "bg": 0.0,
+     "face": "identity",
+     "uncovered_px": 0,
+     "bg_const_px": 954798,
+     "shadow_flatten_px": 0
+    },
+    "mask_class_consistency": {
+     "hair": 0.998,
+     "coat": 1.0,
+     "skirt": 0.927,
+     "legs": 0.998,
+     "hands": 0.864,
+     "boots": 1.0,
+     "ribbon": 0.148,
+     "shirt": 0.624,
+     "bg": 1.0,
+     "face": 0.934
+    },
+    "gold": {
+     "px_before_snap_region": 2978,
+     "px_after": 0
+    },
+    "shadow_flatten_px": null,
+    "drift": {
+     "coat_mean_lum_before": 52.0,
+     "coat_mean_lum_after": 35.3,
+     "coat_target_lum": 35.4,
+     "bg_mean_lum_before": 176.2,
+     "bg_target_lum": 179.0
+    }
+   },
+   "families": {
+    "boots": 7941,
+    "coat": 39616,
+    "ribbon": 0,
+    "eye": 0,
+    "gold": 0,
+    "bg": 164,
+    "skirt": 5734,
+    "hair": 7898,
+    "shirt": 584,
+    "skin": 11890
+   }
+  }
+ }
+}

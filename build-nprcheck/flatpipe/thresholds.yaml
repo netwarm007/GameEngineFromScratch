@@ -112,7 +112,7 @@ contract:
   # --- 导出方法常数（方法本身是 §9.1 规定，系数为契约） ---
   export:
     fg_method: ring_margin      # otsu | ring_margin（两种可复核的 bg/fg 分界方法）
-    fg_noise_spread_k: 6.0      # ring_margin: q99.9 + k*(q99.9-q50)，bg 展宽系数
+    fg_noise_spread_k: 6.0      # ring_margin: q75 + k*max(q75-q50,1)，以 otsu 封顶
     warm_white_dist_tol: 16.0  # 暖白残留判定：到实测亮中性色心的最大通道距离
     bright_neutral_mad_k: 2.0
     provenance: "§9.1 方法（中位数±MAD / Otsu / 簇间距）；系数为返工11 立册方法常数"
