@@ -25,6 +25,14 @@ CANON = os.path.join(MDIR, "canonical")
 CFG = json.load(open(os.path.join(HERE, "flatpipe-palette.json"), encoding="utf-8"))
 MK = CFG["mask_keys"]
 
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "flatbake"))
+try:
+    import identity
+except ImportError as _e:
+    raise SystemExit("IDENTITY REJECT: identity module unavailable (%s) — "
+                     "refusing to run an unguarded gate" % _e)
+
 
 def hx(v):
     v = v.lstrip("#")
@@ -38,7 +46,7 @@ def seg_of(v):
     if not cand:
         raise SystemExit("no mask for " + v)
     mpath = max(cand, key=os.path.getmtime)
-    seg, idx, eff, de = maskread.read(mpath, MK)
+    seg, idx, eff, de = maskread.read(mpath, MK, view=v)
     return seg, idx, mpath, de
 
 
@@ -50,11 +58,13 @@ def check(v, mask_override=None):
     """single-view formal gate verdict dict"""
     if mask_override:
         import maskread as _mr
-        seg, idx, _e, rde = _mr.read(mask_override, MK)
+        seg, idx, _e, rde = _mr.read(mask_override, MK, view=v)
         mpath = mask_override
     else:
         seg, idx, mpath, rde = seg_of(v)
-    inp = np.asarray(Image.open(flat_of(v)).convert("RGB")).astype(float)
+    fp = flat_of(v)
+    identity.assert_view(fp, v)          # K-47 9.4: gate input must be this view
+    inp = np.asarray(Image.open(fp).convert("RGB")).astype(float)
     r0 = inp[..., 0] - inp[..., 2]
     lum = 0.299 * inp[..., 0] + 0.587 * inp[..., 1] + 0.114 * inp[..., 2]
     # export (§9.1): bg colour, bg/fg separation, warm-skin floor and the
@@ -93,6 +103,7 @@ def check(v, mask_override=None):
     # hand authority (mask class + zone derivation), not raw model output
     rpath = os.path.join(MDIR, "regions", "regions-orthof-%s.npz" % v)
     if os.path.exists(rpath):
+        identity.assert_view(rpath, v)   # regions npz: view + content hash
         rz = np.load(rpath)
         if "hands" in rz.files:
             hands_all = rz["hands"]

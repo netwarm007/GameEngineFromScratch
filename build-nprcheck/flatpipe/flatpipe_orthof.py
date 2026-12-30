@@ -25,13 +25,18 @@ sys_path_hack=__import__("sys").path
 sys_path_hack.insert(0, os.path.join(os.path.dirname(HERE), "flatbake"))
 try:
     import identity
-except ImportError:
-    identity=None
+except ImportError as _e:
+    # K-47 9.4 fail-loud: the old `identity=None` + `if identity:` gate made an
+    # import failure silently mean "no gate at all". Refuse to run instead.
+    raise SystemExit("IDENTITY REJECT: identity module unavailable (%s) — "
+                     "refusing to run an unguarded pipeline" % _e)
 sys.path.insert(0, HERE)
 import paramlib as PL          # contract constants: thresholds.yaml (rework-11)
 import runversion as RV        # artifact versioning (rework-11 追加项)
-# rework-11 (#24 可移植性): repo-relative default, FP_WORKTREE override only.
-WORKTREE = os.environ.get("FP_WORKTREE") or os.path.dirname(os.path.dirname(HERE))
+# rework-11 (#24 portability): repo-relative default; env overrides (both
+# names accepted: K47_WORKTREE used by assert-gate tests, FP_WORKTREE by r11).
+WORKTREE = (os.environ.get("FP_WORKTREE") or os.environ.get("K47_WORKTREE")
+            or os.path.dirname(os.path.dirname(HERE)))
 REFS = os.environ.get("FP_REFS") or os.path.join(WORKTREE, "out", "char", "p01", "refs")
 MDIR = os.path.join(HERE, "masks")
 CANON = os.path.join(MDIR, "canonical")
@@ -119,8 +124,13 @@ def gen_mask(model, cost, free, rej):
     os.makedirs(os.path.join(MDIR, "candidates"), exist_ok=True)
     op = os.path.join(MDIR, "candidates", "mask-%s-orthof.png" % VIEW)
     urllib.request.urlretrieve(urls[0], op)
+    # K-47 9.4: identity written in the same frame as the generated mask, so
+    # apply_regions/maskread can assert it before decoding.
+    identity.write_meta(op, view=VIEW, model=model, source_flat=os.path.basename(FLAT),
+                        produced_by="qwen-image (bailian batch %s)" % BATCH,
+                        ts=time.strftime("%Y-%m-%dT%H:%M:%S%z"))
     row = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S+08:00"), "seat": "3662dbb2",
-           "child_sess": "e9dcd856-e45d-4348-ac84-a985d980b712", "card": "K-47", "due": "D46",
+           "child_sess": "e9dcd856", "card": "K-47", "due": "D46",  # D65: 8-char prefix only
            "provider": "qwen(dashscope)", "model": model, "pool": "bailian-payg-script",
            "payment_mode": "free quota" if free else "PAYG现金", "kind": "图像",
            "cost": {"amount": cost, "currency": "CNY"}, "basis": "estimate",
@@ -144,7 +154,7 @@ def apply_regions(mpath):
     from PIL import Image
     from scipy import ndimage
     import maskread
-    seg, idx, eff, render_dE = maskread.read(mpath, mg.MK)
+    seg, idx, eff, render_dE = maskread.read(mpath, mg.MK, view=VIEW)
     H, W = seg.shape
 
     outim = np.asarray(Image.open(FLAT).convert("RGB")).astype(int)
@@ -239,9 +249,12 @@ def apply_regions(mpath):
           and counts["skirt"] > PL.px(_ma["skirt_min_px"], (H, W))
           and counts["boots"] > PL.px(_ma["boots_min_px"], (H, W)))
     if ok:
-        np.savez_compressed(os.path.join(MDIR, "regions", "regions-orthof-%s.npz" % VIEW),
+        rpz = os.path.join(MDIR, "regions", "regions-orthof-%s.npz" % VIEW)
+        np.savez_compressed(rpz,
                             legs=legs, skirt=skirt, boots=boots, hands=hands,
                             face=red, socks=socks)
+        identity.write_meta(rpz, view=VIEW, produced_by="flatpipe_orthof.apply_regions",
+                            ts=time.strftime("%Y-%m-%dT%H:%M:%S%z"))
     return {"iou_fg": round(iou, 3), "regions_px": counts, "ok": bool(ok),
             "gate": gate, "face_valid": bool(face_valid),
             "render_dE": render_dE,
@@ -251,8 +264,7 @@ def apply_regions(mpath):
 def main():
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     fg = None                      # formal gate verdict (set in the gen branch)
-    if identity:
-        identity.assert_view(FLAT, VIEW)
+    identity.assert_view(FLAT, VIEW)  # K47 9.4 fail-loud: unconditional (task C)
     print("FLAT input:", FLAT)
     used = set()
     rp = os.path.join(MDIR, "regions", "regions-orthof-%s.npz" % VIEW)
@@ -282,12 +294,19 @@ def main():
             try:
                 import maskgate_formal
                 fg = maskgate_formal.check(VIEW)
-            except SystemExit:
+            except SystemExit as e:
+                if "IDENTITY REJECT" in str(e):
+                    raise   # K-47 9.4: identity rejects are never swallowed
                 fg = {"PASS": False}
             print("FORMAL", VIEW, json.dumps(fg, ensure_ascii=False))
             if val["ok"] and fg.get("PASS"):
                 break
-            os.replace(mpath, mpath.replace("-orthof.png", "-orthof-rej.png"))
+            rej = mpath.replace("-orthof.png", "-orthof-rej.png")
+            os.replace(mpath, rej)
+            # keep the sidecar attached to the file it describes (view+hash
+            # must travel with the bytes, never stay behind as stale metadata)
+            if os.path.exists(identity.meta_path(mpath)):
+                os.replace(identity.meta_path(mpath), identity.meta_path(rej))
             used.add(model)
         else:
             raise SystemExit("all mask models rejected")
