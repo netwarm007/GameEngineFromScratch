@@ -1423,10 +1423,15 @@ ID3D12RootSignature* D3d12RHI::CreateRootSignature(
 
 ID3D12PipelineState* D3d12RHI::CreateGraphicsPipeline(
     D3D12_GRAPHICS_PIPELINE_STATE_DESC& psod) {
-    ID3D12PipelineState* pPipelineState;
+    ID3D12PipelineState* pPipelineState = nullptr;
 
-    my_assert(SUCCEEDED(m_pDev->CreateGraphicsPipelineState(
-        &psod, IID_PPV_ARGS(&pPipelineState))));
+    const HRESULT hr = m_pDev->CreateGraphicsPipelineState(
+        &psod, IID_PPV_ARGS(&pPipelineState));
+    if (FAILED(hr)) {
+        std::cerr << "[D3d12RHI] CreateGraphicsPipelineState FAILED: " << hr
+                  << std::endl;
+    }
+    my_assert(SUCCEEDED(hr));
 
     return pPipelineState;
 }

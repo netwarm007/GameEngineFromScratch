@@ -327,6 +327,18 @@ attrs = prim["attributes"]
 pos = acc(attrs["POSITION"]); nrm = acc(attrs["NORMAL"])
 tex = acc(attrs["TEXCOORD_0"]); tan = acc(attrs["TANGENT"])
 col = acc(attrs["COLOR_1"])
+# glTF vertex colours are *normalized* attributes: this asset stores COLOR_1 as
+# U16V4, so the raw components are 0 / 32957 / 65535. The engine consumes the
+# channel as a 0..1 line weight (COLOR_1.R = authored line width, s15 manifest:
+# face/eye 0, crease/hair 1, soft 0.5), so divide by the type's maximum instead of
+# writing the raw integers, which would clamp to 1 and flatten the gradation.
+# (k52-s6b)
+_c1 = js["accessors"][attrs["COLOR_1"]]
+_norm = {5120: 127.0, 5121: 255.0, 5122: 32767.0, 5123: 65535.0,
+         5125: 4294967295.0}.get(_c1["componentType"])
+col = col.astype(np.float64)
+if _norm:
+    col = col / _norm
 idx_arr = acc(prim["indices"]).astype(np.uint32).ravel()
 vcount = len(pos)
 gn = node_struct[mesh_node]

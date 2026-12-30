@@ -1042,13 +1042,23 @@ static const NSUInteger GEFSMaxBuffersInFlight = GfxConfiguration::kMaxInFlightF
             sizeof(frame.instanceTransformData.front());
 
         // Set mesh's vertex buffers
+        // Buffer index for the authored COLOR_1 line-control stream: it matches the
+        // "color" attribute the Metal outline vertex descriptor maps to buffer 5, so
+        // the instance buffer keeps index 4 (k52-s6b).
+        constexpr NSUInteger kMtlLineColorBufferIndex = 5;
         for (uint32_t bufferIndex = 0; bufferIndex < dbc.property_count; bufferIndex++) {
             id<MTLBuffer> vertexBuffer = _vertexBuffers[dbc.property_offset + bufferIndex];
             if (pDbc->skinnedVertices) {
                 auto dynamicBuffer = _skinnedVertexBuffers[dbc.property_offset + bufferIndex][frame.frameIndex];
                 if (dynamicBuffer) vertexBuffer = dynamicBuffer;
             }
-            [_renderEncoder setVertexBuffer:vertexBuffer offset:0 atIndex:bufferIndex];
+            // The authored line-control stream (the mesh's 5th stream) owns buffer
+            // index 5 so the instance buffer keeps index 4 for every pipeline
+            // (k52-s6b).
+            const NSUInteger slot =
+                (dbc.property_count > 4 && bufferIndex == 4)
+                    ? kMtlLineColorBufferIndex : bufferIndex;
+            [_renderEncoder setVertexBuffer:vertexBuffer offset:0 atIndex:slot];
         }
         [_renderEncoder setVertexBuffer:
             _instanceTransformBuffers[frame.frameIndex]

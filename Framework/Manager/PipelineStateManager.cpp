@@ -131,8 +131,13 @@ int PipelineStateManager::Initialize() {
     pipelineState.vertexShaderName = VS_OUTLINE_SOURCE_FILE;
     pipelineState.pixelShaderName = PS_OUTLINE_SOURCE_FILE;
     pipelineState.cullFaceMode = CULL_FACE_MODE::FRONT;
+    // The outline pass authors its width from the vertex's COLOR_1 channel, so it
+    // is the only pass that declares the 5-stream layout. Restored afterwards:
+    // every other pipeline keeps the shared a2v layout (k52-s6b).
+    pipelineState.a2vType = A2V_TYPES::A2V_TYPES_FULL_COLOR;
     RegisterPipelineState(pipelineState);
     pipelineState.cullFaceMode = CULL_FACE_MODE::BACK;
+    pipelineState.a2vType = A2V_TYPES::A2V_TYPES_FULL;
     pipelineState.vertexShaderName = VS_PBR_SOURCE_FILE;
     pipelineState.pixelShaderName = PS_PBR_SOURCE_FILE;
 

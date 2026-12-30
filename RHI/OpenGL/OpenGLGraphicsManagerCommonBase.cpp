@@ -198,6 +198,24 @@ void OpenGLGraphicsManagerCommonBase::initializeGeometries(const Scene& scene) {
                                  v_property_array_data, dynamic ? GL_DYNAMIC_DRAW : GL_STATIC_DRAW);
                     if (dynamic) skinnedBuffers[i] = buffer_id;
 
+                    if (attribute == "color") {
+                        // K-52 S6b: the authored line-control stream owns attribute
+                        // location 8 (a2v_full_color::inputLineColor) so the instance
+                        // rows keep locations 4-7 for every pipeline. It is static:
+                        // skinning does not modify vertex colors.
+                        constexpr GLuint kLineColorLocation = 8;
+                        if (v_property_array.GetDataType() !=
+                            VertexDataType::kVertexDataTypeFloat4) {
+                            throw std::logic_error(
+                                "Unsupported line-color vertex stream type");
+                        }
+                        glEnableVertexAttribArray(kLineColorLocation);
+                        glVertexAttribPointer(kLineColorLocation, 4, GL_FLOAT,
+                                              GL_FALSE, 0, nullptr);
+                        m_Buffers.push_back(buffer_id);
+                        continue;
+                    }
+
                     glEnableVertexAttribArray(i);
 
                     switch (v_property_array.GetDataType()) {

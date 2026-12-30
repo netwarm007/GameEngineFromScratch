@@ -257,10 +257,26 @@ void VulkanPipelineStateManager::CreateGraphicsPipeline(VulkanPipelineState& sta
                                     row * 4 * kFloatSize);
         }
     };
+    const auto lineColor = [&] {
+        // The authored COLOR_1 stream keeps its own binding and SPIR-V location so
+        // the instance bindings 4-7 and every other layout stay untouched
+        // (k52-s6b). Location 8 is what a2v_full_color::inputLineColor declares.
+        constexpr uint32_t kLineColorBinding = 5;
+        constexpr uint32_t kLineColorLocation = 8;
+        bindings.emplace_back(kLineColorBinding, 4 * kFloatSize,
+                              vk::VertexInputRate::eVertex);
+        attributes.emplace_back(kLineColorLocation, kLineColorBinding,
+                                vk::Format::eR32G32B32A32Sfloat, 0);
+    };
     switch (state.a2vType) {
         case A2V_TYPES_FULL:
             attribute(3); attribute(3); attribute(2); attribute(4);
             instanceMatrix();
+            break;
+        case A2V_TYPES_FULL_COLOR:
+            attribute(3); attribute(3); attribute(2); attribute(4);
+            instanceMatrix();
+            lineColor();
             break;
         case A2V_TYPES_SIMPLE: attribute(3); attribute(2); break;
         case A2V_TYPES_POS_ONLY:

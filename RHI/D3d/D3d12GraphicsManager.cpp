@@ -36,6 +36,11 @@ using namespace My;
 using namespace std;
 
 namespace {
+// Input slot for the authored COLOR_1 line-control stream. The shared a2v layout
+// fills slots 0-3 and the instance buffer owns slot 4, so the extra stream the
+// inverted-hull outline pass declares lives at slot 5 in every backend
+// (D3D12 input layout / Vulkan binding / Metal buffer index / GLSL location 8).
+constexpr size_t kLineColorSlot = 5;
 constexpr uint32_t kDescriptorsPerDraw = 14;
 constexpr uint32_t kMaxDrawDescriptors =
     GfxConfiguration::kMaxDrawBatchCount *
@@ -389,6 +394,29 @@ HRESULT D3d12GraphicsManager::CreatePSO(D3d12PipelineState& pipelineState) {
             {"TEXCOORD", 7, ::DXGI_FORMAT_R32G32B32A32_FLOAT, 4, 48,
              D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1}};
 
+        static const D3D12_INPUT_ELEMENT_DESC ied_full_color[]{
+            {"POSITION", 0, ::DXGI_FORMAT_R32G32B32_FLOAT, 0, 0,
+             D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+            {"NORMAL", 0, ::DXGI_FORMAT_R32G32B32_FLOAT, 1, 0,
+             D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+            {"TEXCOORD", 0, ::DXGI_FORMAT_R32G32_FLOAT, 2, 0,
+             D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+            {"TANGENT", 0, ::DXGI_FORMAT_R32G32B32A32_FLOAT, 3, 0,
+             D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+            {"TEXCOORD", 4, ::DXGI_FORMAT_R32G32B32A32_FLOAT, 4, 0,
+             D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
+            {"TEXCOORD", 5, ::DXGI_FORMAT_R32G32B32A32_FLOAT, 4, 16,
+             D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
+            {"TEXCOORD", 6, ::DXGI_FORMAT_R32G32B32A32_FLOAT, 4, 32,
+             D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
+            {"TEXCOORD", 7, ::DXGI_FORMAT_R32G32B32A32_FLOAT, 4, 48,
+             D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
+            // The authored COLOR_1 line-control stream keeps its own slot so the
+            // instance stream stays at slot 4 (k52-s6b).
+            {"COLOR", 0, ::DXGI_FORMAT_R32G32B32A32_FLOAT,
+             static_cast<UINT>(kLineColorSlot), 0,
+             D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0}};
+
         static const D3D12_INPUT_ELEMENT_DESC ied_simple[]{
             {"POSITION", 0, ::DXGI_FORMAT_R32G32B32_FLOAT, 0, 0,
              D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
@@ -436,6 +464,9 @@ HRESULT D3d12GraphicsManager::CreatePSO(D3d12PipelineState& pipelineState) {
             case A2V_TYPES::A2V_TYPES_FULL:
                 psod.InputLayout = {ied_full, _countof(ied_full)};
                 break;
+            case A2V_TYPES::A2V_TYPES_FULL_COLOR:
+                psod.InputLayout = {ied_full_color, _countof(ied_full_color)};
+                break;
             case A2V_TYPES::A2V_TYPES_SIMPLE:
                 psod.InputLayout = {ied_simple, _countof(ied_simple)};
                 break;
@@ -465,6 +496,13 @@ HRESULT D3d12GraphicsManager::CreatePSO(D3d12PipelineState& pipelineState) {
         psod.DSVFormat = ::DXGI_FORMAT_D32_FLOAT;
 
         pipelineState.pipelineState = rhi.CreateGraphicsPipeline(psod);
+        if (!pipelineState.pipelineState) {
+            // Never dereference a null PSO below (SetName); report which pass
+            // failed (k52-s6b).
+            throw std::runtime_error(
+                "D3D12 pipeline state creation failed for " +
+                pipelineState.pipelineStateName);
+        }
     } else {
         my_assert(pipelineState.pipelineType == PIPELINE_TYPE::COMPUTE);
 
@@ -573,6 +611,18 @@ void D3d12GraphicsManager::initializeGeometries(const Scene& scene) {
                     dbc->meshLOD = static_cast<uint32_t>(meshLod);
                     dbc->index_count = (UINT)index_array.GetIndexCount();
                     dbc->property_count = vertexPropertiesCount;
+                    // The authored COLOR_1 line-control stream is the 5th stream of
+                    // the mesh (see a2v_full_color and the export contract). Reject a
+                    // 5th stream that is not the line-control stream instead of
+                    // binding it as if it were (k52-s6b).
+                    if (vertexPropertiesCount > 4 &&
+                        (vertexPropertiesCount != 5 ||
+                         pMesh->GetVertexPropertyArray(4).GetAttributeName() !=
+                             "color")) {
+                        throw std::runtime_error(
+                            "D3D12 mesh vertex streams must be "
+                            "position/normal/texcoord/tangent[/color]");
+                    }
 
                     if (material) {
                         auto loadTexture = [this](const auto& texture, Texture2D& target) {
@@ -884,17 +934,26 @@ void D3d12GraphicsManager::DrawBatch(const Frame& frame) {
         if (baseMode != currentMode) selectMode(baseMode);
         auto* cmd = rhi.GetGraphicsCommandList();
         views.clear();
-        if (dbc.property_count > 4) {
+        if (dbc.property_count > kLineColorSlot) {
             throw std::logic_error("D3D12 mesh has too many vertex streams");
         }
-        views.resize(5);
+        // Slot 4 stays the instance buffer; a mesh's line-control stream (its 5th
+        // stream, validated at init) is bound at slot 5 so the outline pipeline can
+        // read it without moving anything else. The outline PSO's input layout
+        // declares slot 5, so the slot must be backed by a stream whenever that
+        // pipeline draws: a mesh without authored line control keeps the cel base
+        // only, since an unbound input slot is invalid draw state (k52-s6b).
+        const bool withLineColor = dbc.property_count > 4;
+        views.resize(withLineColor ? kLineColorSlot + 1 : 5);
         for (size_t i = 0; i < dbc.property_count; ++i) {
+            const size_t slot = withLineColor && i == 4 ? kLineColorSlot : i;
+            if (slot >= views.size()) continue;
             auto view = m_VertexBuffers[dbc.property_offset + i].descriptor;
             if (dbc.skinBuffers && dbc.skinBuffers->buffers[i]) {
                 view.BufferLocation = dbc.skinBuffers->buffers[i]->GetGPUVirtualAddress() +
                                       dbc.skinBuffers->sizes[i] * m_rhi.GetCurrentFrameIndex();
             }
-            views[i] = view;
+            views[slot] = view;
         }
         if (instanceRange.offset > frame.instanceTransformData.size() ||
             instanceRange.count >
@@ -921,12 +980,16 @@ void D3d12GraphicsManager::DrawBatch(const Frame& frame) {
         cmd->IASetVertexBuffers(0, static_cast<UINT>(views.size()), views.data());
         cmd->IASetIndexBuffer(&m_IndexBuffers[dbc.index_offset].descriptor);
         cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        if (dbc.npr && nprOutline) {
+        if (dbc.npr && nprOutline && withLineColor) {
             // Inverted hull: draw the expanded back-face shell FIRST (depth write),
             // then the cel base on top. The base front faces overwrite the interior
             // (they are nearer), leaving the expanded shell visible only as a
             // continuous silhouette band. IA bindings persist across PSO switches;
             // only the root bindings need re-establishing per pass.
+            //
+            // A batch whose material asks for NPR without an authored COLOR_1 stream
+            // keeps the cel base only: its outline layout would need a slot that no
+            // stream backs, and an unbound slot is invalid draw state (k52-s6b).
             selectMode(3);
             BindDrawResources(frame, dbc);
             cmd->DrawIndexedInstanced(dbc.index_count, instanceRange.count, 0, 0, 0);
