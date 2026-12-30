@@ -43,10 +43,10 @@ class BulletPhysicsManager : public PhysicsManager {
     btSequentialImpulseConstraintSolver* m_btSolver;
     btDiscreteDynamicsWorld* m_btDynamicsWorld;
 
-    std::vector<btCollisionShape*> m_btCollisionShapes;
-    std::vector<std::unique_ptr<btTriangleMesh>> m_btTriangleMeshes;
     struct BodyBinding {
         std::shared_ptr<SceneGeometryNode> node;
+        std::unique_ptr<btTriangleMesh> triangles;
+        std::unique_ptr<btCollisionShape> shape;
         btRigidBody* body;
     };
     std::map<SceneGeometryNode*, BodyBinding> m_RigidBodies;

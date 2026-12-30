@@ -356,6 +356,14 @@ int main() {
         Image img = ParseImage(parser, ok);
         CHECK(img.data != nullptr && img.compressed);
 
+        // Legacy numeric FourCC specifies the texel layout even with bit count zero.
+        auto halfFloat = MakeDds(2, 2, 1, "\x71\0\0", 32);
+        Image lut = ParseImage(parser, halfFloat);
+        CHECK(lut.data && lut.is_float && lut.pixel_format == PIXEL_FORMAT::RGBA16 &&
+              lut.pitch == 16 && lut.data_size == 32);
+        halfFloat.pop_back();
+        CHECK(ParseImage(parser, halfFloat).data == nullptr);
+
         Buffer empty;
         CHECK(parser.Parse(empty).data == nullptr);
     }

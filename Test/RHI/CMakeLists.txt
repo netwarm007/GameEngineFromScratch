@@ -49,6 +49,11 @@ if(OS_WINDOWS)
     add_test(NAME TEST_D3d12Initialization COMMAND D3d12InitializationTest)
     set_tests_properties(TEST_D3d12Initialization PROPERTIES TIMEOUT 60)
 
+    add_executable(D3d12GeometryUploadTest D3d12GeometryUploadTest.cpp)
+    target_link_libraries(D3d12GeometryUploadTest Framework D3dRHI PlatformInterface)
+    add_test(NAME TEST_D3d12GeometryUpload COMMAND D3d12GeometryUploadTest)
+    set_tests_properties(TEST_D3d12GeometryUpload PROPERTIES TIMEOUT 60)
+
     add_executable(D2dRHITest D2dRHITest.cpp)
     target_link_libraries(D2dRHITest Framework D2dRHI PlatformInterface)
 
@@ -67,10 +72,22 @@ if(OS_WINDOWS)
             -Fo "${CMAKE_CURRENT_BINARY_DIR}/ShadowCoordinatesTest.cso"
             "${CMAKE_CURRENT_SOURCE_DIR}/ShadowCoordinatesTest.comp.hlsl"
         VERBATIM)
+    add_custom_command(TARGET D3d12ComputeTest PRE_BUILD
+        # -O0: legacy Basic Render Driver returns E_OUTMEMORY from
+        # CreateComputePipelineState for optimized DXIL of this large test
+        # shader (verified against the same BRD adapter locally); unoptimized
+        # DXIL compiles and runs, and float semantics are unchanged.
+        COMMAND dxc.exe -O0 -T cs_6_1 -E main -D LTC_INTEGRATION_TEST=1
+            -I "${PROJECT_SOURCE_DIR}" -I "${PROJECT_SOURCE_DIR}/Framework/Common"
+            -I "${PROJECT_SOURCE_DIR}/Asset/Shaders/HLSL"
+            -Fo "${CMAKE_CURRENT_BINARY_DIR}/LtcBezierIntegralTest.cso"
+            "${CMAKE_CURRENT_SOURCE_DIR}/LtcBezierIntegralTest.comp.hlsl"
+        VERBATIM)
     add_test(NAME TEST_D3d12Compute COMMAND D3d12ComputeTest
         "${PROJECT_BINARY_DIR}/Asset/Shaders/HLSL/integrateBRDF.comp.cso"
         "${PROJECT_BINARY_DIR}/Asset/Shaders/HLSL/generate_mips.comp.cso"
-        "${CMAKE_CURRENT_BINARY_DIR}/ShadowCoordinatesTest.cso")
+        "${CMAKE_CURRENT_BINARY_DIR}/ShadowCoordinatesTest.cso"
+        "${CMAKE_CURRENT_BINARY_DIR}/LtcBezierIntegralTest.cso")
 
     add_executable(D3d12GuiTextureTest D3d12GuiTextureTest.cpp)
     target_link_libraries(D3d12GuiTextureTest Framework D3dRHI PlatformInterface)

@@ -168,14 +168,22 @@ float shadow_test(float4 p, Light light, float cosTheta, int clip_space_type) {
             case 2: // infinity
                 // adjust from [-1, 1] to [0, 1]
                 v_light_space = shadow_map_coordinates(v_light_space, clip_space_type);
+                if (any(v_light_space.xyz < 0.0f) || any(v_light_space.xyz > 1.0f)) break;
                 for (i = 0; i < 4; i++)
                 {
-                    near_occ = globalShadowMap.Sample(shadowSampler, float3(v_light_space.xy + (poissonDisk[i] / 700.0f.xx), float(light.lightShadowMapIndex))).x;
+                    float2 uv = v_light_space.xy + poissonDisk[i] / 1000.0f;
+                    near_occ = globalShadowMap.Sample(shadowSampler, float3(uv, float(light.lightShadowMapIndex))).x;
 
                     if (v_light_space.z - near_occ > bias)
                     {
-                        // we are in the shadow
-                        visibility -= 0.22f;
+                        visibility -= light.directionalGlazing.x > 0.0f ? 0.25f : 0.22f;
+                    }
+                    else if (light.directionalGlazing.x > 0.0f)
+                    {
+                        float pane = globalShadowMap.Sample(shadowSampler,
+                            float3(uv, float(light.lightShadowMapIndex) + light.directionalGlazing.z)).x;
+                        if (v_light_space.z - pane > bias)
+                            visibility -= 0.25f * (1.0f - light.directionalGlazing.y);
                     }
                 }
                 break;

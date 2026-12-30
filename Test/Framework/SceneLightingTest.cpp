@@ -3,6 +3,8 @@
 #include <limits>
 #include <set>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "GfxConfiguration.hpp"
 #include "Scene.hpp"
@@ -118,12 +120,18 @@ void TestOmniAndFrameReplacement() {
 void TestSpotAndArea() {
     Scene scene("spot");
     auto spot = std::make_shared<SceneObjectSpotLight>();
-    AddLight(scene, spot);
+    auto node = AddLight(scene, spot);
     AttenCurve angle{};
     angle.type = AttenCurveType::kSmooth;
     angle.u.smooth_params = {PI / 8, PI / 4};
     spot->SetAngleAttenuation(angle);
     LightingFrame frame;
+    node->SetShadowOverride(true);
+    Expect(PrepareSceneLights(scene, false, frame) &&
+               frame.lightInfo.lights[0].lightCastShadow &&
+               !spot->GetIfCastShadow(),
+           "instance shadow override does not mutate the source light");
+    node->SetShadowOverride(false);
     for (bool openGL : {false, true}) {
         Expect(PrepareSceneLights(scene, openGL, frame), "prepare spot light");
         const auto& light = frame.lightInfo.lights[0];
@@ -143,6 +151,7 @@ void TestSpotAndArea() {
     const auto& light = frame.lightInfo.lights[0];
     Expect(light.lightType == LightType::Area && Near(light.lightSize[0], 4) &&
                Near(light.lightSize[1], 2) &&
+               Near(light.lightAreaRight[3], 1) &&
                light.lightAngleAttenCurveType == AttenCurveType::kNone &&
                Near(light.lightAngleAttenCurveParams[0][1], 0),
            "area replacement retains dimensions but not previous spot state");
@@ -153,11 +162,50 @@ void TestSpotAndArea() {
                    "area light retains its identity projection");
         }
     }
+    node->AppendTransform(
+        "roll", std::make_shared<SceneObjectRotation>('z', float(PI / 2)));
+    area->SetRadianceScale(2.f);
+    Expect(PrepareSceneLights(scene, false, frame), "prepare rolled area light");
+    const auto& rolled = frame.lightInfo.lights[0];
+    Expect(Near(rolled.lightAreaRight[0], 0) && Near(rolled.lightAreaRight[1], 1) &&
+               Near(rolled.lightDirection[2], -1) && Near(rolled.lightAreaRight[3], 2),
+           "roll preserves the emitting normal and custom radiance scale");
+    std::vector<AreaLightBezierSegment2D> contour(4);
+    const float corners[4][2] = {
+        {-1.f, -1.f}, {1.f, -1.f}, {1.f, 1.f}, {-1.f, 1.f}};
+    for (size_t edge = 0; edge < contour.size(); ++edge) {
+        const auto& start = corners[edge];
+        const auto& end = corners[(edge + 1) % contour.size()];
+        for (size_t control = 0; control < 4; ++control) {
+            const float t = static_cast<float>(control) / 3.0f;
+            contour[edge].controlPoints[control] = {
+                start[0] + (end[0] - start[0]) * t,
+                start[1] + (end[1] - start[1]) * t};
+        }
+    }
+    area->AddBezierContour(std::move(contour));
+    Expect(PrepareSceneLights(scene, false, frame),
+           "prepare Bezier area-light contour");
+    const auto& curved = frame.lightInfo.lights[0];
+    Expect(curved.lightAreaBezierStart == 0 &&
+               curved.lightAreaBezierCount == 4 &&
+               frame.areaLightBezierSegments.size() == 4 &&
+               Near(frame.areaLightBezierSegments[0].controlPoints[0][0], 4) &&
+               Near(frame.areaLightBezierSegments[0].controlPoints[0][1], -3) &&
+               Near(frame.areaLightBezierSegments[0].controlPoints[0][2], 6),
+           "transform and upload area-light curve controls in contour order");
+    node->SetShadowOverride(true);
+    Expect(PrepareSceneLights(scene, false, frame), "prepare an opted-in area shadow");
+    const auto& shadow = frame.lightInfo.lights[0];
+    Expect(shadow.lightCastShadow && shadow.lightShadowMapIndex == 0 &&
+               shadow.lightProjectionMatrix[0][0] < .2f,
+           "area shadow uses one layer and covers a wide forward cone");
+    ExpectDepth(shadow, false, .15f, POINT_SHADOW_FAR_PLANE);
 }
 
 void TestDirectionalShadows() {
     Scene scene("directional");
-    AddLight(scene, std::make_shared<SceneObjectInfiniteLight>());
+    auto sun = AddLight(scene, std::make_shared<SceneObjectInfiniteLight>());
     LightingFrame frame;
     for (bool openGL : {false, true}) {
         Expect(PrepareSceneLights(scene, openGL, frame),
@@ -199,6 +247,16 @@ void TestDirectionalShadows() {
                Near(frame.lightInfo.lights[0].lightProjectionMatrix[0][0],
                     1.0f / 800),
            "directional shadow half extent remains capped at 800");
+    sun->SetDirectionalShadowRegion({{5.f, 6.f, 3.f}, 16.f, .78f});
+    sun->SetShadowOverride(true);
+    Expect(PrepareSceneLights(scene, false, frame), "prepare fixed block shadow with glazing");
+    const auto& regional = frame.lightInfo.lights[0];
+    ExpectView(regional, {5, 6, 3, 1});
+    ExpectDepth(regional, false, .5f, 64.f);
+    Expect(Near(regional.lightPosition[2], 35.f) &&
+               Near(regional.lightProjectionMatrix[0][0], 1.f / 16.f) &&
+               Near(regional.directionalGlazing[1], .78f),
+           "block center and far casters remain in range and glazing retains its transmittance");
 }
 
 std::shared_ptr<SceneObjectSpotLight> ShadowSpot() {
@@ -322,6 +380,12 @@ void TestCapacityAndInvalidReferences() {
     Expect(PrepareSceneLights(scene, false, frame) &&
                frame.numLights == MAX_LIGHTS,
            "exact capacity succeeds and expired nodes do not consume slots");
+    node->SetEnabled(false);
+    Expect(PrepareSceneLights(scene, false, frame) && frame.numLights == 0,
+           "hidden fixture instances must not reach the lighting buffer");
+    node->SetEnabled(true);
+    Expect(PrepareSceneLights(scene, false, frame) && frame.numLights == MAX_LIGHTS,
+           "fixtures can rejoin lighting without republishing the scene");
     const auto previousGuid = frame.lightInfo.lights[0].lightGuid;
     auto expectUnchanged = [&] {
         Expect(frame.numLights == MAX_LIGHTS && frame.clipSpaceType == 1 &&

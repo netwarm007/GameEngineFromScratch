@@ -70,7 +70,7 @@ shared_ptr<Image> SceneResourceLoader::GetFallbackImage() {
     return m_FallbackImage;
 }
 
-shared_ptr<Image> SceneResourceLoader::LoadImage(const string& name) {
+shared_ptr<Image> SceneResourceLoader::LoadTextureImage(const string& name) {
     auto buffer = m_Assets.SyncOpenAndReadBinary(name.c_str());
     if (!buffer.GetDataSize()) {
         cerr << "[SceneResourceLoader] Texture unavailable: " << name
@@ -89,7 +89,7 @@ bool SceneResourceLoader::Load(Scene& scene) {
         }
         pending.emplace_back(
             texture, async(launch::async, [this, name = texture->GetName()] {
-                return LoadImage(name);
+                return LoadTextureImage(name);
             }));
     }
 

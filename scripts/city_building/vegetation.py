@@ -5,6 +5,7 @@ module only reads the generated, deterministic OGEX LOD0 output and material
 atlas shipped under ``Asset/Vegetation``; it never recreates the generator.
 """
 
+from __future__ import annotations
 from dataclasses import dataclass
 from functools import lru_cache
 import math

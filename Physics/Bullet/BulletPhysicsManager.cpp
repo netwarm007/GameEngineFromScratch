@@ -140,24 +140,26 @@ void BulletPhysicsManager::CreateRigidBody(
     const auto trans = node.GetCalculatedTransform();
     btTransform startTransform = ToBulletTransform(*trans);
 
-    btCollisionShape* shape = nullptr;
+    std::unique_ptr<btTriangleMesh> triangles;
+    std::unique_ptr<btCollisionShape> shape;
     bool dynamicByDefault = false;
     switch (geometry.CollisionType()) {
         case SceneObjectCollisionType::kSceneObjectCollisionTypeSphere:
-            shape = new btSphereShape(param[0]);
+            shape = std::make_unique<btSphereShape>(param[0]);
             dynamicByDefault = true;
             break;
         case SceneObjectCollisionType::kSceneObjectCollisionTypeBox:
-            shape = new btBoxShape(btVector3(param[0], param[1], param[2]));
+            shape = std::make_unique<btBoxShape>(
+                btVector3(param[0], param[1], param[2]));
             break;
         case SceneObjectCollisionType::kSceneObjectCollisionTypePlane:
-            shape = new btStaticPlaneShape(
+            shape = std::make_unique<btStaticPlaneShape>(
                 btVector3(param[0], param[1], param[2]), param[3]);
             break;
         case SceneObjectCollisionType::kSceneObjectCollisionTypeBvhMesh: {
             // The mesh is baked in object space; node scale is applied as
             // shape scaling so the body transform stays orthonormal.
-            auto triangles = BuildTriangleMesh(geometry);
+            triangles = BuildTriangleMesh(geometry);
             if (!triangles) {
                 cerr << "[BulletPhysicsManager] " << node.GetName()
                      << ": bvhmesh collision needs a triangle list mesh"
@@ -178,16 +180,13 @@ void BulletPhysicsManager::CreateRigidBody(
                 }
             }
             startTransform.setBasis(basis);
-            auto* bvh = new btBvhTriangleMeshShape(triangles.get(), true);
+            auto bvh = std::make_unique<btBvhTriangleMeshShape>(triangles.get(), true);
             bvh->setLocalScaling(scaling);
-            m_btTriangleMeshes.push_back(std::move(triangles));
-            shape = bvh;
+            shape = std::move(bvh);
         } break;
         default:
             return;
     }
-    m_btCollisionShapes.push_back(shape);
-
     const bool dynamic = !shape->isConcave() &&
                          (physics.bodyType == SceneObjectBodyType::kDynamic ||
                           (physics.bodyType == SceneObjectBodyType::kAuto &&
@@ -198,7 +197,7 @@ void BulletPhysicsManager::CreateRigidBody(
 
     auto* motionState = new btDefaultMotionState(startTransform);
     btRigidBody::btRigidBodyConstructionInfo rigidBodyCI(mass, motionState,
-                                                         shape, inertia);
+                                                         shape.get(), inertia);
     rigidBodyCI.m_friction = physics.friction;
     rigidBodyCI.m_restitution = physics.restitution;
     auto* rigidBody = new btRigidBody(rigidBodyCI);
@@ -221,7 +220,8 @@ void BulletPhysicsManager::CreateRigidBody(
     }
     m_btDynamicsWorld->addRigidBody(rigidBody);
 
-    m_RigidBodies.emplace(&node, BodyBinding{sceneNode, rigidBody});
+    m_RigidBodies.emplace(
+        &node, BodyBinding{sceneNode, std::move(triangles), std::move(shape), rigidBody});
     node.SetSimulationTransform(GetRigidBodyTransform(*rigidBody));
 }
 
@@ -284,12 +284,6 @@ void BulletPhysicsManager::ClearRigidBodies() {
         DeleteRigidBody(*m_RigidBodies.begin()->first);
     }
 
-    for (auto shape : m_btCollisionShapes) {
-        delete shape;
-    }
-
-    m_btCollisionShapes.clear();
-    m_btTriangleMeshes.clear();
     m_pSimulationScene.reset();
 }
 

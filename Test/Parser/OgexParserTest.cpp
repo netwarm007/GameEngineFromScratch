@@ -1,6 +1,8 @@
 #include <cmath>
+#include <array>
 #include <iostream>
 #include <limits>
+#include <sstream>
 #include <string>
 
 #include "AssetLoader.hpp"
@@ -65,6 +67,52 @@ int main(int, char**) {
         cerr << "FAILED: cameras without target extension must retain origin "
                 "target"
              << endl;
+        return 1;
+    }
+    auto makeContourData = [](const std::array<std::array<float, 2>, 4>& points) {
+        std::ostringstream data;
+        data << "float {";
+        bool first = true;
+        for (size_t edge = 0; edge < points.size(); ++edge) {
+            const auto& start = points[edge];
+            const auto& end = points[(edge + 1) % points.size()];
+            for (int control = 0; control < 4; ++control) {
+                const float t = static_cast<float>(control) / 3.0f;
+                if (!first) data << ',';
+                data << (start[0] + (end[0] - start[0]) * t) << ','
+                     << (start[1] + (end[1] - start[1]) * t);
+                first = false;
+            }
+        }
+        data << '}';
+        return data.str();
+    };
+    const std::string areaBezierPrefix =
+        "LightObject $profile (type = \"area\") {"
+        "Extension (applic = \"MyGameEngine\", "
+        "type = \"area_light_bezier\") {";
+    const std::string areaBezierSuffix = "}}";
+    auto profileScene = ogexParser.Parse(
+        areaBezierPrefix +
+        makeContourData({{{-1.f, -1.f}, {1.f, -1.f},
+                          {1.f, 1.f}, {-1.f, 1.f}}}) +
+        areaBezierSuffix);
+    auto profile = profileScene
+        ? std::dynamic_pointer_cast<SceneObjectAreaLight>(
+              profileScene->GetLight("profile"))
+        : nullptr;
+    if (!profile || profile->GetBezierContours().size() != 1 ||
+        profile->GetBezierContours()[0].size() != 4) {
+        cerr << "FAILED: closed Bezier area-light contour must load" << endl;
+        return 1;
+    }
+    if (ogexParser.Parse(areaBezierPrefix +
+                         "float {0, 0, 1, 0, 1, 1, 0}" +
+                         areaBezierSuffix) ||
+        ogexParser.Parse(areaBezierPrefix +
+                         "float {0, 0, 1, 0, 1, 1, 0, 1}" +
+                         areaBezierSuffix)) {
+        cerr << "FAILED: malformed Bezier contour must be rejected" << endl;
         return 1;
     }
     const string geometryPrefix =

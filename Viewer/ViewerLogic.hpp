@@ -1,4 +1,5 @@
 #pragma once
+#include <memory>
 #include <string>
 
 #include "IApplication.hpp"
@@ -6,10 +7,14 @@
 
 namespace My {
 class ISceneManager;
+#ifdef MYGE_CITY_BUILDING_PREVIEW
+class CityBuildingPreview;
+#endif
 
 class ViewerLogic : public GameLogic {
    public:
-    explicit ViewerLogic(ISceneManager& scenes) : m_Scenes(scenes) {}
+    explicit ViewerLogic(ISceneManager& scenes);
+    ~ViewerLogic() override;
 
    private:
     // Issue #96: a scene-cycle run self-terminates this many frames after
@@ -38,5 +43,11 @@ class ViewerLogic : public GameLogic {
     void OnDownKeyDown() final;
 
     void OnAnalogStick(int id, float deltaX, float deltaY) final;
+#ifdef MYGE_CITY_BUILDING_PREVIEW
+    std::unique_ptr<CityBuildingPreview> m_City;
+    bool m_InteractionHeld = false;
+    void OnButton1Down() final;
+    void OnButton1Up() final;
+#endif
 };
 }  // namespace My

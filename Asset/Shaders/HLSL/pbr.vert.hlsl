@@ -2,10 +2,26 @@
 #include "vegetation-wind.hlsl"
 #include "vsoutput.h.hlsl"
 
-pbr_vert_output pbr_vert_main(a2v a)
+struct pbr_a2v {
+    float3 inputPosition : POSITION;
+    float3 inputNormal : NORMAL;
+    float4 inputUV : TEXCOORD0;
+    float3 inputTangent : TANGENT;
+    MYGE_INSTANCE_LOCATION(4) float4 instanceTransformRow0 : TEXCOORD4;
+    MYGE_INSTANCE_LOCATION(5) float4 instanceTransformRow1 : TEXCOORD5;
+    MYGE_INSTANCE_LOCATION(6) float4 instanceTransformRow2 : TEXCOORD6;
+    MYGE_INSTANCE_LOCATION(7) float4 instanceTransformRow3 : TEXCOORD7;
+};
+
+pbr_vert_output pbr_vert_main(pbr_a2v a)
 {
     pbr_vert_output o;
-    Matrix4X4f worldMatrix = mul(GetInstanceTransform(a), modelMatrix);
+    Matrix4X4f pbr_instance_transform;
+    pbr_instance_transform[0] = a.instanceTransformRow0;
+    pbr_instance_transform[1] = a.instanceTransformRow1;
+    pbr_instance_transform[2] = a.instanceTransformRow2;
+    pbr_instance_transform[3] = a.instanceTransformRow3;
+    Matrix4X4f worldMatrix = mul(pbr_instance_transform, modelMatrix);
     float3 windPosition = ApplyVegetationWind(
         a.inputPosition, float3(0.0f, 0.0f, 0.0f),
         vegetationWindDirection, vegetationWindStrength,
@@ -37,6 +53,7 @@ pbr_vert_output pbr_vert_main(a2v a)
     o.camPos_tangent = mul(camPos.xyz, TBN_trans);
     o.uv.x = a.inputUV.x;
     o.uv.y = 1.0f - a.inputUV.y;
+    o.bakedUV = float2(a.inputUV.z, 1.0f - a.inputUV.w);
 
     return o;
 }

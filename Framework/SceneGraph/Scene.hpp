@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -14,6 +15,12 @@
 #include "VegetationData.hpp"
 
 namespace My {
+struct SceneTransitionMetrics {
+    double structuralAttachMs = 0;
+    double renderSceneBuildMs = 0;
+    double viewerFrameGapMs = 0;
+};
+
 class Scene {
    private:
     std::shared_ptr<SceneObjectMaterial> m_pDefaultMaterial;
@@ -46,6 +53,15 @@ class Scene {
 
     std::shared_ptr<SceneObjectTerrain> Terrain;
 
+    // Opt in for snapshots with static meshes, stable unique node names and a
+    // fixed environment. Unchanged meshes and named textures are immutable.
+    std::shared_ptr<const void> RenderStream;
+    // Geometry reference -> independently resident group within RenderStream.
+    std::unordered_map<std::string, std::string> RenderGeometryChunks;
+    std::vector<std::shared_ptr<SceneObjectTexture>> RenderPreloadTextures;
+    std::optional<SceneTransitionMetrics> TransitionMetrics;
+
+   public:
     std::unordered_map<std::string, VegetationSpecies> vegetationSpecies;
 
     [[nodiscard]] const std::vector<VegetationPlacement>&

@@ -1,5 +1,7 @@
 #pragma once
 #include <functional>
+#include <utility>
+#include <vector>
 
 #include "BaseSceneObject.hpp"
 #include "ParameterValueMap.hpp"
@@ -123,9 +125,15 @@ class SceneObjectInfiniteLight : public SceneObjectLight {
                                     const SceneObjectInfiniteLight& obj);
 };
 
+struct AreaLightBezierSegment2D {
+    Vector2f controlPoints[4];
+};
+
 class SceneObjectAreaLight : public SceneObjectLight {
    protected:
     Vector2f m_LightDimension;
+    float m_RadianceScale = 1.f;
+    std::vector<std::vector<AreaLightBezierSegment2D>> m_BezierContours;
 
    public:
     SceneObjectAreaLight()
@@ -138,6 +146,18 @@ class SceneObjectAreaLight : public SceneObjectLight {
 
     void SetDimension(const Vector2f& dimension) {
         m_LightDimension = dimension;
+    }
+
+    [[nodiscard]] float GetRadianceScale() const { return m_RadianceScale; }
+    void SetRadianceScale(float scale) { m_RadianceScale = scale; }
+
+    void AddBezierContour(std::vector<AreaLightBezierSegment2D> contour) {
+        m_BezierContours.push_back(std::move(contour));
+    }
+
+    [[nodiscard]] const std::vector<std::vector<AreaLightBezierSegment2D>>&
+    GetBezierContours() const {
+        return m_BezierContours;
     }
 
     friend std::ostream& operator<<(std::ostream& out,

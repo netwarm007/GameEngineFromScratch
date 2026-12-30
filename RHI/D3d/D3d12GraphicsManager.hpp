@@ -46,6 +46,12 @@ class D3d12GraphicsManager : public GraphicsManager {
                           const Frame& frame) final;
 
     void DrawBatch(const Frame& frame) final;
+    void DrawTransparentBatch(const Frame& frame, const std::shared_ptr<PipelineState>& pipeline) final;
+    bool SupportsGlazingShadows() const final { return true; }
+    bool SupportsAreaLightShadows() const final {
+        return m_ltcTables[0].buff && m_ltcTables[1].buff;
+    }
+    void DrawGlazingShadowBatch(const Frame& frame) final;
 
     void GenerateCubemapArray(TextureCubeArray& texture_array) final;
 
@@ -81,6 +87,7 @@ class D3d12GraphicsManager : public GraphicsManager {
                   const uint32_t depth) final;
 
    protected:
+    bool UpdateSceneResources(const Scene& scene) final;
     void EndScene() final;
 
     void BeginFrame(Frame& frame) final;
@@ -98,13 +105,16 @@ class D3d12GraphicsManager : public GraphicsManager {
     void SetPerFrameConstants(const Frame& frame);
     void SetLightInfo(const Frame& frame);
 
-    size_t CreateIndexBuffer(const SceneObjectIndexArray& index_array);
-    size_t CreateVertexBuffer(const SceneObjectVertexArray& v_property_array);
+    void CreateIndexBuffer(const SceneObjectIndexArray& index_array, D3d12RHI::GeometryUploads* uploads,
+                           ID3D12Resource* packed, size_t offset);
+    void CreateVertexBuffer(const SceneObjectVertexArray& v_property_array, D3d12RHI::GeometryUploads* uploads,
+                            ID3D12Resource* packed, size_t offset);
 
-    HRESULT CreatePSO(D3d12PipelineState& pipelineState);
+    HRESULT CreatePSO(D3d12PipelineState& pipelineState, bool transparent = false, bool extendedUV = false);
+    void DrawGeometry(const Frame& frame, D3d12PipelineState* transparent, bool glazingShadow = false);
     void BindDrawResources(const Frame& frame, const DrawBatchContext& batch);
     void TransitionTexture(ID3D12Resource* resource, D3D12_RESOURCE_STATES state);
-    Texture2D UploadTexture(Image& img);
+    Texture2D UploadTexture(Image& img, bool useMipChain = false);
     void CreateImGuiSrv(Texture2D& texture, const D3D12_SHADER_RESOURCE_VIEW_DESC& desc);
     void UpdateDebugViews();
 
@@ -122,6 +132,7 @@ class D3d12GraphicsManager : public GraphicsManager {
     };
     std::unordered_map<ID3D12Resource*, DebugTextureView> m_debugViews;
     std::unordered_map<std::string, Texture2D> m_materialTextures;
+    std::array<Texture2D, 2> m_ltcTables{};
     std::unordered_map<TextureHandler, uint32_t> m_imguiSlots;
     std::vector<uint32_t> m_freeImGuiSlots;
     uint32_t m_nextImGuiSlot = 2;  // slots 0-1 are reserved for BindDebugTexture
@@ -138,10 +149,12 @@ class D3d12GraphicsManager : public GraphicsManager {
     ID3D12DescriptorHeap* m_pShadowDsvHeap = nullptr;
     std::array<ID3D12DescriptorHeap*, GfxConfiguration::kMaxInFlightFrameCount> m_pDrawHeaps{};
     std::array<D3d12RHI::ConstantBuffer, GfxConfiguration::kMaxInFlightFrameCount> m_LightBuffers{};
+    std::array<D3d12RHI::ConstantBuffer, GfxConfiguration::kMaxInFlightFrameCount> m_AreaLightBezierBuffers{};
     std::array<D3d12RHI::ConstantBuffer, GfxConfiguration::kMaxInFlightFrameCount> m_ShadowBuffers{};
     std::unordered_set<ID3D12Resource*> m_RenderedShadowMaps;
     uint32_t m_nextDrawDescriptor = 0;
     int32_t m_currentShadowLight = -1;
+    D3d12PipelineState* m_activePipeline = nullptr;
 
     struct DynamicSkinBuffers {
         std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>> buffers;
@@ -154,10 +167,30 @@ class D3d12GraphicsManager : public GraphicsManager {
         uint32_t property_count{0};
         size_t property_offset{0};
         size_t cbv_srv_uav_offset{0};
+        bool alphaBlended = false;
+        bool extendedUV = false;
+        bool hasBakedLight = false;
+        [[nodiscard]] bool SupportsBakedLight() const override { return hasBakedLight; }
+        Vector3f center{};
         std::shared_ptr<DynamicSkinBuffers> skinBuffers;
     };
 
     D3dDrawBatchContext m_dbcSkyBox;
+    struct StreamMesh {
+        std::weak_ptr<const SceneObjectMesh> mesh;
+        size_t vertexStart, indexStart;
+        std::string packedChunk;
+    };
+    using StreamMeshes = std::unordered_map<std::string, StreamMesh>;
+    struct PackedChunk {
+        Microsoft::WRL::ComPtr<ID3D12Resource> buffer;
+        size_t meshCount = 0;
+    };
+    void BuildGeometry(const Scene& scene, bool incremental);
+    StreamMeshes m_streamMeshes;
+    std::unordered_map<std::string, PackedChunk> m_packedChunks;
+    std::shared_ptr<const void> m_renderStream;
+    std::weak_ptr<const SceneObjectSkyBox> m_streamSky;
     std::vector<D3d12RHI::IndexBuffer> m_IndexBuffers;
     std::vector<D3d12RHI::VertexBuffer> m_VertexBuffers;
     std::array<D3d12RHI::ConstantBuffer, GfxConfiguration::kMaxInFlightFrameCount> m_PerFrameConstantBuffers{};

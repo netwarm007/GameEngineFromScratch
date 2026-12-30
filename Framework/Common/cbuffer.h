@@ -3,6 +3,7 @@
 
 #define MAX_LIGHTS 100
 #define POINT_SHADOW_FAR_PLANE 1000.0f
+#define MAX_AREA_LIGHT_BEZIER_SEGMENTS 4096
 
 #include "config.h"
 
@@ -62,7 +63,21 @@ struct Light {
     Vector4f lightDirection;                  // 16 bytes
     Vector4f lightDistAttenCurveParams[2];    // 32 bytes
     Vector4f lightAngleAttenCurveParams[2];   // 32 bytes
-};                                            // totle 288 bytes
+    // x: use the directional glazing depth layer; y: transmittance through one pane.
+    Vector4f directionalGlazing;
+    Vector4f lightAreaRight;  // xyz: rectangle right axis; w: radiance scale for LTC.
+    int32_t lightAreaBezierStart;
+    int32_t lightAreaBezierCount;
+    Vector2f lightAreaPadding;
+};
+#ifdef __cplusplus
+static_assert(sizeof(Light) == 336,
+              "Light array stride must match the 16-byte HLSL cbuffer layout.");
+#endif
+
+struct AreaLightBezierSegment {
+    Vector4f controlPoints[4];
+};
 
 unistruct PerFrameConstants REGISTER(b10) {
     Matrix4X4f viewMatrix;        // 64 bytes
@@ -73,19 +88,40 @@ unistruct PerFrameConstants REGISTER(b10) {
     float vegetationWindPhase;    // 4 bytes
     float vegetationWindStrength; // 4 bytes
     Vector3f vegetationWindDirection;
-};                                // total 172 bytes
+#ifdef __cplusplus
+    int32_t ltcAreaLights = 0;
+#else
+    int32_t ltcAreaLights;
+#endif
+};
 
 unistruct PerBatchConstants REGISTER(b11) {
     Matrix4X4f modelMatrix;          // 64 bytes
 #ifdef __cplusplus
+    float ambientLightScale = 1.f;
+    float directionalLightScale = 1.f;
+    float bakedSkyScale = 0.f;
+    float bakedDayBounceScale = 0.f;
+    float bakedFixtureBounceScale = 0.f;
+    float bakedSunBounceScale = 0.f;
+    float emissionScale = 0.f;
+    float doorWindowScale = 0.f;
     uint32_t vegetationWindMode = 0; // 4 bytes
 #else
-    uint vegetationWindMode;         // 4 bytes
+    float ambientLightScale;
+    float directionalLightScale;
+    float bakedSkyScale;
+    float bakedDayBounceScale;
+    float bakedFixtureBounceScale;
+    float bakedSunBounceScale;
+    float emissionScale;
+    float doorWindowScale;
+    uint vegetationWindMode;
 #endif
 };
 
 unistruct LightInfo REGISTER(b12) {
-    struct Light lights[MAX_LIGHTS];  // 288 bytes * MAX_LIGHTS
+    struct Light lights[MAX_LIGHTS];
 };
 
 unistruct DebugConstants REGISTER(b13) {
@@ -114,6 +150,9 @@ const size_t kSizePerBatchConstantBuffer =
           256);  // CB size is required to be 256-byte aligned.
 const size_t kSizeLightInfo = ALIGN(
     sizeof(LightInfo), 256);  // CB size is required to be 256-byte aligned.
+static_assert(sizeof(AreaLightBezierSegment) == 64);
+static_assert(kSizeLightInfo <= 64 * 1024,
+              "LightInfo must fit within a D3D12 constant buffer.");
 const size_t kSizeDebugConstantBuffer =
     ALIGN(sizeof(DebugConstants),
           256);  // CB size is required to be 256-byte aligned.
@@ -225,6 +264,8 @@ struct material_textures {
     Texture2D roughnessMap;
     Texture2D aoMap;
     Texture2D heightMap;
+    Texture2D bakedSunBounce;
+    Texture2D doorWindowDelta;
 };
 
 struct global_textures {
@@ -256,6 +297,15 @@ TextureCubeArray cubeShadowMap REGISTER(t9);
 TextureCubeArray skybox REGISTER(t10);
 #endif
 Texture2D terrainHeightMap REGISTER(t11);
+#if defined(OS_WINDOWS) && !defined(MYGE_GLSLANG)
+Texture2D bakedSunBounce REGISTER(t12);
+Texture2D doorWindowDelta REGISTER(t13);
+Texture2D ltcMatrix REGISTER(t14);
+Texture2D ltcMagnitude REGISTER(t15);
+#if !defined(LTC_INTEGRATION_TEST)
+StructuredBuffer<AreaLightBezierSegment> areaLightBezierSegments REGISTER(t16);
+#endif
+#endif
 
 // samplers
 SamplerState samp0 REGISTER(s0);
@@ -269,10 +319,10 @@ SamplerState shadowSampler REGISTER(s1);
 #define MyRS1                                           \
     "RootFlags( ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT ), " \
     "CBV(b10, space = 0, flags = DATA_STATIC), "        \
-    "RootConstants(num32BitConstants=17, b11), "        \
+    "RootConstants(num32BitConstants=25, b11), "        \
     "DescriptorTable( CBV(b12, numDescriptors = 2, "    \
     "        flags = DESCRIPTORS_VOLATILE), "           \
-    "SRV(t0, numDescriptors = 12, "                     \
+    "SRV(t0, numDescriptors = 17, "                     \
     "        flags = DESCRIPTORS_VOLATILE), "           \
     "UAV(u0, numDescriptors = unbounded, "              \
     "        flags = DESCRIPTORS_VOLATILE)), "          \

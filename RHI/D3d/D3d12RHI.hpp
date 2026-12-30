@@ -87,7 +87,7 @@ class D3d12RHI {
     void CreateCommandPools();
     void CreateCommandLists();
 
-    ID3D12Resource* CreateTextureImage(Image& img);
+    ID3D12Resource* CreateTextureImage(Image& img, bool useMipChain = false);
     ID3D12Resource* GenerateTextureMipmaps(ID3D12Resource* source,
                                            ID3D12PipelineState* pipeline,
                                            ID3D12RootSignature* root);
@@ -156,10 +156,45 @@ class D3d12RHI {
 
     void Present();
 
+    struct FrameTiming {
+        uint64_t serial = 0;
+        double submitMs = 0;
+        double presentMs = 0;
+        double frameWaitMs = 0;
+    };
+
+    class GeometryUploads {
+       public:
+        struct Timing {
+            double allocationMs = 0;
+            double copySetupMs = 0;
+            double copyWaitMs = 0;
+        };
+        explicit GeometryUploads(Timing* timing = nullptr) : timing(timing) {}
+
+       private:
+        friend class D3d12RHI;
+        struct Copy {
+            ID3D12Resource* destination;
+            const void* data;
+            size_t bytes;
+            size_t destinationOffset;
+        };
+        std::vector<Copy> copies;
+        Timing* timing;
+    };
+
+    // Batched callers keep the source data and destination buffers alive until
+    // CommitGeometryUploads returns. Unbatched uploads are immediately ready.
+    // With packedBuffer, the result is a view only; the caller owns the buffer.
     IndexBuffer CreateIndexBuffer(const void* pData, size_t element_size,
-                                  int32_t stride_size);
+                                  int32_t stride_size, GeometryUploads* uploads = nullptr,
+                                  ID3D12Resource* packedBuffer = nullptr, size_t offset = 0);
     VertexBuffer CreateVertexBuffer(const void* pData, size_t element_size,
-                                    int32_t stride_size);
+                                    int32_t stride_size, GeometryUploads* uploads = nullptr,
+                                    ID3D12Resource* packedBuffer = nullptr, size_t offset = 0);
+    ID3D12Resource* AllocateGeometryBuffer(size_t bytes, GeometryUploads* uploads);
+    void CommitGeometryUploads(GeometryUploads& uploads);
 
     void UpdateUniformBufer(ConstantBuffer* constantBuffers, const void* buffer);
 
@@ -167,11 +202,15 @@ class D3d12RHI {
     ID3D12CommandQueue* GetGraphicsCommandQueue() { return m_pGraphicsCommandQueue; }
     ID3D12GraphicsCommandList* GetGraphicsCommandList() { return m_pGraphicsCommandLists[0]; }
     uint32_t GetCurrentFrameIndex() const { return m_nCurrentFrame; }
+    const FrameTiming& GetLastFrameTiming() const { return m_lastFrameTiming; }
 
    private:
     void msaaResolve();
     void beginSingleTimeCommands();
-    void endSingleTimeCommands();
+    void endSingleTimeCommands(double* waitMs = nullptr);
+    ID3D12Resource* createGeometryBuffer(const void* data, size_t bytes, GeometryUploads* uploads);
+    static void queueGeometrySlice(GeometryUploads* uploads, ID3D12Resource* buffer,
+                                   size_t offset, const void* data, size_t bytes);
     void submitComputeCommands();
     void waitOnFrame();
     void moveToNextFrame();
@@ -239,6 +278,12 @@ class D3d12RHI {
     DestroyResourceFunc m_fDestroyResourceHandler;
 
     uint32_t m_nCurrentFrame = 0;
+    uint64_t m_frameSerial = 0;
+    FrameTiming m_lastFrameTiming;
+    ID3D12QueryHeap* m_frameTimestamps = nullptr;
+    ID3D12Resource* m_frameTimestampResults = nullptr;
+    UINT64 m_frameTimestampFrequency = 0;
+    std::array<bool, GfxConfiguration::kMaxInFlightFrameCount> m_frameTimestampReady{};
     bool m_bInitialized = false;
     std::wstring m_screenshotPath;
     std::wstring m_screenshotWaitFor;

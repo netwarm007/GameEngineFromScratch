@@ -7,6 +7,10 @@ using namespace std;
 
 void GeometrySubPass::Draw(Frame& frame) {
     auto& pPipelineState = m_pPipelineStateManager->GetPipelineState("PBR");
+    if (m_Transparent) {
+        m_pGraphicsManager->DrawTransparentBatch(frame, pPipelineState);
+        return;
+    }
 
     // Set the color shader as the current shader program and set the matrices
     // that it will use for rendering.

@@ -76,9 +76,13 @@ int SceneManager::LoadScene(const char* scene_file_name) {
         return -1;
     }
 
+    PublishScene(std::move(scene));
+    return 0;
+}
+
+void SceneManager::PublishScene(std::shared_ptr<Scene> scene) {
     m_pScene = std::move(scene);
     ++m_nSceneRevision;
-    return 0;
 }
 
 int SceneManager::LoadVegetationSpecies(const char* catalog_file_name,

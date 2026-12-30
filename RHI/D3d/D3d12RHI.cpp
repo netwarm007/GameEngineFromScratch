@@ -1,6 +1,7 @@
 #include <chrono>
 #include <string>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <limits>
 #include <system_error>
@@ -16,10 +17,11 @@ using namespace My;
 #ifdef DEBUG
 #define my_assert(x) assert(x)
 #else
-#define my_assert(x)                    \
-    if (!(x)) {                         \
-        std::cerr << "Assert failed\n"; \
-        exit(-1);                       \
+#define my_assert(x)                                                        \
+    if (!(x)) {                                                             \
+        std::cerr << "Assert failed " << __FILE__ << ":" << __LINE__ << " " \
+                  << #x << "\n";                                            \
+        exit(-1);                                                           \
     }
 #endif
 
@@ -775,6 +777,30 @@ void D3d12RHI::CreateCommandQueues() {
 
     m_pGraphicsCommandQueue->SetName(L"Graphics Command Queue");
 
+    if (std::getenv("GEFS_TRACE_D3D12_GPU_TIMING")) {
+        D3D12_QUERY_HEAP_DESC query{};
+        query.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
+        query.Count = 2 * GfxConfiguration::kMaxInFlightFrameCount;
+        D3D12_HEAP_PROPERTIES heap{};
+        heap.Type = D3D12_HEAP_TYPE_READBACK;
+        D3D12_RESOURCE_DESC buffer{};
+        buffer.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+        buffer.Width = query.Count * sizeof(UINT64);
+        buffer.Height = 1;
+        buffer.DepthOrArraySize = 1;
+        buffer.MipLevels = 1;
+        buffer.SampleDesc.Count = 1;
+        buffer.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+        if (FAILED(m_pGraphicsCommandQueue->GetTimestampFrequency(&m_frameTimestampFrequency)) ||
+            !m_frameTimestampFrequency ||
+            FAILED(m_pDev->CreateQueryHeap(&query, IID_PPV_ARGS(&m_frameTimestamps))) ||
+            FAILED(m_pDev->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &buffer,
+                D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&m_frameTimestampResults)))) {
+            std::cerr << "D3D12 GPU timestamp tracing unavailable\n";
+            SafeRelease(&m_frameTimestamps);
+        }
+    }
+
     queueDesc.Type = D3D12_COMMAND_LIST_TYPE_COMPUTE;
 
     RequireInitialization(m_pDev->CreateCommandQueue(
@@ -1078,7 +1104,7 @@ void D3d12RHI::beginSingleTimeCommands() {
     my_assert(SUCCEEDED(m_pCopyCommandList->Reset(m_pCopyCommandAllocator, nullptr)));
 }
 
-void D3d12RHI::endSingleTimeCommands() {
+void D3d12RHI::endSingleTimeCommands(double* waitMs) {
     my_assert(SUCCEEDED(m_pCopyCommandList->Close()));
     ID3D12CommandList* ppCommandLists[] = {m_pCopyCommandList};
     m_pCopyCommandQueue->ExecuteCommandLists(_countof(ppCommandLists),
@@ -1093,12 +1119,15 @@ void D3d12RHI::endSingleTimeCommands() {
     my_assert(
         SUCCEEDED(pCopyQueueFence->SetEventOnCompletion(1, m_hCopyFenceEvent)));
 
+    const auto started = waitMs ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     WaitForSingleObject(m_hCopyFenceEvent, INFINITE);
+    if (waitMs) *waitMs += std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - started).count();
 
     SafeRelease(&pCopyQueueFence);
 }
 
-ID3D12Resource* D3d12RHI::CreateTextureImage(Image& img) {
+ID3D12Resource* D3d12RHI::CreateTextureImage(Image& img, bool useMipChain) {
     // Describe and create a Texture2D.
     D3D12_HEAP_PROPERTIES prop{};
     prop.Type = D3D12_HEAP_TYPE_DEFAULT;
@@ -1110,7 +1139,8 @@ ID3D12Resource* D3d12RHI::CreateTextureImage(Image& img) {
     DXGI_FORMAT format = getDxgiFormat(img);
 
     D3D12_RESOURCE_DESC textureDesc{};
-    textureDesc.MipLevels = 1;
+    textureDesc.MipLevels = useMipChain && !img.compressed && img.pixel_format == PIXEL_FORMAT::RGBA8
+        ? static_cast<uint16_t>((std::max)(img.mipmaps.size(), size_t{1})) : 1;
     textureDesc.Format = format;
     textureDesc.Width = img.Width;
     textureDesc.Height = img.Height;
@@ -1156,11 +1186,21 @@ ID3D12Resource* D3d12RHI::CreateTextureImage(Image& img) {
     // Copy data to the intermediate upload heap and then schedule a copy
     // from the upload heap to the Texture2D.
     std::vector<uint8_t> converted;
-    auto textureData = PrepareTextureData(img, converted);
+    std::vector<D3D12_SUBRESOURCE_DATA> textureData;
+    if (subresourceCount == 1) {
+        textureData.push_back(PrepareTextureData(img, converted));
+    } else {
+        textureData.reserve(subresourceCount);
+        for (const auto& mip : img.mipmaps) {
+            my_assert(mip.offset <= img.data_size && mip.data_size <= img.data_size - mip.offset);
+            textureData.push_back({img.data + mip.offset, static_cast<LONG_PTR>(mip.pitch),
+                                   static_cast<LONG_PTR>(mip.data_size)});
+        }
+    }
 
     beginSingleTimeCommands();
     UpdateSubresources(m_pCopyCommandList, pTextureBuffer, pTextureUploadHeap,
-                       0, 0, subresourceCount, &textureData);
+                       0, 0, subresourceCount, textureData.data());
     endSingleTimeCommands();
 
     SafeRelease(&pTextureUploadHeap);
@@ -1403,6 +1443,17 @@ ID3D12DescriptorHeap* D3d12RHI::CreateTextureSampler(uint32_t num_samplers) {
     D3D12_CPU_DESCRIPTOR_HANDLE samplerHandle =
         pHeap->GetCPUDescriptorHandleForHeapStart();
     for (int32_t i = 0; i < num_samplers; i++) {
+        samplerDesc.Filter = i == 1 ? D3D12_FILTER_ANISOTROPIC : D3D12_FILTER_MIN_MAG_MIP_LINEAR;
+        samplerDesc.MaxAnisotropy = i == 1 ? 8 : 1;
+        samplerDesc.AddressU = samplerDesc.AddressV = samplerDesc.AddressW =
+            i == 2 ? D3D12_TEXTURE_ADDRESS_MODE_CLAMP : D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+        samplerDesc.ComparisonFunc = D3D12_COMPARISON_FUNC_ALWAYS;
+        if (i == 3) {
+            samplerDesc.Filter = D3D12_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT;
+            samplerDesc.ComparisonFunc = D3D12_COMPARISON_FUNC_LESS_EQUAL;
+            samplerDesc.AddressU = samplerDesc.AddressV = samplerDesc.AddressW =
+                D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+        }
         m_pDev->CreateSampler(&samplerDesc, samplerHandle);
         samplerHandle.ptr += m_nSamplerDescriptorSize;
     }
@@ -1597,6 +1648,9 @@ void D3d12RHI::DestroyAll() {
 
     ResetAllBuffers();
 
+    SafeRelease(&m_frameTimestampResults);
+    SafeRelease(&m_frameTimestamps);
+    m_frameTimestampReady.fill(false);
     SafeRelease(&m_pGraphicsFence);
 
     for (auto& commandList : m_pGraphicsCommandLists) {
@@ -1725,6 +1779,16 @@ void D3d12RHI::EndPass() { auto& m_pCmdList = m_pGraphicsCommandLists[0]; }
 
 void D3d12RHI::Present() {
     auto& m_pCmdList = m_pGraphicsCommandLists[0];
+    FrameTiming timing{};
+    timing.serial = ++m_frameSerial;
+
+    if (m_frameTimestamps) {
+        const UINT first = 2 * m_nCurrentFrame;
+        m_pCmdList->EndQuery(m_frameTimestamps, D3D12_QUERY_TYPE_TIMESTAMP, first + 1);
+        m_pCmdList->ResolveQueryData(m_frameTimestamps, D3D12_QUERY_TYPE_TIMESTAMP, first, 2,
+                                     m_frameTimestampResults, first * sizeof(UINT64));
+        m_frameTimestampReady[m_nCurrentFrame] = true;
+    }
 
     Microsoft::WRL::ComPtr<ID3D12Resource> readback;
     D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
@@ -1794,10 +1858,14 @@ void D3d12RHI::Present() {
 
     m_pCmdList->ResourceBarrier(1, &barrier);
 
+    const auto submitStarted = std::chrono::steady_clock::now();
     my_assert(SUCCEEDED(m_pCmdList->Close()));
     ID3D12CommandList* ppCommandLists[] = {m_pCmdList};
     m_pGraphicsCommandQueue->ExecuteCommandLists(_countof(ppCommandLists),
                                                  ppCommandLists);
+    timing.submitMs = std::chrono::duration<double, std::milli>(
+                          std::chrono::steady_clock::now() - submitStarted)
+                          .count();
 
     if (readback) {
         WaitForIdle();
@@ -1813,9 +1881,18 @@ void D3d12RHI::Present() {
     }
 
     // swap the back buffer and the front buffer
+    const auto presentStarted = std::chrono::steady_clock::now();
     my_assert(SUCCEEDED(m_pSwapChain->Present(1, 0)));
+    timing.presentMs = std::chrono::duration<double, std::milli>(
+                           std::chrono::steady_clock::now() - presentStarted)
+                           .count();
 
+    const auto frameWaitStarted = std::chrono::steady_clock::now();
     moveToNextFrame();
+    timing.frameWaitMs = std::chrono::duration<double, std::milli>(
+                             std::chrono::steady_clock::now() - frameWaitStarted)
+                             .count();
+    m_lastFrameTiming = timing;
 }
 
 HRESULT D3d12RHI::saveScreenshot(
@@ -1988,67 +2065,128 @@ void D3d12RHI::UpdateUniformBufer(ConstantBuffer* constantBuffers, const void* b
     constantBuffers[m_nCurrentFrame].buffer->Unmap(0, &readRange);
 }
 
-D3d12RHI::VertexBuffer D3d12RHI::CreateVertexBuffer(const void* pData,
-                                                    size_t element_size,
-                                                    int32_t stride_size) {
-    D3d12RHI::VertexBuffer vertexBuffer = {};
-
-    ID3D12Resource* pVertexBufferUploadHeap;
-
-    // create vertex GPU heap
+ID3D12Resource* D3d12RHI::AllocateGeometryBuffer(size_t bytes, GeometryUploads* uploads) {
     D3D12_HEAP_PROPERTIES prop{};
     prop.Type = D3D12_HEAP_TYPE_DEFAULT;
-    prop.CPUPageProperty = D3D12_CPU_PAGE_PROPERTY_UNKNOWN;
-    prop.MemoryPoolPreference = D3D12_MEMORY_POOL_UNKNOWN;
-    prop.CreationNodeMask = 1;
-    prop.VisibleNodeMask = 1;
+    prop.CreationNodeMask = prop.VisibleNodeMask = 1;
 
     D3D12_RESOURCE_DESC resourceDesc{};
     resourceDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-    resourceDesc.Alignment = 0;
-    resourceDesc.Width = element_size * stride_size;
+    resourceDesc.Width = bytes;
     resourceDesc.Height = 1;
     resourceDesc.DepthOrArraySize = 1;
     resourceDesc.MipLevels = 1;
-    resourceDesc.Format = ::DXGI_FORMAT_UNKNOWN;
     resourceDesc.SampleDesc.Count = 1;
-    resourceDesc.SampleDesc.Quality = 0;
     resourceDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-    resourceDesc.Flags = D3D12_RESOURCE_FLAG_NONE;
 
-    if (FAILED(m_pDev->CreateCommittedResource(
+    ID3D12Resource* buffer = nullptr;
+    auto* timing = uploads ? uploads->timing : nullptr;
+    const auto started = timing ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+    const auto allocated = m_pDev->CreateCommittedResource(
             &prop, D3D12_HEAP_FLAG_NONE, &resourceDesc,
             D3D12_RESOURCE_STATE_COMMON, nullptr,
-            IID_PPV_ARGS(&vertexBuffer.buffer)))) {
-        return vertexBuffer;
+            IID_PPV_ARGS(&buffer));
+    if (timing) timing->allocationMs += std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - started).count();
+    return SUCCEEDED(allocated) ? buffer : nullptr;
+}
+
+void D3d12RHI::queueGeometrySlice(GeometryUploads* uploads, ID3D12Resource* buffer,
+                                   size_t offset, const void* data, size_t bytes) {
+    const auto capacity = buffer->GetDesc().Width;
+    if (!uploads || !bytes || offset > capacity || bytes > capacity - offset) {
+        throw std::invalid_argument("Invalid D3D12 geometry upload range");
+    }
+    uploads->copies.push_back({buffer, data, bytes, offset});
+}
+
+ID3D12Resource* D3d12RHI::createGeometryBuffer(const void* data, size_t bytes,
+                                               GeometryUploads* uploads) {
+    Microsoft::WRL::ComPtr<ID3D12Resource> buffer;
+    buffer.Attach(AllocateGeometryBuffer(bytes, uploads));
+    if (!buffer) return nullptr;
+    if (uploads) {
+        uploads->copies.push_back({buffer.Get(), data, bytes, 0});
+        return buffer.Detach();
     }
 
+    D3D12_HEAP_PROPERTIES prop{};
     prop.Type = D3D12_HEAP_TYPE_UPLOAD;
-    prop.CPUPageProperty = D3D12_CPU_PAGE_PROPERTY_UNKNOWN;
-    prop.MemoryPoolPreference = D3D12_MEMORY_POOL_UNKNOWN;
-    prop.CreationNodeMask = 1;
-    prop.VisibleNodeMask = 1;
-
+    prop.CreationNodeMask = prop.VisibleNodeMask = 1;
+    auto resourceDesc = buffer->GetDesc();
+    Microsoft::WRL::ComPtr<ID3D12Resource> staging;
     if (FAILED(m_pDev->CreateCommittedResource(
             &prop, D3D12_HEAP_FLAG_NONE, &resourceDesc,
             D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
-            IID_PPV_ARGS(&pVertexBufferUploadHeap)))) {
-        return vertexBuffer;
+            IID_PPV_ARGS(&staging)))) {
+        return nullptr;
     }
-
-    D3D12_SUBRESOURCE_DATA vertexData{};
-    vertexData.pData = pData;
-
+    D3D12_SUBRESOURCE_DATA subresource{};
+    subresource.pData = data;
     beginSingleTimeCommands();
-    UpdateSubresources<1>(m_pCopyCommandList, vertexBuffer.buffer,
-                          pVertexBufferUploadHeap, 0, 0, 1, &vertexData);
+    UpdateSubresources<1>(m_pCopyCommandList, buffer.Get(), staging.Get(), 0, 0, 1, &subresource);
     endSingleTimeCommands();
+    return buffer.Detach();
+}
 
-    SafeRelease(&pVertexBufferUploadHeap);
+void D3d12RHI::CommitGeometryUploads(GeometryUploads& uploads) {
+    if (uploads.copies.empty()) return;
+    const auto started = uploads.timing ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+    size_t bytes = 0;
+    for (const auto& copy : uploads.copies) bytes += copy.bytes;
 
-    // initialize the vertex buffer view
+    D3D12_HEAP_PROPERTIES prop{};
+    prop.Type = D3D12_HEAP_TYPE_UPLOAD;
+    prop.CreationNodeMask = prop.VisibleNodeMask = 1;
+    D3D12_RESOURCE_DESC desc{};
+    desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+    desc.Width = bytes;
+    desc.Height = 1;
+    desc.DepthOrArraySize = 1;
+    desc.MipLevels = 1;
+    desc.SampleDesc.Count = 1;
+    desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+
+    Microsoft::WRL::ComPtr<ID3D12Resource> staging;
+    RequireInitialization(m_pDev->CreateCommittedResource(
+        &prop, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_GENERIC_READ,
+        nullptr, IID_PPV_ARGS(&staging)), "Create geometry batch staging buffer");
+    const D3D12_RANGE noRead{0, 0};
+    void* mapped = nullptr;
+    RequireInitialization(staging->Map(0, &noRead, &mapped), "Map geometry batch staging buffer");
+
+    size_t offset = 0;
+    beginSingleTimeCommands();
+    for (const auto& copy : uploads.copies) {
+        std::memcpy(static_cast<uint8_t*>(mapped) + offset, copy.data, copy.bytes);
+        m_pCopyCommandList->CopyBufferRegion(copy.destination, copy.destinationOffset,
+                                           staging.Get(), offset, copy.bytes);
+        offset += copy.bytes;
+    }
+    staging->Unmap(0, nullptr);
+    double waitMs = 0;
+    endSingleTimeCommands(uploads.timing ? &waitMs : nullptr);
+    if (uploads.timing) {
+        uploads.timing->copySetupMs += std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - started).count() - waitMs;
+        uploads.timing->copyWaitMs += waitMs;
+    }
+    uploads.copies.clear();
+}
+
+D3d12RHI::VertexBuffer D3d12RHI::CreateVertexBuffer(const void* pData,
+                                                    size_t element_size,
+                                                    int32_t stride_size,
+                                                    GeometryUploads* uploads,
+                                                    ID3D12Resource* packedBuffer, size_t offset) {
+    VertexBuffer vertexBuffer{};
+    const auto bytes = element_size * stride_size;
+    if (packedBuffer) queueGeometrySlice(uploads, packedBuffer, offset, pData, bytes);
+    else vertexBuffer.buffer = createGeometryBuffer(pData, bytes, uploads);
+    auto* buffer = packedBuffer ? packedBuffer : vertexBuffer.buffer;
+    if (!buffer) return vertexBuffer;
     vertexBuffer.descriptor.BufferLocation =
-        vertexBuffer.buffer->GetGPUVirtualAddress();
+        buffer->GetGPUVirtualAddress() + offset;
     vertexBuffer.descriptor.StrideInBytes = (UINT)(stride_size);
     vertexBuffer.descriptor.SizeInBytes = (UINT)element_size * stride_size;
 
@@ -2057,60 +2195,17 @@ D3d12RHI::VertexBuffer D3d12RHI::CreateVertexBuffer(const void* pData,
 
 D3d12RHI::IndexBuffer D3d12RHI::CreateIndexBuffer(const void* pData,
                                                   size_t element_size,
-                                                  int32_t index_size) {
-    D3d12RHI::IndexBuffer indexBuffer = {};
-
-    ID3D12Resource* pIndexBufferUploadHeap;
-
-    // create index GPU heap
-    D3D12_HEAP_PROPERTIES prop{};
-    prop.Type = D3D12_HEAP_TYPE_DEFAULT;
-    prop.CPUPageProperty = D3D12_CPU_PAGE_PROPERTY_UNKNOWN;
-    prop.MemoryPoolPreference = D3D12_MEMORY_POOL_UNKNOWN;
-    prop.CreationNodeMask = 1;
-    prop.VisibleNodeMask = 1;
-
-    D3D12_RESOURCE_DESC resourceDesc{};
-    resourceDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-    resourceDesc.Alignment = 0;
-    resourceDesc.Width = element_size * index_size;
-    resourceDesc.Height = 1;
-    resourceDesc.DepthOrArraySize = 1;
-    resourceDesc.MipLevels = 1;
-    resourceDesc.Format = ::DXGI_FORMAT_UNKNOWN;
-    resourceDesc.SampleDesc.Count = 1;
-    resourceDesc.SampleDesc.Quality = 0;
-    resourceDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-    resourceDesc.Flags = D3D12_RESOURCE_FLAG_NONE;
-
-    if (FAILED(m_pDev->CreateCommittedResource(
-            &prop, D3D12_HEAP_FLAG_NONE, &resourceDesc,
-            D3D12_RESOURCE_STATE_COMMON, nullptr,
-            IID_PPV_ARGS(&indexBuffer.buffer)))) {
-        return indexBuffer;
-    }
-
-    prop.Type = D3D12_HEAP_TYPE_UPLOAD;
-
-    if (FAILED(m_pDev->CreateCommittedResource(
-            &prop, D3D12_HEAP_FLAG_NONE, &resourceDesc,
-            D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
-            IID_PPV_ARGS(&pIndexBufferUploadHeap)))) {
-        return indexBuffer;
-    }
-
-    D3D12_SUBRESOURCE_DATA indexData{};
-    indexData.pData = pData;
-
-    beginSingleTimeCommands();
-    UpdateSubresources<1>(m_pCopyCommandList, indexBuffer.buffer,
-                          pIndexBufferUploadHeap, 0, 0, 1, &indexData);
-    endSingleTimeCommands();
-    SafeRelease(&pIndexBufferUploadHeap);
-
-    // initialize the index buffer view
+                                                  int32_t index_size,
+                                                  GeometryUploads* uploads,
+                                                  ID3D12Resource* packedBuffer, size_t offset) {
+    IndexBuffer indexBuffer{};
+    const auto bytes = element_size * index_size;
+    if (packedBuffer) queueGeometrySlice(uploads, packedBuffer, offset, pData, bytes);
+    else indexBuffer.buffer = createGeometryBuffer(pData, bytes, uploads);
+    auto* buffer = packedBuffer ? packedBuffer : indexBuffer.buffer;
+    if (!buffer) return indexBuffer;
     indexBuffer.descriptor.BufferLocation =
-        indexBuffer.buffer->GetGPUVirtualAddress();
+        buffer->GetGPUVirtualAddress() + offset;
     switch (index_size) {
         case 2:
             indexBuffer.descriptor.Format = ::DXGI_FORMAT_R16_UINT;
@@ -2131,6 +2226,22 @@ void D3d12RHI::BeginFrame() {
     my_assert(SUCCEEDED(m_pGraphicsCommandAllocators[m_nCurrentFrame]->Reset()));
     my_assert(SUCCEEDED(m_pGraphicsCommandLists[0]->Reset(
         m_pGraphicsCommandAllocators[m_nCurrentFrame], nullptr)));
+    if (m_frameTimestamps) {
+        const UINT first = 2 * m_nCurrentFrame;
+        if (m_frameTimestampReady[m_nCurrentFrame]) {
+            // The frame-slot fence has completed before its command allocator is reused.
+            void* data = nullptr;
+            const D3D12_RANGE read{first * sizeof(UINT64), (first + 2) * sizeof(UINT64)};
+            if (SUCCEEDED(m_frameTimestampResults->Map(0, &read, &data))) {
+                const auto* ticks = static_cast<const UINT64*>(data) + first;
+                std::cout << "D3D12_GPU_FRAME ms="
+                          << (ticks[1] - ticks[0]) * 1000.0 / m_frameTimestampFrequency << '\n';
+                const D3D12_RANGE written{0, 0};
+                m_frameTimestampResults->Unmap(0, &written);
+            }
+        }
+        m_pGraphicsCommandLists[0]->EndQuery(m_frameTimestamps, D3D12_QUERY_TYPE_TIMESTAMP, first);
+    }
     D3D12_RESOURCE_BARRIER barrier{};
     barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
     barrier.Transition.pResource = m_pRenderTargets[m_nCurrentFrame];
@@ -2190,7 +2301,17 @@ void D3d12RHI::EndCompute(ID3D12Resource* texture) {
 }
 
 void D3d12RHI::submitComputeCommands() {
-    my_assert(SUCCEEDED(m_pComputeCommandList->Close()));
+    const HRESULT closed = m_pComputeCommandList->Close();
+    my_assert(SUCCEEDED(closed));
+    if (FAILED(closed)) {
+        // A reused allocator refuses Close() while a previous submission is
+        // still executing; the shared compute fence event would then stay
+        // unsignalled and wait forever on slower drivers (observed with
+        // WARP). Reset the list back to the recording state and drop this
+        // submission instead of deadlocking.
+        m_pComputeCommandList->Reset(m_pComputeCommandAllocator, nullptr);
+        return;
+    }
     ID3D12CommandList* lists[] = {m_pComputeCommandList};
     m_pComputeCommandQueue->ExecuteCommandLists(1, lists);
 
@@ -2198,8 +2319,17 @@ void D3d12RHI::submitComputeCommands() {
     my_assert(SUCCEEDED(m_pDev->CreateFence(
         0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence))));
     my_assert(SUCCEEDED(m_pComputeCommandQueue->Signal(fence, 1)));
-    my_assert(SUCCEEDED(fence->SetEventOnCompletion(1, m_hComputeFenceEvent)));
-    my_assert(WaitForSingleObject(m_hComputeFenceEvent, INFINITE) == WAIT_OBJECT_0);
+    // Per-submission event: a stale completion of an earlier queue signal
+    // cannot wake this wait (auto-reset events race when reused across
+    // submissions on slow software drivers).
+    HANDLE event = nullptr;
+    my_assert((event = CreateEventW(nullptr, FALSE, FALSE, nullptr)) != nullptr);
+    my_assert(SUCCEEDED(fence->SetEventOnCompletion(1, event)));
+    my_assert(WaitForSingleObject(event, INFINITE) == WAIT_OBJECT_0);
+    CloseHandle(event);
+    // Drain any stale signal queued on the shared member event so future
+    // users never observe a completion that does not belong to them.
+    ResetEvent(m_hComputeFenceEvent);
     SafeRelease(&fence);
 }
 

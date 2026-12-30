@@ -35,6 +35,9 @@ class GraphicsManager : _implements_ IGraphicsManager {
     void Present() override {}
 
     void ResizeCanvas(int32_t width, int32_t height) override;
+    double GetCanvasAspectRatio() const override {
+        return m_canvasHeight ? static_cast<double>(m_canvasWidth) / m_canvasHeight : 0;
+    }
 
     void SetRhiSelectionProvider(IRhiSelectionProvider* provider) override {
         m_pRhiSelectionProvider = provider;
@@ -105,6 +108,7 @@ class GraphicsManager : _implements_ IGraphicsManager {
     bool IsInitialized() const { return m_bInitialize; }
     virtual void BeginScene(const Scene& scene);
     virtual void EndScene();
+    virtual bool UpdateSceneResources(const Scene&) { return false; }
 
     virtual void BeginFrame(Frame& frame) {}
     virtual void EndFrame(Frame& frame) {}

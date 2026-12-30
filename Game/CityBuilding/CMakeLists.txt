@@ -1,0 +1,3 @@
+add_library(CityBuildingStream BuildingMaterials.cpp BuildingStream.cpp BuildingVisibility.cpp)
+target_include_directories(CityBuildingStream PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(CityBuildingStream PUBLIC SceneGraph BulletPhysics PRIVATE Parser ImageDecoders)

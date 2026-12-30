@@ -2,14 +2,25 @@
 
 #include "ISceneManager.hpp"
 #include "geommath.hpp"
+#ifdef MYGE_CITY_BUILDING_PREVIEW
+#include "BaseApplication.hpp"
+#include "CityBuildingPreview.hpp"
+#include "IGraphicsManager.hpp"
+#include "SceneManager.hpp"
+#endif
 
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <string_view>
+#include <vector>
 
 using namespace My;
 using namespace std;
+
+ViewerLogic::ViewerLogic(ISceneManager& scenes) : m_Scenes(scenes) {}
+ViewerLogic::~ViewerLogic() = default;
 
 int ViewerLogic::Initialize() {
     int result;
@@ -27,6 +38,35 @@ int ViewerLogic::Initialize() {
     }
 
     cout << "[ViewerLogic] Viewer Logic Initialize" << endl;
+
+#ifdef MYGE_CITY_BUILDING_PREVIEW
+    std::vector<std::filesystem::path> buildings;
+    for (int i = 1; i < m_pApp->GetCommandLineArgumentsCount(); ++i) {
+        if (std::string_view(m_pApp->GetCommandLineArgument(i)) == "-screenshot") {
+            ++i;
+            continue;
+        }
+        if (std::string_view(m_pApp->GetCommandLineArgument(i)) != "--city-building") continue;
+        if (buildings.size() == 2 || ++i >= m_pApp->GetCommandLineArgumentsCount()) {
+            cerr << "[ViewerLogic] Pass one or two --city-building <manifest or directory> options\n";
+            return -1;
+        }
+        buildings.emplace_back(m_pApp->GetCommandLineArgument(i));
+    }
+    if (!buildings.empty()) {
+        try {
+            for (auto& path : buildings) {
+                if (std::filesystem::is_directory(path)) path /= "building.stream";
+            }
+            m_City = std::make_unique<CityBuildingPreview>(dynamic_cast<SceneManager&>(m_Scenes),
+                                                           buildings.front(), buildings.back());
+        } catch (const std::exception& error) {
+            cerr << "[ViewerLogic] Cannot load city building: " << error.what() << '\n';
+            return -1;
+        }
+        return 0;
+    }
+#endif
 
     // options such as "-screenshot <path>" are consumed elsewhere; skip them
     std::string scene_filename;
@@ -112,9 +152,29 @@ int ViewerLogic::Initialize() {
     return 0;
 }
 
-void ViewerLogic::Finalize() { cout << "[ViewerLogic] Finalize" << endl; }
+void ViewerLogic::Finalize() {
+#ifdef MYGE_CITY_BUILDING_PREVIEW
+    m_City.reset();
+    m_InteractionHeld = false;
+#endif
+    cout << "[ViewerLogic] Finalize" << endl;
+}
 
 void ViewerLogic::Tick() {
+#ifdef MYGE_CITY_BUILDING_PREVIEW
+    if (m_City) {
+        try {
+            auto* host = dynamic_cast<BaseApplication*>(m_pApp);
+            const auto* graphics = host ? host->GetGraphicsManager() : nullptr;
+            m_City->Tick(graphics ? graphics->GetCanvasAspectRatio() : 0,
+                         graphics && graphics->SupportsAreaLightShadows());
+        } catch (const std::exception& error) {
+            cerr << "[ViewerLogic] City streaming failed: " << error.what() << '\n';
+            m_pApp->RequestQuit();
+        }
+        return;
+    }
+#endif
     if (m_SceneCycle == 0) return;
     if (m_SceneCycleReady) {
         // Issue #96: without an owning gate the ready marker must also be
@@ -160,6 +220,9 @@ void ViewerLogic::Tick() {
 }
 
 void ViewerLogic::OnLeftKeyDown() {
+#ifdef MYGE_CITY_BUILDING_PREVIEW
+    if (m_City) return m_City->Move(0, -1);
+#endif
     auto& scene = m_Scenes.GetSceneForRendering();
     if (scene) {
         auto pCameraNode = scene->GetFirstCameraNode();
@@ -177,6 +240,9 @@ void ViewerLogic::OnLeftKeyDown() {
 }
 
 void ViewerLogic::OnRightKeyDown() {
+#ifdef MYGE_CITY_BUILDING_PREVIEW
+    if (m_City) return m_City->Move(0, 1);
+#endif
     auto& scene = m_Scenes.GetSceneForRendering();
     if (scene) {
         auto pCameraNode = scene->GetFirstCameraNode();
@@ -194,6 +260,9 @@ void ViewerLogic::OnRightKeyDown() {
 }
 
 void ViewerLogic::OnUpKeyDown() {
+#ifdef MYGE_CITY_BUILDING_PREVIEW
+    if (m_City) return m_City->Move(1, 0);
+#endif
     auto& scene = m_Scenes.GetSceneForRendering();
     if (scene) {
         auto pCameraNode = scene->GetFirstCameraNode();
@@ -211,6 +280,9 @@ void ViewerLogic::OnUpKeyDown() {
 }
 
 void ViewerLogic::OnDownKeyDown() {
+#ifdef MYGE_CITY_BUILDING_PREVIEW
+    if (m_City) return m_City->Move(-1, 0);
+#endif
     auto& scene = m_Scenes.GetSceneForRendering();
     if (scene) {
         auto pCameraNode = scene->GetFirstCameraNode();
@@ -229,6 +301,9 @@ void ViewerLogic::OnDownKeyDown() {
 
 void ViewerLogic::OnAnalogStick(int id, float deltaX, float deltaY) {
     if (id == 1) {
+#ifdef MYGE_CITY_BUILDING_PREVIEW
+        if (m_City) return m_City->Look(deltaX, deltaY);
+#endif
         auto& scene = m_Scenes.GetSceneForRendering();
         if (scene) {
             auto pCameraNode = scene->GetFirstCameraNode();
@@ -239,3 +314,14 @@ void ViewerLogic::OnAnalogStick(int id, float deltaX, float deltaY) {
         }
     }
 }
+
+#ifdef MYGE_CITY_BUILDING_PREVIEW
+void ViewerLogic::OnButton1Down() {
+    if (m_City && !m_InteractionHeld) {
+        m_InteractionHeld = true;
+        m_City->Interact();
+    }
+}
+
+void ViewerLogic::OnButton1Up() { m_InteractionHeld = false; }
+#endif

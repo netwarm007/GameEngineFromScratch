@@ -207,7 +207,7 @@ LRESULT CALLBACK WindowsApplication::m_fWindowProc(HWND hWnd, UINT message,
             }
             break;
         case WM_CHAR:
-            if (pThis && pThis->m_pInputManager) {
+            if (pThis && pThis->m_pInputManager && wParam != 'u' && wParam != 'U') {
                 pThis->m_pInputManager->AsciiKeyDown(static_cast<char>(wParam));
             }
             break;
@@ -225,6 +225,9 @@ LRESULT CALLBACK WindowsApplication::m_fWindowProc(HWND hWnd, UINT message,
                         break;
                     case VK_DOWN:
                         pThis->m_pInputManager->DownArrowKeyUp();
+                        break;
+                    case 'U':
+                        pThis->m_pInputManager->AsciiKeyUp('u');
                         break;
 
                     default:
@@ -246,6 +249,9 @@ LRESULT CALLBACK WindowsApplication::m_fWindowProc(HWND hWnd, UINT message,
                         break;
                     case VK_DOWN:
                         pThis->m_pInputManager->DownArrowKeyDown();
+                        break;
+                    case 'U':
+                        if (!(lParam & (1L << 30))) pThis->m_pInputManager->AsciiKeyDown('u');
                         break;
 
                     default:

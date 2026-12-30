@@ -5,17 +5,24 @@
 #include <objbase.h>
 
 #include <cstring>
-#include <iostream>
-#include <limits>
-#include <memory_resource>
 #include <stdexcept>
+
+#include <algorithm>
+#include <chrono>
+#include <cstdlib>
+#include <iostream>
+#include <memory_resource>
+#include <optional>
+#include <utility>
 #include <vector>
 
 #include "AssetLoader.hpp"
+#include "SceneResourceLoader.hpp"
 #include "D3d12Utility.hpp"
 #include "IApplication.hpp"
 #include "IPhysicsManager.hpp"
 #include "EngineAllocation.hpp"
+#include "GpuSubAllocator.hpp"
 #include "MemorySystem.hpp"
 
 #include "D3d12RHI.hpp"
@@ -29,18 +36,22 @@
 #ifdef DEBUG
 #define my_assert(x) assert(x)
 #else
-#define my_assert(x) if(!(x)) {std::cerr << "Assert failed\n"; exit(-1); }
+#define my_assert(x) if(!(x)) {std::cerr << "Assert failed " << __FILE__ << ":" << __LINE__ << " " << #x << "\n"; exit(-1); }
 #endif
 
 using namespace My;
 using namespace std;
 
 namespace {
-constexpr uint32_t kDescriptorsPerDraw = 14;
+constexpr uint32_t kDescriptorsPerDraw = 19;
 constexpr uint32_t kMaxDrawDescriptors =
     GfxConfiguration::kMaxDrawBatchCount *
     (2 * GfxConfiguration::kMaxShadowMapCount +
-     GfxConfiguration::kMaxCubeShadowMapCount + 1) * kDescriptorsPerDraw;
+     GfxConfiguration::kMaxCubeShadowMapCount + 2) * kDescriptorsPerDraw;
+
+bool TraceSceneGeometry() {
+    return std::getenv("GEFS_TRACE_SCENE_GEOMETRY") != nullptr;
+}
 }
 
 D3d12GraphicsManager::D3d12GraphicsManager(
@@ -145,11 +156,14 @@ int D3d12GraphicsManager::Initialize() {
     for (uint32_t i = 0; i < GfxConfiguration::kMaxInFlightFrameCount; i++) {
         m_PerFrameConstantBuffers[i].size = sizeof(PerFrameConstants);
         m_PerFrameConstantBuffers[i].buffer = rhi.CreateUniformBuffers(m_PerFrameConstantBuffers[i].size, L"Per Frame Constant Buffer");
-        m_PerBatchConstantBuffers[i].size =
-            sizeof(PerBatchConstants) * GfxConfiguration::kMaxDrawBatchCount;
+        m_PerBatchConstantBuffers[i].size = sizeof(PerBatchConstants) * GfxConfiguration::kMaxDrawBatchCount;
         m_PerBatchConstantBuffers[i].buffer = rhi.CreateUniformBuffers(m_PerBatchConstantBuffers[i].size, L"Per Batch Constant Buffer");
         m_LightBuffers[i].size = sizeof(LightInfo);
         m_LightBuffers[i].buffer = rhi.CreateUniformBuffers(sizeof(LightInfo), L"Light Buffer");
+        m_AreaLightBezierBuffers[i].size =
+            MAX_AREA_LIGHT_BEZIER_SEGMENTS * sizeof(AreaLightBezierSegment);
+        m_AreaLightBezierBuffers[i].buffer = rhi.CreateUniformBuffers(
+            m_AreaLightBezierBuffers[i].size, L"Area Light Bezier Buffer");
         m_ShadowBuffers[i].size = kSizeShadowMapConstantBuffer * MAX_LIGHTS;
         m_ShadowBuffers[i].buffer = rhi.CreateUniformBuffers(m_ShadowBuffers[i].size, L"Shadow Constants");
         m_pDrawHeaps[i] = rhi.CreateDescriptorHeap(kMaxDrawDescriptors, L"Draw Descriptor Heap");
@@ -167,12 +181,32 @@ int D3d12GraphicsManager::Initialize() {
     // 创建采样器
     m_pSamplerHeap = rhi.CreateTextureSampler(8);
 
+    if (!std::getenv("GEFS_DISABLE_LTC_AREA_LIGHTS")) {
+        AssetLoader loader;
+        SceneResourceLoader resources(loader);
+        const char* paths[] = {"Textures/LTC/ltc_1.dds", "Textures/LTC/ltc_2.dds"};
+        for (size_t i = 0; i < m_ltcTables.size(); ++i) {
+            const auto image = resources.LoadTextureImage(paths[i]);
+            if (!image || image->Width != 64 || image->Height != 64 ||
+                !image->is_float || image->pixel_format != PIXEL_FORMAT::RGBA16) {
+                cerr << "D3D12 LTC table unavailable: " << paths[i]
+                     << "; using point-light fallback for area lights\n";
+                break;
+            }
+            m_ltcTables[i] = UploadTexture(*image);
+        }
+    }
+
     return result;
 }
 
 void D3d12GraphicsManager::Finalize() {
     if (!IsInitialized()) return;
     m_rhi.WaitForIdle();
+    for (auto& table : m_ltcTables) {
+        if (table.buff) reinterpret_cast<ID3D12Resource*>(table.buff)->Release();
+        table = {};
+    }
     m_DrawPasses.clear();
     GraphicsManager::Finalize();
     if (m_ImGuiInitialized) {
@@ -192,6 +226,7 @@ void D3d12GraphicsManager::Finalize() {
     SafeRelease(&m_pShadowDsvHeap);
     for (auto& heap : m_pDrawHeaps) SafeRelease(&heap);
     for (auto& buffer : m_LightBuffers) SafeRelease(&buffer.buffer);
+    for (auto& buffer : m_AreaLightBezierBuffers) SafeRelease(&buffer.buffer);
     for (auto& buffer : m_ShadowBuffers) SafeRelease(&buffer.buffer);
     for (auto& buffer : m_PerFrameConstantBuffers) SafeRelease(&buffer.buffer);
     for (auto& buffer : m_PerBatchConstantBuffers) SafeRelease(&buffer.buffer);
@@ -209,33 +244,31 @@ void D3d12GraphicsManager::ResizeCanvas(int32_t width, int32_t height) {
     }
 }
 
-size_t D3d12GraphicsManager::CreateVertexBuffer(
-    const SceneObjectVertexArray& v_property_array) {
+void D3d12GraphicsManager::CreateVertexBuffer(
+    const SceneObjectVertexArray& v_property_array, D3d12RHI::GeometryUploads* uploads,
+    ID3D12Resource* packed, size_t offset) {
     const void* pData = v_property_array.GetData();
     auto element_size = v_property_array.GetVertexCount();
     auto stride = v_property_array.GetDataSize() / element_size;
 
     auto& rhi = m_rhi;
-    m_VertexBuffers.emplace_back(rhi.CreateVertexBuffer(pData, element_size, (int32_t)stride));
-
-    return m_VertexBuffers.size() - 1;
+    m_VertexBuffers.emplace_back(rhi.CreateVertexBuffer(pData, element_size, (int32_t)stride, uploads, packed, offset));
 }
 
-size_t D3d12GraphicsManager::CreateIndexBuffer(
-    const SceneObjectIndexArray& index_array) {
+void D3d12GraphicsManager::CreateIndexBuffer(
+    const SceneObjectIndexArray& index_array, D3d12RHI::GeometryUploads* uploads,
+    ID3D12Resource* packed, size_t offset) {
     const void* pData = index_array.GetData();
     auto element_size = index_array.GetIndexCount();
     int32_t index_size =
         static_cast<int32_t>(index_array.GetDataSize() / element_size);
 
     auto& rhi = m_rhi;
-    m_IndexBuffers.emplace_back(rhi.CreateIndexBuffer(pData, element_size, index_size));
-
-    return m_IndexBuffers.size() - 1;
+    m_IndexBuffers.emplace_back(rhi.CreateIndexBuffer(pData, element_size, index_size, uploads, packed, offset));
 }
 
 // this is the function that loads and prepares the pso
-HRESULT D3d12GraphicsManager::CreatePSO(D3d12PipelineState& pipelineState) {
+HRESULT D3d12GraphicsManager::CreatePSO(D3d12PipelineState& pipelineState, bool transparent, bool extendedUV) {
     HRESULT hr = S_OK;
 
     auto& rhi = m_rhi;
@@ -358,8 +391,7 @@ HRESULT D3d12GraphicsManager::CreatePSO(D3d12PipelineState& pipelineState) {
         }
 
         // create the root signature
-        pipelineState.rootSignature =
-            rhi.CreateRootSignature(pixelShaderByteCode);
+        if (!transparent && !extendedUV) pipelineState.rootSignature = rhi.CreateRootSignature(pixelShaderByteCode);
 
         // create the input layout object
         static const D3D12_INPUT_ELEMENT_DESC ied_full[]{
@@ -385,6 +417,11 @@ HRESULT D3d12GraphicsManager::CreatePSO(D3d12PipelineState& pipelineState) {
              D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
             {"TEXCOORD", 0, ::DXGI_FORMAT_R32G32_FLOAT, 2, 0,
              D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0}};
+        std::array<D3D12_INPUT_ELEMENT_DESC, 4> lightmapInput{};
+        if (extendedUV) {
+            std::ranges::copy(ied_full, lightmapInput.begin());
+            lightmapInput[2].Format = ::DXGI_FORMAT_R32G32B32A32_FLOAT;
+        }
 
         static const D3D12_INPUT_ELEMENT_DESC ied_cube[]{
             {"POSITION", 0, ::DXGI_FORMAT_R32G32B32_FLOAT, 0, 0,
@@ -425,7 +462,7 @@ HRESULT D3d12GraphicsManager::CreatePSO(D3d12PipelineState& pipelineState) {
         psod.DepthStencilState = dsd;
         switch (pipelineState.a2vType) {
             case A2V_TYPES::A2V_TYPES_FULL:
-                psod.InputLayout = {ied_full, _countof(ied_full)};
+                psod.InputLayout = {extendedUV ? lightmapInput.data() : ied_full, _countof(ied_full)};
                 break;
             case A2V_TYPES::A2V_TYPES_SIMPLE:
                 psod.InputLayout = {ied_simple, _countof(ied_simple)};
@@ -455,7 +492,18 @@ HRESULT D3d12GraphicsManager::CreatePSO(D3d12PipelineState& pipelineState) {
         }
         psod.DSVFormat = ::DXGI_FORMAT_D32_FLOAT;
 
-        pipelineState.pipelineState = rhi.CreateGraphicsPipeline(psod);
+        if (transparent) {
+            auto& target = psod.BlendState.RenderTarget[0];
+            target.BlendEnable = TRUE;
+            target.SrcBlend = D3D12_BLEND_SRC_ALPHA;
+            target.DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
+            psod.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
+            pipelineState.transparentPipelineState.Attach(rhi.CreateGraphicsPipeline(psod));
+        } else if (extendedUV) {
+            pipelineState.lightmapPipelineState.Attach(rhi.CreateGraphicsPipeline(psod));
+        } else {
+            pipelineState.pipelineState = rhi.CreateGraphicsPipeline(psod);
+        }
     } else {
         my_assert(pipelineState.pipelineType == PIPELINE_TYPE::COMPUTE);
 
@@ -490,7 +538,113 @@ HRESULT D3d12GraphicsManager::CreatePSO(D3d12PipelineState& pipelineState) {
 }
 
 void D3d12GraphicsManager::initializeGeometries(const Scene& scene) {
-    cout << "Creating Draw Batch Contexts ...";
+    m_renderStream = scene.RenderStream;
+    m_streamSky = scene.SkyBox;
+    BuildGeometry(scene, false);
+}
+
+bool D3d12GraphicsManager::UpdateSceneResources(const Scene& scene) {
+    if (!m_renderStream || scene.RenderStream != m_renderStream ||
+        scene.SkyBox != m_streamSky.lock()) return false;
+    BuildGeometry(scene, true);
+    return true;
+}
+
+void D3d12GraphicsManager::BuildGeometry(const Scene& scene, bool incremental) {
+    const bool trace = TraceSceneGeometry();
+    static const bool traceTiming = std::getenv("GEFS_TRACE_CITY_TIMING") != nullptr;
+    static const bool allowPacking = std::getenv("GEFS_DISABLE_CITY_PACKED") == nullptr;
+    const bool pack = allowPacking && m_renderStream && !scene.RenderGeometryChunks.empty();
+    const bool profile = traceTiming && m_renderStream && !scene.RenderGeometryChunks.empty();
+    const auto start = trace || profile ? chrono::steady_clock::now() : chrono::steady_clock::time_point{};
+    const auto elapsed = [](auto from) {
+        return chrono::duration<double, milli>(chrono::steady_clock::now() - from).count();
+    };
+    decltype(m_VertexBuffers) oldVertices;
+    decltype(m_IndexBuffers) oldIndices;
+    StreamMeshes nextMeshes;
+    decltype(m_packedChunks) nextPacked;
+    std::unordered_set<std::string> usedTextures;
+    for (const auto& texture : scene.RenderPreloadTextures) {
+        if (!texture) continue;
+        CreateTexture(*texture);
+        usedTextures.insert(texture->GetName());
+    }
+    size_t uploadedVertices = 0, uploadedIndices = 0, reusedMeshes = 0;
+    size_t committedAllocations = 0;
+    uint64_t uploadedBytes = 0;
+    std::map<std::string, uint64_t> uploadedChunks;
+    D3d12RHI::GeometryUploads::Timing uploadTiming;
+    D3d12RHI::GeometryUploads uploadBatch(profile ? &uploadTiming : nullptr);
+    double materialsMs = 0, idleMs = 0, meshReleaseMs = 0, textureReleaseMs = 0;
+    auto* uploads = incremental || pack ? &uploadBatch : nullptr;
+
+    struct ChunkPlan {
+        size_t bytes = 0, meshCount = 0;
+        bool reuse = true;
+        std::optional<GpuSubAllocator> layout;
+    };
+    auto* scratch = std::pmr::get_default_resource();
+#ifdef USE_ENGINE_ALLOCATORS
+    if (pack) {
+        if (auto* memory = m_MemoryProvider ? m_MemoryProvider() : nullptr) scratch = &memory->FrameResource();
+    }
+#endif
+    std::pmr::unordered_map<std::string, ChunkPlan> plans(scratch);
+    constexpr size_t sliceAlignment = 4;
+    const auto alignSlice = [](size_t bytes) { return (bytes + sliceAlignment - 1) & ~(sliceAlignment - 1); };
+    if (pack) {
+        for (const auto& [key, weak] : scene.GeometryNodes) {
+            const auto node = weak.lock();
+            if (!node) continue;
+            const auto chunk = scene.RenderGeometryChunks.find(node->GetSceneObjectRef());
+            if (chunk == scene.RenderGeometryChunks.end()) continue;
+            const auto geometry = scene.GetGeometry(node->GetSceneObjectRef());
+            const auto mesh = geometry ? geometry->GetMesh().lock() : nullptr;
+            if (!mesh || mesh->GetSkin()) continue;
+            auto& plan = plans[chunk->second];
+            ++plan.meshCount;
+            const auto previous = m_streamMeshes.find(node->GetName());
+            plan.reuse &= previous != m_streamMeshes.end() &&
+                          previous->second.packedChunk == chunk->second &&
+                          previous->second.mesh.lock() == mesh;
+            for (size_t i = 0; i < mesh->GetVertexPropertiesCount(); ++i) {
+                plan.bytes += alignSlice(mesh->GetVertexPropertyArray(i).GetDataSize());
+            }
+            for (size_t i = 0; i < mesh->GetIndexGroupCount(); ++i) {
+                plan.bytes += alignSlice(mesh->GetIndexArray(i).GetDataSize());
+            }
+        }
+        for (auto& [id, plan] : plans) {
+            const auto previous = m_packedChunks.find(id);
+            plan.reuse &= incremental && previous != m_packedChunks.end() &&
+                          previous->second.meshCount == plan.meshCount;
+            auto& chunk = nextPacked[id];
+            chunk.meshCount = plan.meshCount;
+            if (plan.reuse) {
+                chunk.buffer = previous->second.buffer;
+            } else {
+                plan.layout.emplace(plan.bytes, sliceAlignment);
+                chunk.buffer.Attach(m_rhi.AllocateGeometryBuffer(plan.bytes, uploads));
+                if (!chunk.buffer) throw std::runtime_error("D3D12 packed geometry buffer allocation failed: " + id);
+                ++committedAllocations;
+            }
+        }
+    }
+
+    if (incremental) {
+        oldVertices.swap(m_VertexBuffers);
+        oldIndices.swap(m_IndexBuffers);
+        m_VertexBuffers.reserve(oldVertices.size());
+        m_IndexBuffers.reserve(oldIndices.size());
+        for (auto& frame : m_Frames) frame.batchContexts.clear();
+        if (scene.SkyBox) {
+            m_VertexBuffers.push_back(std::exchange(oldVertices[m_dbcSkyBox.property_offset], {}));
+            m_IndexBuffers.push_back(std::exchange(oldIndices[m_dbcSkyBox.index_offset], {}));
+            m_dbcSkyBox.property_offset = m_dbcSkyBox.index_offset = 0;
+        }
+    }
+
     uint32_t batch_index = 0;
     for (const auto& _it : scene.GeometryNodes) {
         const auto& pGeometryNode = _it.second.lock();
@@ -500,122 +654,265 @@ void D3d12GraphicsManager::initializeGeometries(const Scene& scene) {
                 scene.GetGeometry(pGeometryNode->GetSceneObjectRef());
             my_assert(pGeometry);
             for (size_t meshLod = 0;; ++meshLod) {
-                const auto pMesh = pGeometry->GetMeshLOD(meshLod).lock();
-                if (!pMesh) break;
+            const auto pMesh = pGeometry->GetMeshLOD(meshLod).lock();
+            if (!pMesh) break;
 
-                // Set the number of vertex properties.
-                const auto vertexPropertiesCount =
-                    pMesh->GetVertexPropertiesCount();
+            // Set the number of vertex properties.
+            const auto vertexPropertiesCount =
+                pMesh->GetVertexPropertiesCount();
 
-                const auto propertyOffset = m_VertexBuffers.size();
-                std::shared_ptr<DynamicSkinBuffers> skinBuffers;
-                if (pMesh->GetSkin()) {
-                    skinBuffers = std::make_shared<DynamicSkinBuffers>();
-                    skinBuffers->buffers.resize(vertexPropertiesCount);
-                    skinBuffers->sizes.resize(vertexPropertiesCount);
-                    for (uint32_t i = 0; i < vertexPropertiesCount; ++i) {
-                        const auto& array = pMesh->GetVertexPropertyArray(i);
-                        const auto& name = array.GetAttributeName();
-                        if (name != "position" && name != "normal" && name != "tangent") continue;
-                        const auto size = array.GetDataSize();
-                        D3D12_HEAP_PROPERTIES heap{};
-                        heap.Type = D3D12_HEAP_TYPE_UPLOAD;
-                        heap.CreationNodeMask = heap.VisibleNodeMask = 1;
-                        D3D12_RESOURCE_DESC desc{};
-                        desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-                        desc.Width = size * GfxConfiguration::kMaxInFlightFrameCount;
-                        desc.Height = 1;
-                        desc.DepthOrArraySize = 1;
-                        desc.MipLevels = 1;
-                        desc.SampleDesc.Count = 1;
-                        desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-                        if (FAILED(m_rhi.GetDevice()->CreateCommittedResource(
-                                &heap, D3D12_HEAP_FLAG_NONE, &desc,
-                                D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
-                                IID_PPV_ARGS(skinBuffers->buffers[i].GetAddressOf())))) {
-                            throw std::runtime_error("D3D12 skin vertex buffer allocation failed");
+            const auto propertyOffset = m_VertexBuffers.size();
+            const auto indexOffset = m_IndexBuffers.size();
+            const auto& nodeName = pGeometryNode->GetName();
+            const auto previous = m_streamMeshes.find(nodeName);
+            const auto group = pack && !pMesh->GetSkin() ?
+                scene.RenderGeometryChunks.find(pGeometryNode->GetSceneObjectRef()) : scene.RenderGeometryChunks.end();
+            auto* plan = group == scene.RenderGeometryChunks.end() ? nullptr : &plans.at(group->second);
+            auto* packed = plan ? nextPacked.at(group->second).buffer.Get() : nullptr;
+            const bool reuse = plan ? plan->reuse : incremental && !pMesh->GetSkin() &&
+                previous != m_streamMeshes.end() && previous->second.packedChunk.empty() &&
+                previous->second.mesh.lock() == pMesh;
+            if (meshLod == 0 && m_renderStream && !pMesh->GetSkin()) {
+                nextMeshes.emplace(nodeName, StreamMesh{pMesh, propertyOffset, indexOffset,
+                                                        plan ? group->second : std::string{}});
+            }
+            const auto slice = [&](size_t bytes) {
+                if (!plan) return size_t{0};
+                GpuAllocation range;
+                if (!plan->layout->Allocate(bytes, sliceAlignment, range)) {
+                    throw std::runtime_error("D3D12 packed geometry buffer range allocation failed: " + group->second);
+                }
+                return static_cast<size_t>(range.offset);
+            };
+            if (reuse) ++reusedMeshes;
+            uint64_t meshBytes = 0;
+            std::shared_ptr<DynamicSkinBuffers> skinBuffers;
+            if (pMesh->GetSkin()) {
+                skinBuffers = std::make_shared<DynamicSkinBuffers>();
+                skinBuffers->buffers.resize(vertexPropertiesCount);
+                skinBuffers->sizes.resize(vertexPropertiesCount);
+                for (uint32_t i = 0; i < vertexPropertiesCount; ++i) {
+                    const auto& array = pMesh->GetVertexPropertyArray(i);
+                    const auto& name = array.GetAttributeName();
+                    if (name != "position" && name != "normal" && name != "tangent") continue;
+                    const auto size = array.GetDataSize();
+                    D3D12_HEAP_PROPERTIES heap{};
+                    heap.Type = D3D12_HEAP_TYPE_UPLOAD;
+                    heap.CreationNodeMask = heap.VisibleNodeMask = 1;
+                    D3D12_RESOURCE_DESC desc{};
+                    desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+                    desc.Width = size * GfxConfiguration::kMaxInFlightFrameCount;
+                    desc.Height = 1;
+                    desc.DepthOrArraySize = 1;
+                    desc.MipLevels = 1;
+                    desc.SampleDesc.Count = 1;
+                    desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+                    if (FAILED(m_rhi.GetDevice()->CreateCommittedResource(
+                            &heap, D3D12_HEAP_FLAG_NONE, &desc,
+                            D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
+                            IID_PPV_ARGS(skinBuffers->buffers[i].GetAddressOf())))) {
+                        throw std::runtime_error("D3D12 skin vertex buffer allocation failed");
+                    }
+                    skinBuffers->sizes[i] = size;
+                }
+            }
+            for (uint32_t i = 0; i < vertexPropertiesCount; i++) {
+                if (reuse) {
+                    m_VertexBuffers.push_back(std::exchange(oldVertices[previous->second.vertexStart + i], {}));
+                } else {
+                    const auto& array = pMesh->GetVertexPropertyArray(i);
+                    CreateVertexBuffer(array, uploads, packed, slice(array.GetDataSize()));
+                    if (!packed) ++committedAllocations;
+                    ++uploadedVertices;
+                    if (trace) meshBytes += m_VertexBuffers.back().descriptor.SizeInBytes;
+                }
+            }
+
+            for (size_t group = 0; group < pMesh->GetIndexGroupCount(); ++group) {
+                if (batch_index >= GfxConfiguration::kMaxDrawBatchCount) {
+                    throw std::runtime_error(
+                        "D3D12 draw batch capacity exceeded");
+                }
+                auto dbc = MakeEngineShared<D3dDrawBatchContext>();
+                dbc->skinBuffers = skinBuffers;
+                dbc->property_offset = propertyOffset;
+                const SceneObjectIndexArray& index_array = pMesh->GetIndexArray(group);
+                dbc->index_offset = indexOffset + group;
+                if (reuse) {
+                    m_IndexBuffers.push_back(std::exchange(oldIndices[previous->second.indexStart + group], {}));
+                } else {
+                    CreateIndexBuffer(index_array, uploads, packed, slice(index_array.GetDataSize()));
+                    if (!packed) ++committedAllocations;
+                    ++uploadedIndices;
+                    if (trace) meshBytes += m_IndexBuffers.back().descriptor.SizeInBytes;
+                }
+
+                const auto material_index = index_array.GetMaterialIndex();
+                const auto material_key =
+                    pGeometryNode->GetMaterialRef(material_index);
+                const auto& material = scene.GetMaterial(material_key);
+
+                dbc->batchIndex = batch_index++;
+                dbc->meshLOD = static_cast<uint32_t>(meshLod);
+                dbc->index_count = (UINT)index_array.GetIndexCount();
+                dbc->property_count = vertexPropertiesCount;
+                dbc->extendedUV = vertexPropertiesCount >= 4 &&
+                    pMesh->GetVertexPropertyArray(2).GetDataType() == VertexDataType::kVertexDataTypeFloat4;
+
+                if (material) {
+                    dbc->emissionScale = material->EmissionScale();
+                    dbc->alphaBlended = material->AlphaBlended();
+                    if (dbc->alphaBlended && vertexPropertiesCount) {
+                        const auto& position = pMesh->GetVertexPropertyArray(0);
+                        if (position.GetDataType() == VertexDataType::kVertexDataTypeFloat3 &&
+                            position.GetVertexCount() && position.GetData()) {
+                            const auto* xyz = static_cast<const float*>(position.GetData());
+                            Vector3f low{xyz[0], xyz[1], xyz[2]}, high = low;
+                            for (size_t i = 3; i < position.GetVertexCount() * 3; ++i) {
+                                low[i % 3] = (std::min)(low[i % 3], xyz[i]);
+                                high[i % 3] = (std::max)(high[i % 3], xyz[i]);
+                            }
+                            dbc->center = (low + high) * .5f;
                         }
-                        skinBuffers->sizes[i] = size;
                     }
-                }
-                for (uint32_t i = 0; i < vertexPropertiesCount; i++) {
-                    const SceneObjectVertexArray& v_property_array =
-                        pMesh->GetVertexPropertyArray(i);
-                    CreateVertexBuffer(v_property_array);
-                }
-
-                for (size_t group = 0; group < pMesh->GetIndexGroupCount(); ++group) {
-                    if (batch_index >= GfxConfiguration::kMaxDrawBatchCount) {
-                        throw std::runtime_error(
-                            "D3D12 draw batch capacity exceeded");
-                    }
-                    auto dbc = MakeEngineShared<D3dDrawBatchContext>();
-                    dbc->skinBuffers = skinBuffers;
-                    dbc->property_offset = propertyOffset;
-                    const SceneObjectIndexArray& index_array = pMesh->GetIndexArray(group);
-                    dbc->index_offset = CreateIndexBuffer(index_array);
-
-                    const auto material_index = index_array.GetMaterialIndex();
-                    const auto material_key =
-                        pGeometryNode->GetMaterialRef(material_index);
-                    const auto& material = scene.GetMaterial(material_key);
-
-                    dbc->batchIndex = batch_index++;
-                    dbc->meshLOD = static_cast<uint32_t>(meshLod);
-                    dbc->index_count = (UINT)index_array.GetIndexCount();
-                    dbc->property_count = vertexPropertiesCount;
-
-                    if (material) {
-                        auto loadTexture = [this](const auto& texture, Texture2D& target) {
-                            if (!texture) return;
+                    auto loadTexture = [&](const auto& texture, Texture2D& target) {
+                        if (!texture) return;
+                        if (incremental) usedTextures.insert(texture->GetName());
+                        if (profile && !m_materialTextures.contains(texture->GetName())) {
+                            const auto materialStart = chrono::steady_clock::now();
                             CreateTexture(*texture);
-                            auto it = m_materialTextures.find(texture->GetName());
-                            if (it != m_materialTextures.end()) target = it->second;
-                        };
-                        const auto pixels = GetMaterialSolidPixels(*material);
-                        auto resolveTexture = [&](const auto& texture,
-                                                  const std::array<uint8_t, 4>& solid,
-                                                  const char* slot, Texture2D& target) {
-                            if (texture) {
-                                loadTexture(texture, target);
-                                return;
-                            }
-                            const auto cacheKey = material_key + "#solid#" + slot;
-                            const auto cached = m_materialTextures.find(cacheKey);
-                            if (cached != m_materialTextures.end()) {
-                                target = cached->second;
-                                return;
-                            }
-                            auto image = MakeSolidImage(solid);
-                            auto uploaded = UploadTexture(image);
-                            m_Textures.push_back(uploaded);
-                            m_materialTextures.emplace(cacheKey, uploaded);
-                            target = uploaded;
-                        };
-                        resolveTexture(material->GetBaseColor().ValueMap, pixels.diffuse,
-                                       "diffuse", dbc->material.diffuseMap);
-                        resolveTexture(material->GetNormal().ValueMap, pixels.normal,
-                                       "normal", dbc->material.normalMap);
-                        resolveTexture(material->GetMetallic().ValueMap, pixels.metallic,
-                                       "metallic", dbc->material.metallicMap);
-                        resolveTexture(material->GetRoughness().ValueMap, pixels.roughness,
-                                       "roughness", dbc->material.roughnessMap);
-                        resolveTexture(material->GetAO().ValueMap, pixels.ao,
-                                       "ao", dbc->material.aoMap);
-                        resolveTexture(material->GetHeight().ValueMap, pixels.height,
-                                       "height", dbc->material.heightMap);
-                    }
-
-                    dbc->node = pGeometryNode;
-
-                    for (auto& frame : m_Frames) {
-                        frame.batchContexts.push_back(dbc);
+                            materialsMs += elapsed(materialStart);
+                        } else {
+                            CreateTexture(*texture);
+                        }
+                        auto it = m_materialTextures.find(texture->GetName());
+                        if (it != m_materialTextures.end()) target = it->second;
+                    };
+                    const auto pixels = GetMaterialSolidPixels(*material);
+                    auto resolveTexture = [&](const auto& texture,
+                                              const std::array<uint8_t, 4>& solid,
+                                              const char* slot, Texture2D& target) {
+                        if (texture) {
+                            loadTexture(texture, target);
+                            return;
+                        }
+                        const auto cacheKey = material_key + "#solid#" + slot;
+                        if (incremental) usedTextures.insert(cacheKey);
+                        const auto cached = m_materialTextures.find(cacheKey);
+                        if (cached != m_materialTextures.end()) {
+                            target = cached->second;
+                            return;
+                        }
+                        auto image = MakeSolidImage(solid);
+                        auto uploaded = UploadTexture(image);
+                        m_Textures.push_back(uploaded);
+                        m_materialTextures.emplace(cacheKey, uploaded);
+                        target = uploaded;
+                    };
+                    resolveTexture(material->GetBaseColor().ValueMap, pixels.diffuse,
+                                   "diffuse", dbc->material.diffuseMap);
+                    resolveTexture(material->GetNormal().ValueMap, pixels.normal,
+                                   "normal", dbc->material.normalMap);
+                    resolveTexture(material->GetMetallic().ValueMap, pixels.metallic,
+                                   "metallic", dbc->material.metallicMap);
+                    resolveTexture(material->GetRoughness().ValueMap, pixels.roughness,
+                                   "roughness", dbc->material.roughnessMap);
+                    resolveTexture(material->GetAO().ValueMap, pixels.ao,
+                                   "ao", dbc->material.aoMap);
+                    resolveTexture(material->GetHeight().ValueMap, pixels.height,
+                                   "height", dbc->material.heightMap);
+                    const auto& bake = pGeometryNode->BakedLightMaps();
+                    if (dbc->extendedUV && bake[0] && bake[1] && bake[2] && bake[3]) {
+                        loadTexture(bake[0], dbc->material.roughnessMap);
+                        loadTexture(bake[1], dbc->material.aoMap);
+                        loadTexture(bake[2], dbc->material.heightMap);
+                        loadTexture(bake[3], dbc->material.bakedSunBounce);
+                        dbc->hasBakedLight = dbc->material.roughnessMap.buff &&
+                            dbc->material.aoMap.buff && dbc->material.heightMap.buff &&
+                            dbc->material.bakedSunBounce.buff;
+                        if (dbc->hasBakedLight) {
+                            loadTexture(pGeometryNode->DoorWindowMap(), dbc->material.doorWindowDelta);
+                        }
                     }
                 }
+
+                dbc->node = pGeometryNode;
+
+                for (auto& frame : m_Frames) {
+                    frame.batchContexts.push_back(dbc);
+                }
+            }
+            if (trace && meshBytes) {
+                uploadedBytes += meshBytes;
+                const auto separator = nodeName.find(':');
+                const auto chunkEnd = separator == std::string::npos ? separator : nodeName.find(':', separator + 1);
+                if (chunkEnd != std::string::npos) uploadedChunks[nodeName.substr(0, chunkEnd)] += meshBytes;
+            }
             }
         }
     }
-    cout << "Done!" << endl;
+
+    m_rhi.CommitGeometryUploads(uploadBatch);
+    m_streamMeshes.swap(nextMeshes);
+    if (incremental) {
+        // Dropping references to shared buffers is safe; nextPacked owns them.
+        std::erase_if(m_packedChunks, [&](const auto& entry) {
+            const auto next = nextPacked.find(entry.first);
+            return next != nextPacked.end() && next->second.buffer.Get() == entry.second.buffer.Get();
+        });
+        const auto retiredChunks = m_packedChunks.size();
+        std::unordered_set<TextureHandler> retiredTextures;
+        std::erase_if(m_materialTextures, [&](const auto& entry) {
+            if (usedTextures.contains(entry.first)) return false;
+            retiredTextures.insert(entry.second.buff);
+            return true;
+        });
+        const auto hasBuffer = [](const auto& buffer) { return buffer.descriptor.BufferLocation != 0; };
+        const auto retiredVertices = std::count_if(oldVertices.begin(), oldVertices.end(), hasBuffer);
+        const auto retiredIndices = std::count_if(oldIndices.begin(), oldIndices.end(), hasBuffer);
+        if (retiredVertices || retiredIndices || retiredChunks || !retiredTextures.empty()) {
+            // Draws submitted before this snapshot can still reference removed resources.
+            const auto retirementStart = profile ? chrono::steady_clock::now() : chrono::steady_clock::time_point{};
+            m_rhi.WaitForIdle();
+            if (profile) idleMs = elapsed(retirementStart);
+            const auto releaseStart = profile ? chrono::steady_clock::now() : chrono::steady_clock::time_point{};
+            for (auto& buffer : oldVertices) SafeRelease(&buffer.buffer);
+            for (auto& buffer : oldIndices) SafeRelease(&buffer.buffer);
+            m_packedChunks.clear();
+            if (profile) meshReleaseMs = elapsed(releaseStart);
+            const auto textureStart = profile ? chrono::steady_clock::now() : chrono::steady_clock::time_point{};
+            std::erase_if(m_Textures, [&](auto& texture) {
+                if (!retiredTextures.contains(texture.buff)) return false;
+                ReleaseTexture(texture);
+                return true;
+            });
+            if (profile) textureReleaseMs = elapsed(textureStart);
+            if (trace) cout << "D3D12_SCENE_GEOMETRY released vertices=" << retiredVertices
+                            << " indices=" << retiredIndices << " packed_chunks=" << retiredChunks
+                            << " incremental=1" << endl;
+        }
+    }
+    m_packedChunks.swap(nextPacked);
+    const double prepareMs = trace || profile ? elapsed(start) : 0;
+    if (profile) {
+        m_Frames[m_nFrameIndex].cpuTimings.materialTextureUploadMs = materialsMs;
+    }
+    if (profile) {
+        cout << "D3D12_CITY_TIMING prepare_ms=" << prepareMs
+             << " alloc_ms=" << uploadTiming.allocationMs << " copy_setup_ms=" << uploadTiming.copySetupMs
+             << " copy_wait_ms=" << uploadTiming.copyWaitMs << " material_ms=" << materialsMs
+             << " retire_wait_ms=" << idleMs << " mesh_release_ms=" << meshReleaseMs
+             << " texture_release_ms=" << textureReleaseMs << '\n';
+    }
+    if (trace) {
+        cout << "D3D12_SCENE_GEOMETRY uploaded vertices=" << uploadedVertices
+             << " indices=" << uploadedIndices << " bytes=" << uploadedBytes
+             << " prepare_ms=" << prepareMs << " incremental=" << incremental
+             << " reused_meshes=" << reusedMeshes << " packed=" << pack
+             << " committed_allocs=" << committedAllocations;
+        for (const auto& [chunk, bytes] : uploadedChunks) cout << ' ' << chunk << '=' << bytes;
+        cout << endl;
+    }
 }
 
 void D3d12GraphicsManager::initializeSkyBox(const Scene& scene) {
@@ -672,6 +969,7 @@ void D3d12GraphicsManager::initializeSkyBox(const Scene& scene) {
 
 void D3d12GraphicsManager::EndScene() {
     auto& rhi = m_rhi;
+    const auto vertexCount = m_VertexBuffers.size(), indexCount = m_IndexBuffers.size();
 
     rhi.WaitForIdle();
     rhi.ResetAllBuffers();
@@ -679,6 +977,14 @@ void D3d12GraphicsManager::EndScene() {
     for (auto& buffer : m_IndexBuffers) SafeRelease(&buffer.buffer);
     m_VertexBuffers.clear();
     m_IndexBuffers.clear();
+    m_streamMeshes.clear();
+    m_packedChunks.clear();
+    m_renderStream.reset();
+    m_streamSky.reset();
+    if (TraceSceneGeometry() && (vertexCount || indexCount)) {
+        cout << "D3D12_SCENE_GEOMETRY released vertices=" << vertexCount
+             << " indices=" << indexCount << endl;
+    }
 
     std::unordered_set<TextureHandler> released;
     for (auto& texture : m_Textures) {
@@ -717,9 +1023,9 @@ void D3d12GraphicsManager::BeginFrame(Frame& frame) {
         frame.frameIndex >= GfxConfiguration::kMaxInFlightFrameCount) {
         throw std::logic_error("Invalid D3D12 instance transform frame data");
     }
-    const auto frameIndex = rhi.GetCurrentFrameIndex();
-    if (frameIndex != static_cast<uint32_t>(frame.frameIndex) ||
-        frameIndex >= m_InstanceTransformBuffers.size() ||
+    const auto transformFrameIndex = rhi.GetCurrentFrameIndex();
+    if (transformFrameIndex != static_cast<uint32_t>(frame.frameIndex) ||
+        transformFrameIndex >= m_InstanceTransformBuffers.size() ||
         frame.instanceTransformData.size() >
             (std::numeric_limits<uint64_t>::max)() /
                 sizeof(frame.instanceTransformData.front())) {
@@ -728,15 +1034,15 @@ void D3d12GraphicsManager::BeginFrame(Frame& frame) {
     const auto transformByteCount =
         static_cast<uint64_t>(frame.instanceTransformData.size()) *
         sizeof(frame.instanceTransformData.front());
-    auto& instanceBuffer = m_InstanceTransformBuffers[frameIndex];
+    auto& instanceBuffer = m_InstanceTransformBuffers[transformFrameIndex];
     if (!instanceBuffer ||
-        m_InstanceTransformBufferSizes[frameIndex] < transformByteCount) {
+        m_InstanceTransformBufferSizes[transformFrameIndex] < transformByteCount) {
         D3D12_HEAP_PROPERTIES heap{};
         heap.Type = D3D12_HEAP_TYPE_UPLOAD;
         heap.CreationNodeMask = heap.VisibleNodeMask = 1;
         D3D12_RESOURCE_DESC desc{};
         desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-        desc.Width = transformByteCount;
+        desc.Width = static_cast<UINT64>(transformByteCount);
         desc.Height = 1;
         desc.DepthOrArraySize = 1;
         desc.MipLevels = 1;
@@ -749,11 +1055,11 @@ void D3d12GraphicsManager::BeginFrame(Frame& frame) {
             throw std::runtime_error(
                 "D3D12 instance transform buffer allocation failed");
         }
-        m_InstanceTransformBufferSizes[frameIndex] = transformByteCount;
+        m_InstanceTransformBufferSizes[transformFrameIndex] = transformByteCount;
     }
     void* instanceData = nullptr;
-    const D3D12_RANGE readRange{0, 0};
-    if (FAILED(instanceBuffer->Map(0, &readRange, &instanceData))) {
+    const D3D12_RANGE instanceReadRange{0, 0};
+    if (FAILED(instanceBuffer->Map(0, &instanceReadRange, &instanceData))) {
         throw std::runtime_error("D3D12 instance transform buffer map failed");
     }
     std::memcpy(instanceData, frame.instanceTransformData.data(),
@@ -821,6 +1127,20 @@ void D3d12GraphicsManager::EndPass(Frame& frame) {
 }
 
 void D3d12GraphicsManager::DrawBatch(const Frame& frame) {
+    DrawGeometry(frame, nullptr);
+}
+
+void D3d12GraphicsManager::DrawTransparentBatch(const Frame& frame,
+                                               const std::shared_ptr<PipelineState>& pipeline) {
+    if (auto* pbr = dynamic_cast<D3d12PipelineState*>(pipeline.get())) DrawGeometry(frame, pbr);
+}
+
+void D3d12GraphicsManager::DrawGlazingShadowBatch(const Frame& frame) {
+    DrawGeometry(frame, nullptr, true);
+}
+
+void D3d12GraphicsManager::DrawGeometry(const Frame& frame, D3d12PipelineState* transparent,
+                                       bool glazingShadow) {
     auto& rhi = m_rhi;
 
     // Scratch buffer reused across draws; per-frame arena when the engine
@@ -836,16 +1156,8 @@ void D3d12GraphicsManager::DrawBatch(const Frame& frame) {
     if (frame.instanceTransformRanges.size() != frame.batchContexts.size()) {
         throw std::logic_error("D3D12 instance transform ranges are missing");
     }
-    for (size_t batchIndex = 0; batchIndex < frame.batchContexts.size();
-         ++batchIndex) {
-        const auto& pDbc = frame.batchContexts[batchIndex];
-        if (!pDbc->node->Visible()) continue;
-        if (pDbc->meshLOD != SelectDrawBatchMeshLOD(frame, *pDbc)) continue;
-        const auto& instanceRange =
-            frame.instanceTransformRanges[batchIndex];
-        if (!instanceRange.count) continue;
-        const D3dDrawBatchContext& dbc =
-            dynamic_cast<const D3dDrawBatchContext&>(*pDbc);
+    const auto draw = [&](const D3dDrawBatchContext& dbc,
+                          const InstanceTransformRange& instanceRange) {
         auto* cmd = rhi.GetGraphicsCommandList();
         views.clear();
         if (dbc.property_count > 4) {
@@ -887,16 +1199,72 @@ void D3d12GraphicsManager::DrawBatch(const Frame& frame) {
         cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         BindDrawResources(frame, dbc);
         cmd->DrawIndexedInstanced(dbc.index_count, instanceRange.count, 0, 0, 0);
+    };
+
+    if (!transparent) {
+        const auto* caster = m_currentShadowLight >= 0
+            ? &frame.lightInfo.lights[m_currentShadowLight] : nullptr;
+        const bool residentShadowCasters = caster &&
+            (caster->directionalGlazing[0] > 0.f || caster->lightType == LightType::Area);
+        const bool pbr = !caster && m_activePipeline &&
+                         m_activePipeline->vertexShaderName == "pbr.vert";
+        bool usingExtendedUV = false;
+        for (size_t batchIndex = 0; batchIndex < frame.batchContexts.size();
+             ++batchIndex) {
+            const auto& batch = frame.batchContexts[batchIndex];
+            if (!residentShadowCasters && !batch->node->Visible()) continue;
+            if (batch->meshLOD != SelectDrawBatchMeshLOD(frame, *batch)) continue;
+            const auto& instanceRange =
+                frame.instanceTransformRanges[batchIndex];
+            if (!instanceRange.count) continue;
+            const auto& dbc = static_cast<const D3dDrawBatchContext&>(*batch);
+            if (dbc.alphaBlended != glazingShadow) continue;
+            if (pbr && dbc.extendedUV != usingExtendedUV) {
+                if (!m_activePipeline->lightmapPipelineState) CreatePSO(*m_activePipeline, false, true);
+                usingExtendedUV = dbc.extendedUV;
+                rhi.SetPipelineState(usingExtendedUV ? m_activePipeline->lightmapPipelineState.Get()
+                                                      : m_activePipeline->pipelineState);
+            }
+            draw(dbc, instanceRange);
+        }
+        if (usingExtendedUV) rhi.SetPipelineState(m_activePipeline->pipelineState);
+        return;
     }
+
+    struct Pane { float depth; const D3dDrawBatchContext* batch; size_t batchIndex; };
+    std::pmr::vector<Pane> panes(scratch);
+    for (size_t batchIndex = 0; batchIndex < frame.batchContexts.size();
+         ++batchIndex) {
+        const auto& batch = frame.batchContexts[batchIndex];
+        const auto& dbc = static_cast<const D3dDrawBatchContext&>(*batch);
+        if (!dbc.alphaBlended || !dbc.node->Visible()) continue;
+        if (dbc.meshLOD != SelectDrawBatchMeshLOD(frame, dbc)) continue;
+        if (!frame.instanceTransformRanges[batchIndex].count) continue;
+        auto center = dbc.center;
+        TransformCoord(center, dbc.modelMatrix);
+        TransformCoord(center, frame.frameContext.viewMatrix);
+        panes.push_back({center[2], &dbc, batchIndex});
+    }
+    if (panes.empty()) return;
+    std::ranges::sort(panes, [](const Pane& a, const Pane& b) {
+        return a.depth == b.depth ? a.batch->batchIndex < b.batch->batchIndex : a.depth < b.depth;
+    });
+    if (!transparent->transparentPipelineState) CreatePSO(*transparent, true);
+    rhi.SetRootSignature(transparent->rootSignature);
+    rhi.SetPipelineState(transparent->transparentPipelineState.Get());
+    for (const auto& pane : panes)
+        draw(*pane.batch, frame.instanceTransformRanges[pane.batchIndex]);
 }
 
 void D3d12GraphicsManager::SetPipelineState(
     const std::shared_ptr<PipelineState>& pipelineState, const Frame& frame) {
     auto& rhi = m_rhi;
+    m_activePipeline = nullptr;
 
     if (pipelineState) {
         std::shared_ptr<D3d12PipelineState> pState =
             dynamic_pointer_cast<D3d12PipelineState>(pipelineState);
+        m_activePipeline = pState.get();
 
         if (!pState->pipelineState) {
             CreatePSO(*pState);
@@ -918,7 +1286,9 @@ void D3d12GraphicsManager::SetPerFrameConstants(const Frame& frame) {
     void* data = nullptr;
     D3D12_RANGE readRange{0, 0};
     my_assert(SUCCEEDED(buffer.buffer->Map(0, &readRange, &data)));
-    memcpy(data, static_cast<const PerFrameConstants*>(&frame.frameContext), sizeof(PerFrameConstants));
+    PerFrameConstants constants = frame.frameContext;
+    constants.ltcAreaLights = SupportsAreaLightShadows();
+    memcpy(data, &constants, sizeof(constants));
     buffer.buffer->Unmap(0, nullptr);
 }
 
@@ -929,6 +1299,21 @@ void D3d12GraphicsManager::SetLightInfo(const Frame& frame) {
     my_assert(SUCCEEDED(buffer.buffer->Map(0, &readRange, &data)));
     memcpy(data, &frame.lightInfo, sizeof(frame.lightInfo));
     buffer.buffer->Unmap(0, nullptr);
+
+    if (frame.areaLightBezierSegments.size() >
+        MAX_AREA_LIGHT_BEZIER_SEGMENTS) {
+        cerr << "Area-light Bezier segment buffer capacity exceeded\n";
+        return;
+    }
+    if (!frame.areaLightBezierSegments.empty()) {
+        auto& curves = m_AreaLightBezierBuffers[frame.frameIndex];
+        data = nullptr;
+        my_assert(SUCCEEDED(curves.buffer->Map(0, &readRange, &data)));
+        memcpy(data, frame.areaLightBezierSegments.data(),
+               frame.areaLightBezierSegments.size() *
+                   sizeof(AreaLightBezierSegment));
+        curves.buffer->Unmap(0, nullptr);
+    }
 }
 
 void D3d12GraphicsManager::BindDrawResources(const Frame& frame, const DrawBatchContext& batch) {
@@ -957,7 +1342,9 @@ void D3d12GraphicsManager::BindDrawResources(const Frame& frame, const DrawBatch
         &batch.material.metallicMap, &batch.material.roughnessMap,
         &batch.material.aoMap, &batch.material.heightMap, &frame.brdfLUT,
         &frame.frameContext.shadowMap, &frame.frameContext.globalShadowMap,
-        &frame.frameContext.cubeShadowMap, &frame.skybox, &frame.terrainHeightMap
+        &frame.frameContext.cubeShadowMap, &frame.skybox, &frame.terrainHeightMap,
+        &batch.material.bakedSunBounce, &batch.material.doorWindowDelta,
+        &m_ltcTables[0], &m_ltcTables[1]
     };
     for (uint32_t i = 0; i < _countof(textures); ++i) {
         auto* resource = reinterpret_cast<ID3D12Resource*>(textures[i]->buff);
@@ -981,13 +1368,25 @@ void D3d12GraphicsManager::BindDrawResources(const Frame& frame, const DrawBatch
         device->CreateShaderResourceView(resource, &srv, cpu);
         cpu.ptr += increment;
     }
+    auto* curveBuffer =
+        m_AreaLightBezierBuffers[frame.frameIndex].buffer;
+    D3D12_SHADER_RESOURCE_VIEW_DESC curveSrv{};
+    curveSrv.Shader4ComponentMapping =
+        D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+    curveSrv.Format = DXGI_FORMAT_UNKNOWN;
+    curveSrv.ViewDimension = D3D12_SRV_DIMENSION_BUFFER;
+    curveSrv.Buffer.FirstElement = 0;
+    curveSrv.Buffer.NumElements = MAX_AREA_LIGHT_BEZIER_SEGMENTS;
+    curveSrv.Buffer.StructureByteStride =
+        sizeof(AreaLightBezierSegment);
+    device->CreateShaderResourceView(curveBuffer, &curveSrv, cpu);
+    cpu.ptr += increment;
 
     ID3D12DescriptorHeap* heaps[] = {heap, m_pSamplerHeap};
     cmd->SetDescriptorHeaps(_countof(heaps), heaps);
     cmd->SetGraphicsRootConstantBufferView(0, m_PerFrameConstantBuffers[frame.frameIndex].buffer->GetGPUVirtualAddress());
-    const auto& constants = static_cast<const PerBatchConstants&>(batch);
-    cmd->SetGraphicsRoot32BitConstants(
-        1, sizeof(PerBatchConstants) / sizeof(uint32_t), &constants, 0);
+    static_assert(sizeof(PerBatchConstants) == 25 * sizeof(uint32_t));
+    cmd->SetGraphicsRoot32BitConstants(1, 25, static_cast<const PerBatchConstants*>(&batch), 0);
     cmd->SetGraphicsRootDescriptorTable(2, gpu);
     cmd->SetGraphicsRootDescriptorTable(3, m_pSamplerHeap->GetGPUDescriptorHandleForHeapStart());
     m_nextDrawDescriptor += kDescriptorsPerDraw;
@@ -995,7 +1394,30 @@ void D3d12GraphicsManager::BindDrawResources(const Frame& frame, const DrawBatch
 
 void D3d12GraphicsManager::Present() {
     auto& rhi = m_rhi;
+    const auto frameIndex = m_nFrameIndex;
     rhi.Present();
+    const auto& frame = m_Frames[frameIndex];
+    if (frame.sceneTransitionFrame && frame.scene && frame.scene->TransitionMetrics) {
+        const auto& transition = *frame.scene->TransitionMetrics;
+        const auto& cpu = frame.cpuTimings;
+        const auto& gpu = rhi.GetLastFrameTiming();
+        const double renderCpuMs = cpu.beforePresentMs + gpu.submitMs + gpu.presentMs + gpu.frameWaitMs;
+        cout << "CITY_TRANSITION_FRAME serial=" << gpu.serial
+             << " scene_revision=" << frame.sceneResourceRevision
+             << " frame_gap_ms=" << transition.viewerFrameGapMs
+             << " structural_attach_ms=" << transition.structuralAttachMs
+             << " render_scene_build_ms=" << transition.renderSceneBuildMs
+             << " scene_resources_ms=" << cpu.sceneResourcesMs
+             << " scene_setup_ms=" << cpu.sceneSetupMs
+             << " lighting_setup_ms=" << cpu.lightingSetupMs
+             << " material_texture_upload_ms=" << cpu.materialTextureUploadMs
+             << " draw_record_ms=" << cpu.drawRecordMs
+             << " end_frame_ms=" << cpu.endFrameMs
+             << " submit_ms=" << gpu.submitMs
+             << " present_ms=" << gpu.presentMs
+             << " frame_wait_ms=" << gpu.frameWaitMs
+             << " render_cpu_ms=" << renderCpuMs << '\n';
+    }
     m_nFrameIndex = rhi.GetCurrentFrameIndex();
 }
 
@@ -1215,16 +1637,16 @@ Texture2D My::D3d12GraphicsManager::CreateTexture(Image& img) {
     return result;
 }
 
-Texture2D D3d12GraphicsManager::UploadTexture(Image& img) {
+Texture2D D3d12GraphicsManager::UploadTexture(Image& img, bool useMipChain) {
     Texture2D result;
     auto& rhi = m_rhi;
     result.format = rhi.getDxgiFormat(img);
     result.height = img.Height;
     result.width = img.Width;
-    result.mips = 1;
     result.samples = 1;
     result.pixel_format = img.pixel_format;
-    auto res = rhi.CreateTextureImage(img);
+    auto res = rhi.CreateTextureImage(img, useMipChain);
+    result.mips = res->GetDesc().MipLevels;
     result.buff = (TextureHandler)res;
     return result;
 }
@@ -1327,7 +1749,7 @@ void D3d12GraphicsManager::CreateTexture(SceneObjectTexture& texture) {
         std::cerr << "Could not load material texture: " << texture.GetName() << std::endl;
         return;
     }
-    auto uploaded = UploadTexture(*image);
+    auto uploaded = UploadTexture(*image, true);
     if (image->compressed &&
         (uploaded.format == DXGI_FORMAT_BC1_UNORM ||
          uploaded.format == DXGI_FORMAT_BC2_UNORM ||
