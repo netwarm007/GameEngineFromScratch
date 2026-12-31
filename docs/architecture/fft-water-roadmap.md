@@ -31,7 +31,14 @@ at runtime.
 | P4 — Optional water interactions | Evaluate depth-based refraction, local reflections, shoreline breakers, bridge-pier disturbances and vessel wakes separately. These are not requirements for the first Viewer baseline. |
 | P5 — Scale and validate | Profile water GPU time, frame time and transient memory in the continuous scene at a recorded resolution and on named hardware. Set a budget from baseline measurements; add distance LOD or additional spectral scales where needed. Verify the exact implementation revision on enabled Windows, Linux and macOS CI, and inspect captures from the supported backends before acceptance. |
 
-P0 and P1 can proceed independently; P2 needs both. P3 needs P2; P5
+P0 and P1 can proceed independently; P2 needs both. **P2 carries an explicit
+entry condition (PM 12-31): it must not be scheduled on the assumption that the
+buffer side is ready.** P1.3 delivers `RWStructuredBuffer` slots as a contract
+plus a D3D12 binding only — no shared HLSL stage has written a storage buffer on
+a device yet, and Vulkan/OpenGL still accept texture slots alone. P2's first
+deliverable is therefore that missing device evidence (its FFT stage writes a
+`RWStructuredBuffer`), and its completion claim is not valid until that lands.
+P3 needs P2; P5
 requires the P3 baseline and does not wait on optional P4 features. Derive
 backend shaders from shared HLSL sources. If a backend cannot run the
 simulation, report that explicitly; a still-water fallback is not a pass
@@ -68,7 +75,12 @@ Landed:
 - D3D12: one UAV descriptor heap per compute region with per-slot views, tracked
   resource states so re-binding a resource does not replay a stale transition,
   a per-region UAV barrier between stages, and a return of every touched
-  resource to COMMON on close.
+  resource to COMMON on close. The single-resource
+  `EndCompute(ID3D12Resource*)` overload is removed rather than deprecated: both
+  call sites moved to the tracked `EndCompute()`, and the header records why —
+  region tracking already closes every binding, so a hand-closed single resource
+  could leave the rest unordered-access, and two semantic entry points for one
+  region is the hazard worth deleting.
 - Vulkan: a staged region is entered by binding through `BindTextureForAccess`,
   which is what keeps the legacy BRDF path on its exact 512×512 single-slot
   contract. Compute descriptor-set layouts now declare the whole storage slot
