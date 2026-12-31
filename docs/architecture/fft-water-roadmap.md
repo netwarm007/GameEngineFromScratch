@@ -95,10 +95,23 @@ Open, in order:
   not addressed by that program is exercised by the current test, but a real
   two-program pipeline (producer and consumer as separate shaders) still needs
   its shaders in the Vulkan build list.
-- Storage is texture-only. A structured or typed buffer binding, its CPU-side
-  initialization and its readback are not part of the shared surface yet;
-  a per-stage constant/parameter block is likewise still absent, so a stage
-  cannot receive a simulation time step without re-baking a texture.
+- Storage buffers are contract- and D3D12-complete but **not yet GPU-exercised**.
+  `ComputeBuffer` (typed stride/count/size, validated before any backend is asked)
+  plus `CreateStorageBuffer` / `ReleaseStorageBuffer` / `BindBufferForAccess` are in
+  the shared surface, and D3D12 allocates a `ALLOW_UNORDERED_ACCESS` buffer and
+  binds it as a structured UAV through the same per-region slot table as textures.
+  No shared HLSL stage in the build writes to a `RWStructuredBuffer` yet, so the
+  first GPU evidence arrives with the FFT stage shaders (P2) rather than being
+  claimed here. Vulkan and OpenGL accept texture slots only; a buffer binding
+  reaches them in their own increments.
+- Dispatch group limits are now the conservative 65535 on every axis, because a
+  conformant Vulkan device may legally report no more than that; backends that can
+  query the device tighten or relax it per dispatch (Vulkan checks
+  `maxComputeWorkGroupCount`).
+- One resource may not occupy two storage slots of the same pass, and a slot may
+  not change kind (texture versus buffer) or element type between stages: the
+  last writer would win with no layer stating it, and a spectral ping-pong is
+  supposed to use distinct resources anyway.
 - Read-only sampled bindings inside a compute stage (`Texture2D` on a `t`
   register) are not expressible; a stage reads another stage's output through
   an unordered-access view. This is enough for the spectral ping-pong, and the
