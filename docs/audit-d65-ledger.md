@@ -19,6 +19,7 @@
 | 12-30 | bf492f3 验证记录面 sanitize（含 D59 24-cso md5+mtime 清单入册） | 按公开仓令就地脱敏 | commit `3e16670` | 是 | master 面已净 |
 | 12-30 | 司库线 `ledger/usage-3662dbb2.jsonl` 20 枚完整 UUID | 止损令已发（属主整改，另账跟踪） | 司需 seq1123/1124/1131 | 是 | 属主线收口候验 |
 | 12-30 | 窗机 D65 worker `b3afb985` 交付行 | ①`081d9d58d`：usage 账 20 枚→8 位＋去 BOM（9 枚会话 id／11 枚厂商 task-request id）；②`737d4f337`：k56 内网 IP×2→占位符、p01-concept-A-record.json 预签 query 剥离（对象路径留）、docs/ci×2 的 01750738 与 account/org id→8 位；③pre-push 守卫装于窗机共享 git-dir `.git/hooks/pre-push`（全 worktree 共享；原 LFS 钩逻辑保留钩尾并转发 stdin；备份 `.pre-push.lfs-original.bak`；selftest 5/5、拦截自测 exit=1、放行真实 push `737d4f33` exit=0）；④API 补送红线：gh api／Contents API 直推不经钩，补送前必手跑 `sensitive_check.py --staged` 并贴结果 | commits `081d9d58d`／`737d4f337`；钩 selftest 5/5 | 部分（docs/ci 与 #155 同件双轨，以 master 合入为准） | 钩只拦新推；历史层与仍在线旧 tip 按"master 同源列"口径处理 |
+| 12-31 | 文档面全仓复扫（本账维护者）：`origin/master` 的 docs／.github／README 共 175 个文本文件，六类判据逐文件正则＋**UUID 逐枚性质分档** | ①**会话全 UUID 类 0 命中**（该面 158 枚全形 UUID 与 registry 在册会话号逐枚比对全部不相关，不触发规则 2）；②CI workflow／pipeline id 154 枚分布 100 个 `docs/verification/*.md`，按本账"性质口径"条属**工件级证据锚＝判留**，非待处理项；③**真命中 1 处＝`docs/architecture/procedural-city-building.md:1661` 的窗侧绝对路径**（PR#124 继承件），已随 commit `47e0ad3a132f` 修除——该行原字节还把路径里的反斜杠 t／反斜杠 b 解释成 TAB／BS 控制字符（**同一处既是泄漏也是文本损坏**，"tools"与"blender"的首字母被吞），改写时一并注明；④本账 `:28` 行的 `C:\Users` 是判据名本身（不含账户名）、`ai-character-workflow-plan.md` 一处是 `https://www.blend…` URL 被路径正则误伤，**两条均不改** | commit `47e0ad3a132f`；复扫脚本与分档口径见主开 seq1214 | 是（1661 行随 PR#124 入 master，属 master 继承件，按"master 同源列"口径在本件根治） | 合入前本分支 tip 仍可读；无其他在线分支新增此串 |
 
 ## 在册候检
 
