@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <string_view>
 
+#include "ComputeStructure.hpp"
 #include "VulkanShaderBindings.hpp"
 
 using namespace My;
@@ -177,7 +178,13 @@ bool VulkanPipelineStateManager::InitializePipelineState(
     }
     bindings.emplace_back(kSamplerBase, vk::DescriptorType::eSampler, 1, visibility);
     bindings.emplace_back(kShadowSampler, vk::DescriptorType::eSampler, 1, visibility);
-    bindings.emplace_back(kStorageImageBase, vk::DescriptorType::eStorageImage, 1, visibility);
+    // A staged compute region addresses several storage images through one
+    // shared table, so compute layouts carry the full slot range. Graphics
+    // layouts keep the single binding they have always had, which is also why
+    // the existing graphics descriptor pools need no resizing.
+    const uint32_t storageSlots = compute ? kMaxComputeStorageSlots : 1u;
+    bindings.emplace_back(kStorageImageBase, vk::DescriptorType::eStorageImage,
+                          storageSlots, visibility);
     const auto device = m_rhi.GetDevice();
     state->descriptorSetLayout = device.createDescriptorSetLayoutUnique({{}, bindings});
     const auto layout = *state->descriptorSetLayout;

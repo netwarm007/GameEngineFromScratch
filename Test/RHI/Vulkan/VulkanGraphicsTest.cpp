@@ -103,6 +103,54 @@ void CheckBrdf(TestGraphics& graphics, BRDFIntegrator& pass, Frame& frame) {
     VerifyBrdf(graphics, frame);
 }
 
+// K-39 P1.2: the staged region is a different contract from the legacy BRDF
+// write - several storage slots, a grid that is not the 512-by-512 LUT, and an
+// explicit barrier between two dispatches inside one region. The BRDF pipeline
+// is reused as the stage program so the written texels stay comparable to the
+// independent CPU reference; slot 1 is bound to a second image that the shader
+// does not address, which is what a real second stage will look like.
+void CheckStagedCompute(TestGraphics& graphics,
+                        const std::shared_ptr<PipelineState>& pipeline, Frame& frame) {
+    Require(graphics.SupportsComputeStages(),
+            "Vulkan manager did not report staged compute support");
+    Texture2D source;
+    source.width = source.height = 64;
+    source.pixel_format = PIXEL_FORMAT::RGBA32;
+    graphics.GenerateTextureForWrite(source);
+    Texture2D secondary;
+    secondary.width = secondary.height = 16;
+    secondary.pixel_format = PIXEL_FORMAT::RGBA32;
+    graphics.GenerateTextureForWrite(secondary);
+
+    graphics.BeginCompute();
+    graphics.SetPipelineState(pipeline, frame);
+    graphics.BindTextureForAccess(source, 0, ComputeAccess::ReadWrite);
+    graphics.BindTextureForAccess(secondary, 1, ComputeAccess::WriteOnly);
+    Reject<std::invalid_argument>([&] { graphics.Dispatch(0, 1, 1); },
+                                  "Vulkan staged dispatch accepted an empty grid");
+    graphics.Dispatch(8, 8, 1);
+    graphics.BarrierCompute();
+    graphics.Dispatch(4, 4, 1);
+    graphics.EndCompute();
+
+    const auto bytes = graphics.ReadTexture(source);
+    Require(bytes.size() == 64 * 64 * 4 * sizeof(float),
+            "Staged compute readback does not match the 64-by-64 float4 output");
+    for (const auto& spot : {std::array<uint32_t, 2>{0, 0}, {3, 3}, {7, 7}, {5, 2}}) {
+        const auto reference = VulkanTest::ReferenceBrdf(spot[0], spot[1]);
+        std::array<float, 4> pixel{};
+        std::memcpy(pixel.data(),
+                    bytes.data() + (spot[1] * 64 + spot[0]) * sizeof(pixel), sizeof(pixel));
+        for (size_t channel = 0; channel < pixel.size(); ++channel) {
+            Require(std::isfinite(pixel[channel]) &&
+                        std::abs(pixel[channel] - reference[channel % 2]) <= 0.001,
+                    "Staged compute output differs from the independent CPU reference");
+        }
+    }
+    graphics.ReleaseTexture(source);
+    graphics.ReleaseTexture(secondary);
+}
+
 class TestScenes final : public ISceneManager {
    public:
     int Initialize() final { return 0; }
@@ -977,6 +1025,7 @@ int main(int argc, char** argv) {
             CheckBrdf(graphics, pass, frame);
             Require(frame.brdfLUT.handler == firstHandle,
                     "Repeated shared BRDF dispatch replaced its texture");
+            CheckStagedCompute(graphics, pipelines.GetPipelineState("PBR BRDF CS"), frame);
             CheckTextures(graphics);
             graphics.ShareGlobals();
             const auto staleBrdf = frame.brdfLUT;

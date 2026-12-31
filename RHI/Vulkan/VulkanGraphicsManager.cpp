@@ -199,6 +199,9 @@ void VulkanGraphicsManager::ReleaseTexture(TextureBase& texture) {
         for (auto& resources : m_renderResources) resources.Clear();
     }
     if (m_computeOutput == texture.handler) m_computeOutput = 0;
+    for (auto& slot : m_computeSlots) {
+        if (slot == texture.handler) slot = 0;
+    }
     if (m_gui && m_ownedTextures.at(texture.handler)->guiVisible) {
         m_gui->ReleaseTexture(static_cast<ImTextureID>(texture.handler));
     }
@@ -265,6 +268,37 @@ void VulkanGraphicsManager::BindTextureForWrite(Texture2D& texture, const uint32
         throw std::invalid_argument("Vulkan shared compute output requires storage slot zero");
     }
     m_computeOutput = texture.handler;
+    m_computeSlots[0] = texture.handler;
+}
+
+void VulkanGraphicsManager::BindTextureForAccess(Texture2D& texture, const uint32_t slot_index,
+                                                 const ComputeAccess access) {
+    if (!m_computeActive) throw std::logic_error("Vulkan storage binding requires an active compute pass");
+    if (slot_index >= kMaxComputeStorageSlots) {
+        throw std::invalid_argument("Vulkan compute storage slot is out of range");
+    }
+    auto& resource = GetTextureResource(texture);
+    if (!(resource.usage & vk::ImageUsageFlagBits::eStorage)) {
+        throw std::invalid_argument("Vulkan compute storage binding requires a storage image");
+    }
+    // The shared HLSL declares float2/float4 storage images, and only the two
+    // formats GenerateTextureForWrite can produce carry the needed view type.
+    if (resource.format != vk::Format::eR32G32B32A32Sfloat &&
+        resource.format != vk::Format::eR32G32Sfloat) {
+        throw std::invalid_argument("Vulkan compute storage image is not a supported float format");
+    }
+    (void)access;  // a storage image is readable and writable in Vulkan; the
+                   // mode matters to the OpenGL path, not to the view here.
+    m_computeSlots[slot_index] = texture.handler;
+    m_computeStaged = true;
+    if (!m_computeOutput) m_computeOutput = texture.handler;
+}
+
+void VulkanGraphicsManager::BarrierCompute() {
+    if (!m_computeActive || !m_computeStaged) {
+        throw std::logic_error("Vulkan stage barrier requires a staged compute region");
+    }
+    m_computeBarrierPending = true;
 }
 
 void VulkanGraphicsManager::Dispatch(const uint32_t width, const uint32_t height,
@@ -273,39 +307,99 @@ void VulkanGraphicsManager::Dispatch(const uint32_t width, const uint32_t height
         !m_computeOutput) {
         throw std::logic_error("Vulkan dispatch requires an active pass, live pipeline, and storage output");
     }
-    auto& output = m_ownedTextures.at(m_computeOutput)->texture;
-    if (width != 512 || height != 512 || depth != 1 ||
-        output.width != width || output.height != height) {
-        throw std::invalid_argument("Shared BRDF dispatch requires exactly a 512-by-512 output");
+    std::array<TextureHandler, kMaxComputeStorageSlots> bound{};
+    uint32_t boundCount = 0;
+    for (uint32_t slot = 0; slot < kMaxComputeStorageSlots; ++slot) {
+        bound[slot] = m_computeSlots[slot];
+        if (bound[slot]) ++boundCount;
     }
     const auto limits = m_rhi.GetPhysicalDevice().getProperties().limits;
-    if (width > limits.maxComputeWorkGroupCount[0] ||
-        height > limits.maxComputeWorkGroupCount[1]) {
-        throw std::runtime_error("Vulkan device cannot dispatch the shared BRDF workgroup grid");
+    if (m_computeStaged) {
+        // Staged region: a grid that exists and fits the device is enough. The
+        // equality rule that protects the legacy BRDF write (dispatch must
+        // match the bound output) cannot be applied here because the backend
+        // does not know a pipeline's thread group size; the extent-versus-image
+        // check lives on the shared side, in ValidateComputeStages.
+        if (!boundCount) {
+            throw std::logic_error("Vulkan staged dispatch has no bound storage image");
+        }
+        if (!width || !height || !depth) {
+            throw std::invalid_argument("Vulkan staged dispatch needs a non-empty workgroup grid");
+        }
+        if (width > limits.maxComputeWorkGroupCount[0] ||
+            height > limits.maxComputeWorkGroupCount[1] ||
+            depth > limits.maxComputeWorkGroupCount[2]) {
+            throw std::runtime_error("Vulkan device cannot dispatch the staged workgroup grid");
+        }
+    } else {
+        auto& output = m_ownedTextures.at(m_computeOutput)->texture;
+        if (width != 512 || height != 512 || depth != 1 ||
+            output.width != width || output.height != height) {
+            throw std::invalid_argument("Shared BRDF dispatch requires exactly a 512-by-512 output");
+        }
+        if (width > limits.maxComputeWorkGroupCount[0] ||
+            height > limits.maxComputeWorkGroupCount[1]) {
+            throw std::runtime_error("Vulkan device cannot dispatch the shared BRDF workgroup grid");
+        }
     }
     const auto device = m_rhi.GetDevice();
     const std::array sizes{
         vk::DescriptorPoolSize(vk::DescriptorType::eUniformBufferDynamic, 4),
         vk::DescriptorPoolSize(vk::DescriptorType::eSampledImage, 12),
         vk::DescriptorPoolSize(vk::DescriptorType::eSampler, 2),
-        vk::DescriptorPoolSize(vk::DescriptorType::eStorageImage, 1)};
+        vk::DescriptorPoolSize(vk::DescriptorType::eStorageImage, kMaxComputeStorageSlots)};
     const auto pool = device.createDescriptorPoolUnique({{}, 1, sizes});
     const auto set = device.allocateDescriptorSets(
         {*pool, *m_computePipeline->descriptorSetLayout}).front();
-    const vk::DescriptorImageInfo image({}, output.descriptor, vk::ImageLayout::eGeneral);
-    device.updateDescriptorSets(vk::WriteDescriptorSet(set,
-        VulkanShaderBindings::kStorageImageBase, 0, 1,
-        vk::DescriptorType::eStorageImage, &image), {});
+    std::array<vk::DescriptorImageInfo, kMaxComputeStorageSlots> infos{};
+    std::vector<vk::WriteDescriptorSet> writes;
+    for (uint32_t slot = 0; slot < kMaxComputeStorageSlots; ++slot) {
+        if (!bound[slot]) continue;
+        auto& image = m_ownedTextures.at(bound[slot])->texture;
+        infos[slot] = vk::DescriptorImageInfo({}, image.descriptor, vk::ImageLayout::eGeneral);
+        writes.push_back(vk::WriteDescriptorSet(set,
+            VulkanShaderBindings::kStorageImageBase + slot, 0, 1,
+            vk::DescriptorType::eStorageImage, &infos[slot]));
+    }
+    device.updateDescriptorSets(writes, {});
+    const bool staged = m_computeStaged;
+    const bool barrierPending = m_computeBarrierPending;
     m_rhi.ExecuteCommands([&](vk::CommandBuffer command) {
         const vk::ImageSubresourceRange range(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1);
-        m_rhi.TransitionTexture(command, output, range, vk::ImageLayout::eGeneral);
+        for (uint32_t slot = 0; slot < kMaxComputeStorageSlots; ++slot) {
+            if (!bound[slot]) continue;
+            // Storage images stay in eGeneral for the whole region so a later
+            // stage can read what an earlier one wrote. TransitionTexture skips
+            // a subresource that is already in the requested layout.
+            m_rhi.TransitionTexture(command, m_ownedTextures.at(bound[slot])->texture, range,
+                                    vk::ImageLayout::eGeneral);
+        }
+        if (staged && barrierPending) {
+            // Publishes the previous stage's writes before this stage reads
+            // them. Same-stage ordering inside one dispatch needs no barrier.
+            std::vector<vk::ImageMemoryBarrier> barriers;
+            for (uint32_t slot = 0; slot < kMaxComputeStorageSlots; ++slot) {
+                if (!bound[slot]) continue;
+                auto& image = m_ownedTextures.at(bound[slot])->texture;
+                barriers.push_back(vk::ImageMemoryBarrier(
+                    vk::AccessFlagBits::eShaderWrite, vk::AccessFlagBits::eShaderRead,
+                    vk::ImageLayout::eGeneral, vk::ImageLayout::eGeneral,
+                    VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, image.image, range));
+            }
+            command.pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader,
+                                    vk::PipelineStageFlagBits::eComputeShader, {}, {}, {}, barriers);
+        }
         command.bindPipeline(vk::PipelineBindPoint::eCompute, *m_computePipeline->pipelineState);
         const std::array<uint32_t, 4> offsets{};
         command.bindDescriptorSets(vk::PipelineBindPoint::eCompute,
             *m_computePipeline->pipelineLayout, 0, set, offsets);
         command.dispatch(width, height, depth);
-        m_rhi.TransitionTexture(command, output, range, vk::ImageLayout::eShaderReadOnlyOptimal);
+        if (!staged) {
+            m_rhi.TransitionTexture(command, m_ownedTextures.at(m_computeOutput)->texture,
+                                    range, vk::ImageLayout::eShaderReadOnlyOptimal);
+        }
     });
+    m_computeBarrierPending = false;
 }
 
 std::vector<uint8_t> VulkanGraphicsManager::ReadTexture(const TextureBase& texture) {
@@ -318,12 +412,31 @@ void VulkanGraphicsManager::BeginCompute() {
     }
     m_computePipeline.reset();
     m_computeOutput = 0;
+    m_computeStaged = false;
+    m_computeBarrierPending = false;
+    m_computeSlots.fill(0);
     m_computeActive = true;
 }
 
 void VulkanGraphicsManager::EndCompute() {
     if (!m_computeActive) throw std::logic_error("No Vulkan compute pass is active");
+    if (m_computeStaged) {
+        // A staged region leaves its images in eGeneral between stages, so the
+        // hand-back to shader-read happens once, here, for every bound slot.
+        // The legacy path already returned its single output inside Dispatch.
+        const vk::ImageSubresourceRange range(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1);
+        m_rhi.ExecuteCommands([&](vk::CommandBuffer command) {
+            for (const auto handler : m_computeSlots) {
+                if (!handler) continue;
+                m_rhi.TransitionTexture(command, m_ownedTextures.at(handler)->texture, range,
+                                        vk::ImageLayout::eShaderReadOnlyOptimal);
+            }
+        });
+    }
     m_computePipeline.reset();
     m_computeOutput = 0;
+    m_computeStaged = false;
+    m_computeBarrierPending = false;
+    m_computeSlots.fill(0);
     m_computeActive = false;
 }

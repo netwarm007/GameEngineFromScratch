@@ -56,6 +56,15 @@ class VulkanGraphicsManager : public GraphicsManager {
 
     void BindTextureForWrite(Texture2D& texture, const uint32_t slot_index) final;
 
+    // K-39 P1.2: this backend runs staged compute regions. A region becomes
+    // staged as soon as a binding arrives through BindTextureForAccess, which
+    // is what lets the legacy BRDF path keep its exact-size single-slot
+    // contract untouched (see Dispatch).
+    bool SupportsComputeStages() const final { return true; }
+    void BindTextureForAccess(Texture2D& texture, const uint32_t slot_index,
+                              const ComputeAccess access) final;
+    void BarrierCompute() final;
+
     void Dispatch(const uint32_t width, const uint32_t height,
                   const uint32_t depth) final;
 
@@ -108,6 +117,13 @@ class VulkanGraphicsManager : public GraphicsManager {
     bool m_computeActive = false;
     std::shared_ptr<VulkanPipelineState> m_computePipeline;
     TextureHandler m_computeOutput = 0;
+
+    // Staged-region state: which image sits on which storage slot, whether the
+    // open region was entered through the staged API, and whether a stage
+    // barrier still has to be recorded before the next dispatch.
+    bool m_computeStaged = false;
+    bool m_computeBarrierPending = false;
+    std::array<TextureHandler, kMaxComputeStorageSlots> m_computeSlots{};
 
     struct BufferResource {
         vk::UniqueDeviceMemory memory;

@@ -8,6 +8,7 @@
 
 #include "AssetLoader.hpp"
 #include "BrdfReference.hpp"
+#include "ComputeStructure.hpp"
 #include "Vulkan/VulkanShaderBindings.hpp"
 
 namespace {
@@ -40,7 +41,9 @@ struct Descriptors {
             vk::DescriptorPoolSize(vk::DescriptorType::eUniformBufferDynamic, 4),
             vk::DescriptorPoolSize(vk::DescriptorType::eSampledImage, 12),
             vk::DescriptorPoolSize(vk::DescriptorType::eSampler, 2),
-            vk::DescriptorPoolSize(vk::DescriptorType::eStorageImage, 1)};
+            // Compute layouts carry the full storage-slot range (K-39 P1.2),
+            // so a set allocated from one needs that many pool entries.
+            vk::DescriptorPoolSize(vk::DescriptorType::eStorageImage, kMaxComputeStorageSlots)};
         pool = device.createDescriptorPoolUnique({{}, 1, sizes});
         const auto layout = *state.descriptorSetLayout;
         set = device.allocateDescriptorSets({*pool, layout}).front();
