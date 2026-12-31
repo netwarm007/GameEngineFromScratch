@@ -267,6 +267,25 @@ void TestValidation() {
     Expect(!ValidateComputeStages({buffered}).empty(),
            "a buffer size inconsistent with stride and count is rejected");
     params.size = 16 * 4;
+    // Review item (K-39 P1.3, PM #166): the stride*count product must not wrap.
+    // These fields are all uint32, so a 32-bit multiply folds 4 * 0x40000001 back
+    // to 4; the descriptor would then look self-consistent while declaring over a
+    // billion elements, and the UAV binding would write past the allocation.
+    ComputeBuffer wrapped;
+    wrapped.handle = 3;
+    wrapped.stride = 4;
+    wrapped.count = 0x40000001u;
+    wrapped.size = 4;
+    ComputeStage wrapping;
+    wrapping.pipelineStateName = "E2";
+    wrapping.extent = {{7, 3, 1}};
+    wrapping.bindings.push_back({nullptr, &wrapped, 4, ComputeAccess::WriteOnly});
+    Expect(!ValidateComputeStages({wrapping}).empty(),
+           "a stride/count product that wraps in 32 bits is rejected");
+    // The same descriptor with the honest 64-bit product is fine.
+    wrapped.count = 1;
+    Expect(ValidateComputeStages({wrapping}).empty(),
+           "a small buffer that cannot overflow is accepted");
     // The pass-wide slot table also refuses one buffer on two slots, so this
     // coexistence case must use a second buffer: slot 3 holds a different
     // resource than slot 0, next to a texture on slot 2.

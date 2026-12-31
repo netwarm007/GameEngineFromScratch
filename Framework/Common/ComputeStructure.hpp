@@ -28,9 +28,12 @@ constexpr uint32_t kMaxComputeThreadGroupThreads = 1024;
 // only ever rejects a grid that no supported device could launch.
 constexpr uint32_t kMaxComputeGroupsX = 65535u;
 constexpr uint32_t kMaxComputeGroupsYZ = 65535u;
-// Upper bound for one engine-owned storage buffer. Chosen well below any
-// device limit so a bad size fails in the shared contract instead of inside a
-// backend allocation.
+// Upper bound for one engine-owned storage buffer. This is an engine-side ceiling
+// that makes a nonsensical size fail in the shared contract instead of inside a
+// backend allocation; it is NOT a promise that every device accepts 64 MB.
+// Vulkan's conformant minimum for maxStorageBufferRange is only 131072 bytes, so
+// a backend that can query the device must clamp per allocation the same way the
+// dispatch limits are checked per dispatch (recorded as an open item).
 constexpr uint32_t kMaxComputeBufferBytes = 64u * 1024u * 1024u;
 
 // Access a stage performs on a storage binding. WriteOnly mirrors the legacy
@@ -73,8 +76,14 @@ struct ComputeBuffer {
     std::uint32_t size = 0;
 
     bool Valid() const {
+        // The product must be computed in 64 bits. stride, count and size are all
+        // uint32, so `size == stride * count` in 32-bit arithmetic wraps: with
+        // stride=4, count=0x40000001, size=4 the product folds back to 4 and the
+        // descriptor would pass the contract while claiming 1,073,741,829 elements,
+        // which the D3D12 UAV then writes past the allocation (PM #166 review).
+        const uint64_t bytes = static_cast<uint64_t>(stride) * count;
         return handle && stride >= 4 && (stride % 4) == 0 && count &&
-               size == stride * count && size <= kMaxComputeBufferBytes;
+               bytes == size && bytes <= kMaxComputeBufferBytes;
     }
 };
 
