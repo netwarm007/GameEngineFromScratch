@@ -1,11 +1,13 @@
 # K-49 — shared tone map and exposure (design)
 
-Status: proposed, no code in this change. Purpose: settle one tone curve and one
+Status: design reviewed at the content level (2026-12-31) and open for user final review; no code
+in this change. Rulings from that pass are recorded in §7. Purpose: settle one tone curve and one
 exposure value for the whole renderer, because every HDR brightness claim in the
 open work (K-40 sky/interior conclusions, K-44 §9 overbright analysis, K-45's
 `K45.0b`, K-39 P3 water shading) is currently unmeasurable while two curves
 disagree. K-44 tracked this as evidence item **E10**; this document is where the
-"who owns E10" question that K-44 §12-3 and K-45 left open gets answered.
+"who owns E10" question that K-44 §12-3 and K-45 left open gets answered — §7
+ruling 2 settles it as K-49's.
 
 ## 1. What the code does today
 
@@ -90,8 +92,9 @@ by measurement, not taste:
   with no new constants beyond `w`.
 - **A2 exponential with real exposure** — keeps the current sky/basic look and darkens PBR.
 
-A1 is the smaller visual diff against existing CI screenshots, because PBR covers more pixels
-than sky; but that is a prediction, so §5 measures both before anything merges.
+A1 is predicted to be the smaller visual diff against existing CI screenshots, because PBR covers
+more pixels than sky — a prediction only, so §5 measures both and §7 records that the choice is
+made from that data rather than from this recommendation.
 
 ### B. Move tone map and gamma into a single post pass — correct target, not now
 
@@ -160,28 +163,37 @@ must be verified on all enabled platforms in CI, not locally.
 | slice | content | evidence | depends on |
 | --- | --- | --- | --- |
 | S1 | `exposure` in `PerFrameConstants` (default 1.0) + shared `tonemap()` wrapper that keeps each site's current curve selected through an explicit parameter | ABI green on 3 platforms; §5.1 numeric tests; screenshots bit-comparable to master | nothing |
-| S2 | all four sites switched to the single measured curve (A1 or A2) | §5.2 parity numbers; baseline note per revision | S1 + curve ruling |
-| S3 | scene/config-level exposure control, `WaterDescriptor` sea-exposure consumer, `.hdr EXPOSURE=` honoured or explicitly dropped | K-40 §①③ conclusions re-verified under a known exposure | S2 + K-39 P0 |
+| S2 | all four sites switched to a single curve, **A1 or A2 chosen from the S1 measurements** | §5.2 parity numbers for *both* candidates plus the current-state baseline; baseline note per revision | S1 measured data; the curve is then locked at S2 kickoff |
+| S3 | scene-level exposure value consumed through the K-39 P0 `WaterDescriptor` sea-exposure field | K-40 §①③ conclusions re-verified under a known exposure | S2 + K-39 P0 |
 
 S1 is deliberately behaviour-preserving so the risky part (the curve switch) lands alone.
 
-## 7. Decisions requested
+## 7. Rulings recorded (2026-12-31, review pass)
 
-1. Curve for S2: **A1 extended Reinhard (recommended)** or A2 exponential-with-exposure —
-   S1 can proceed without this; S2 cannot.
-2. Ownership: confirm E10 belongs to K-49 (this card), so K-45's `K45.0b` and K-40's HDR
-   items can drop their own prerequisite rows and consume instead.
-3. Whether a Viewer exposure control is in scope for S3 or stays a scene-only value.
-4. Whether honouring `EXPOSURE=` from `.hdr` is wanted (S3) or the metadata should stay ignored
-   so authored radiance remains the single source of truth.
+1. **The S2 curve is not decided here and not decided now.** S1 exists precisely to produce the
+   comparable baseline; picking A1 or A2 before that would be using a recommendation as a
+   conclusion. S2 must arrive with the measured numbers for both candidates under §5.2 and the
+   curve is locked at S2 kickoff.
+2. **E10 ownership is K-49's** (governance call). K-45's `K45.0b` and K-40's HDR items become
+   consumers of this card instead of carrying their own prerequisite rows.
+3. **A Viewer exposure control is out of scope for this card.** The value stays scene-level only;
+   interactive control belongs to the viewer-experience line as its own card. This document must
+   not grow the feature surface while it is a design card.
+4. **`EXPOSURE=` in Radiance headers stays unread for now.** The author-side source of truth is the
+   scene/config value; honouring file metadata would create a second one, so it needs its own
+   ruling after §5 has numbers. Until then the risk is only recorded, in §8.
 
 ## 8. Known limitations and follow-ups
 
 - No HDR render target and no post pass until B; tone map and gamma stay per-fragment, so any
   future bloom/auto-exposure work still needs B first.
-- No auto-exposure or histogram; the value is static per scene until S3 adds an override.
+- No auto-exposure or histogram; the value is static per scene until S3 adds a scene-level override.
 - No per-material tone-map override; emission-heavy materials will still need B.
-- `EXPOSURE=` in Radiance headers remains unread through S1-S2.
+- `EXPOSURE=` in Radiance headers remains unread. Two candidate truth sources (file metadata vs
+  scene value) therefore coexist in authored content today, and nothing resolves the conflict;
+  a later ruling has to pick one rather than layer a second read path on top.
+- No interactive exposure control by design (ruling 3), so any user-facing adjustment needs the
+  viewer-experience line to take it.
 - K-40's earlier HDR/over-bright conclusions predate this card and must be re-read as
   curve-dependent until S2 lands; K-44 §9's overbright mechanisms are not falsified by this
   document, only made measurable.
