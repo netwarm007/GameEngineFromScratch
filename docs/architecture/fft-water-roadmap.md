@@ -38,6 +38,8 @@ plus a D3D12 binding only — no shared HLSL stage has written a storage buffer 
 a device yet, and Vulkan/OpenGL still accept texture slots alone. P2's first
 deliverable is therefore that missing device evidence (its FFT stage writes a
 `RWStructuredBuffer`), and its completion claim is not valid until that lands.
+That same first buffer-allocation change must also land the `CreateStorageBuffer`
+duplicate-handle check; it is an acceptance condition of the P2 PR, not a later item.
 P3 needs P2; P5
 requires the P3 baseline and does not wait on optional P4 features. Derive
 backend shaders from shared HLSL sources. If a backend cannot run the
@@ -122,9 +124,10 @@ Open, in order:
   query the device has to clamp per allocation the way dispatch limits are checked
   per dispatch. Slot aliasing now compares a buffer by its device `handle` rather
   than by the wrapper object's address (two objects naming one handle are one
-  resource), but `CreateStorageBuffer` still does not reject a handle it has
-  already issued, so handle reuse inside one pass remains a backend-side question
-  for the P2 increment that owns the allocation path on a device.
+  resource). What remains open is handle issuance: **P2's first real buffer
+  allocation PR must land the `CreateStorageBuffer` duplicate-handle check in the
+  same change, or that PR does not pass** (PM 12-31 binding, so this is a dated
+  acceptance condition and not a "later").
 - Dispatch group limits are now the conservative 65535 on every axis, because a
   conformant Vulkan device may legally report no more than that; backends that can
   query the device tighten or relax it per dispatch (Vulkan checks
