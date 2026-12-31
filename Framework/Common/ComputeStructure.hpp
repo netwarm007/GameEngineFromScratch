@@ -125,7 +125,17 @@ inline std::string ValidateComputeStages(const std::vector<ComputeStage>& stages
     }
     std::array<ComputeStorageType, kMaxComputeStorageSlots> slotTypes{};
     std::array<bool, kMaxComputeStorageSlots> slotTaken{};
-    std::array<const void*, kMaxComputeStorageSlots> slotResource{};
+    // A storage slot is claimed by a resource identity. For a texture that is the
+    // Texture2D itself (one object, one handler); for a buffer the device-level
+    // identity is its handle, because the same handle wrapped in a second
+    // ComputeBuffer object is still the same resource and would still get two UAVs
+    // (PM #166 review, requirement two).
+    struct SlotIdentity {
+        const void* object = nullptr;
+        std::uint64_t handle = 0;
+        bool byHandle = false;
+    };
+    std::array<SlotIdentity, kMaxComputeStorageSlots> slotResource{};
     for (size_t index = 0; index < stages.size(); ++index) {
         const auto& stage = stages[index];
         const std::string at = "stage " + std::to_string(index) + ": ";
@@ -178,20 +188,26 @@ inline std::string ValidateComputeStages(const std::vector<ComputeStage>& stages
             // One resource may not sit on two slots of the same pass: both
             // backends would build two UAVs for it, so the last writer wins and
             // no layer states that. A ping-pong chain uses distinct resources.
+            SlotIdentity here;
+            here.object = binding.texture
+                ? static_cast<const void*>(binding.texture)
+                : static_cast<const void*>(binding.buffer);
+            here.byHandle = !binding.texture;
+            here.handle = binding.buffer ? binding.buffer->handle : 0;
             for (uint32_t prior = 0; prior < kMaxComputeStorageSlots; ++prior) {
-                if (prior == binding.slot || !slotResource[prior]) continue;
-                const bool same = binding.texture
-                    ? (slotResource[prior] == static_cast<const void*>(binding.texture))
-                    : (slotResource[prior] == static_cast<const void*>(binding.buffer));
+                const auto& prev = slotResource[prior];
+                if (prior == binding.slot || !prev.object) continue;
+                const bool same = (here.byHandle && prev.byHandle &&
+                                   here.handle && prev.handle)
+                    ? (prev.handle == here.handle)
+                    : (prev.object == here.object);
                 if (same) {
                     return at + "binds the same resource to slots " +
                            std::to_string(prior) + " and " +
                            std::to_string(binding.slot);
                 }
             }
-            slotResource[binding.slot] = binding.texture
-                ? static_cast<const void*>(binding.texture)
-                : static_cast<const void*>(binding.buffer);
+            slotResource[binding.slot] = here;
             if (binding.buffer) {
                 if (!binding.buffer->Valid()) {
                     return at + "buffer on slot " + std::to_string(binding.slot) +

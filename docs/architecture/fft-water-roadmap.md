@@ -116,16 +116,15 @@ Open, in order:
   first GPU evidence arrives with the FFT stage shaders (P2) rather than being
   claimed here. Vulkan and OpenGL accept texture slots only; a buffer binding
   reaches them in their own increments.
-- Two bound-follow-ups the P1.3 review raised and this revision records rather
-  than papers over. The buffer byte ceiling is an **engine-side** bound, not a
-  device guarantee: a conformant Vulkan device may report `maxStorageBufferRange`
-  as low as 131072 bytes, so the backend that can query the device has to clamp
-  per allocation the way dispatch limits are checked per dispatch. And slot
-  aliasing is detected by resource **object identity**, whereas the device-level
-  identity of a buffer is its `handle` — two descriptors naming the same handle
-  pass the slot check today, and `CreateStorageBuffer` does not reject a handle it
-  has already issued. Both belong with the P2 increment that owns the allocation
-  path on a device.
+- Two bound-follow-ups the P1.3 review raised. The buffer byte ceiling is an
+  **engine-side** bound, not a device guarantee: a conformant Vulkan device may
+  report `maxStorageBufferRange` as low as 131072 bytes, so the backend that can
+  query the device has to clamp per allocation the way dispatch limits are checked
+  per dispatch. Slot aliasing now compares a buffer by its device `handle` rather
+  than by the wrapper object's address (two objects naming one handle are one
+  resource), but `CreateStorageBuffer` still does not reject a handle it has
+  already issued, so handle reuse inside one pass remains a backend-side question
+  for the P2 increment that owns the allocation path on a device.
 - Dispatch group limits are now the conservative 65535 on every axis, because a
   conformant Vulkan device may legally report no more than that; backends that can
   query the device tighten or relax it per dispatch (Vulkan checks

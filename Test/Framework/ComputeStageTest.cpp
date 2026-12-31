@@ -307,6 +307,24 @@ void TestValidation() {
     aliased2.bindings.push_back({nullptr, &params, 1, ComputeAccess::WriteOnly});
     Expect(!ValidateComputeStages({buffered, aliased2}).empty(),
            "the same buffer may not sit on two slots across stages");
+    // Review requirement two (PM #166): for a buffer the identity is its device
+    // handle, not the wrapper object, because TrackComputeResource de-duplicates
+    // by resource. The same handle inside a second ComputeBuffer must still be
+    // refused, while a genuinely different handle must stay legal.
+    ComputeBuffer twin;
+    twin.stride = 16;
+    twin.count = 4;
+    twin.size = 64;
+    twin.handle = 1;  // same handle as `params`, different object
+    ComputeStage aliased3;
+    aliased3.pipelineStateName = "F3";
+    aliased3.extent = {{7, 3, 1}};
+    aliased3.bindings.push_back({nullptr, &twin, 1, ComputeAccess::WriteOnly});
+    Expect(!ValidateComputeStages({buffered, aliased3}).empty(),
+           "the same handle behind two buffer objects is still an alias");
+    twin.handle = 9;  // a genuinely different resource now
+    Expect(ValidateComputeStages({buffered, aliased3}).empty(),
+           "distinct handles are distinct resources");
     ComputeStage swappedKind;
     swappedKind.pipelineStateName = "G";
     swappedKind.extent = {{7, 3, 1}};
