@@ -1014,6 +1014,49 @@ requires retaining stable dependencies and the strict presentation contract;
 development MoltenVK evaluation requires separate version/source, capability
 evidence, dependency scope, validation plan, and authorization.
 
+### Checkpoint 6: staged compute regions (K-39 P1.2)
+
+Scope: the shared compute stage contract (see
+[fft-water-roadmap.md](fft-water-roadmap.md)) required Vulkan to accept several
+storage bindings, a non-512 dispatch grid and an explicit ordering point between
+two dispatches inside one compute region, while the BRDF integrator and every
+existing test expectation had to stay exactly as they were.
+
+Implementation, checked against the plan:
+
+- **Layout.** `VulkanPipelineStateManager` now declares the storage-image binding
+  with `arrayCount = kMaxComputeStorageSlots` **for compute pipelines only**
+  (`VulkanPipelineStateManager.cpp`). Graphics layouts, and therefore the graphics
+  descriptor pools in `VulkanGraphicsRendering.cpp` and the material-copy set, are
+  unchanged — that is why no existing pool sizing needed revisiting. Deviation from
+  the plan's original single-binding layout is deliberate: a staged region cannot be
+  expressed through one binding, and widening graphics layouts as well would have
+  grown every per-frame set for no consumer.
+- **Region modes.** `VulkanGraphicsManager` keeps two paths. The legacy path
+  (`BindTextureForWrite`) retains the exact `512×512×1`-and-output-equal rejection
+  that `VulkanGraphicsTest` asserts, so the BRDF contract cannot silently drift. A
+  region becomes staged only when a binding arrives through
+  `BindTextureForAccess`; that is the marker, chosen instead of a new begin/end API
+  pair so the shared interface added in P1.1 stays byte-identical.
+- **Lifetime.** Bound images are transitioned to `GENERAL` on dispatch (the helper
+  skips subresources already in the target layout, so a second stage re-binding the
+  same image records no redundant barrier), the stage barrier is a compute-to-compute
+  `vkCmdPipelineBarrier` over the bound set recorded before the following dispatch,
+  and the hand-back to `SHADER_READ_ONLY_OPTIMAL` happens once, in `EndCompute`, for
+  every slot rather than per dispatch.
+- **Validation split.** The backend cannot know a pipeline's thread-group size, so it
+  does not try to relate grid to texels. It checks that a staged grid is non-zero and
+  within `maxComputeWorkGroupCount`, and that at least one storage image is bound;
+  extent-versus-image is enforced on the shared side by `ValidateComputeStages`, which
+  runs before any backend is asked. Deviation noted because the plan's compute
+  checkpoints previously encoded the size rule in the backend.
+- **Tests.** `VulkanGraphicsTest` gained `CheckStagedCompute`: a 64×64 float4 output
+  bound on slot 0 plus a second image on slot 1, an empty-grid rejection, dispatches
+  of 8×8 and then 4×4 with a barrier between them, and numeric verification of the
+  written texels against the existing independent CPU reference.
+  `VulkanPipelineTest`'s descriptor pool now reserves the storage-slot range, which the
+  widened compute layout requires.
+
 ## Known limitations and follow-ups
 
 - **Checkpoint 5:** Application-level Vulkan initialization-failure coverage

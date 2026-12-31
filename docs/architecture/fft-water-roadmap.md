@@ -69,19 +69,32 @@ Landed:
   resource states so re-binding a resource does not replay a stale transition,
   a per-region UAV barrier between stages, and a return of every touched
   resource to COMMON on close.
+- Vulkan: a staged region is entered by binding through `BindTextureForAccess`,
+  which is what keeps the legacy BRDF path on its exact 512×512 single-slot
+  contract. Compute descriptor-set layouts now declare the whole storage slot
+  range (graphics layouts are unchanged), bound images stay in `GENERAL` for the
+  region, `BarrierCompute` records a compute-to-compute barrier before the next
+  dispatch, and `EndCompute` hands every touched image back to `SHADER_READ_ONLY`
+  in one step. A staged grid may be any non-zero size that fits
+  `maxComputeWorkGroupCount`, so a stage is no longer tied to the LUT's 512.
 - Tests: `ComputeStageTest` (fast, headless) checks the contract, the call
   order, the unsupported-backend report and that the BRDF pass still issues
   exactly its legacy sequence; `TEST_D3d12Compute` runs a two-stage float4 pass
-  over a 7×3 extent with repeated regions and reads the result back.
+  over a 7×3 extent with repeated regions and reads the result back;
+  `VulkanGraphicsTest` now runs a staged region over a 64×64 float4 image with a
+  second slot bound, an empty-grid rejection, two dispatches (8×8 then 4×4) and a
+  barrier between them, and verifies the written texels against the same
+  independent CPU reference the BRDF check uses.
 
 Open, in order:
 
-- Vulkan and OpenGL still accept only the single write-only slot at the BRDF
-  dimensions, and Metal has no staged path. All three report
-  `SupportsComputeStages() == false`, so `DispatchStages` throws instead of
-  silently under-dispatching. Each backend needs its own increment before P2
-  can claim cross-backend parity, and the Vulkan one must also relax the
-  hardcoded 512×512 rejection to "matches the bound storage resource".
+- OpenGL and Metal report `SupportsComputeStages() == false`, so
+  `DispatchStages` throws there instead of silently under-dispatching. Each
+  needs its own increment before P2 can claim cross-backend parity.
+- Vulkan's staged path binds storage images only. A stage whose second slot is
+  not addressed by that program is exercised by the current test, but a real
+  two-program pipeline (producer and consumer as separate shaders) still needs
+  its shaders in the Vulkan build list.
 - Storage is texture-only. A structured or typed buffer binding, its CPU-side
   initialization and its readback are not part of the shared surface yet;
   a per-stage constant/parameter block is likewise still absent, so a stage
