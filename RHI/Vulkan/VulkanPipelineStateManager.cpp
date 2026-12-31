@@ -203,7 +203,7 @@ bool VulkanPipelineStateManager::InitializePipelineState(
         state->stagedDescriptorSetLayout =
             device.createDescriptorSetLayoutUnique({{}, multiBindings});
         state->stagedPipelineLayout = device.createPipelineLayoutUnique(
-            {}, *state->stagedDescriptorSetLayout);
+            {{}, *state->stagedDescriptorSetLayout});
         state->stagedPipelineState = device.createComputePipelineUnique(
             {}, vk::ComputePipelineCreateInfo({}, stages.front(), *state->stagedPipelineLayout)).value;
     }

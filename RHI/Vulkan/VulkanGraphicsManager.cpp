@@ -323,6 +323,13 @@ void VulkanGraphicsManager::Dispatch(const uint32_t width, const uint32_t height
         if (!boundCount) {
             throw std::logic_error("Vulkan staged dispatch has no bound storage image");
         }
+        if (boundCount == 1 && !bound[0]) {
+            // One slot only can reuse the original layout, and that layout's
+            // single binding is slot zero; a lone slot above zero needs the
+            // staged layout so the descriptor lands where the shader reads it.
+            throw std::invalid_argument(
+                "A single-slot Vulkan staged region must bind slot zero");
+        }
         if (!width || !height || !depth) {
             throw std::invalid_argument("Vulkan staged dispatch needs a non-empty workgroup grid");
         }
