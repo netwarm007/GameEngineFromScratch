@@ -109,6 +109,16 @@ void RhiSwitchController::ProcessFrameBoundary() {
         m_HasSwitchFailure = true;
         m_SwitchFailureMsg = m_LastError;
         std::cerr << "RHI switch: " << m_LastError << "; exiting orderly\n";
+#if defined(HAS_VULKAN)
+        // D53: an unsettled switch onto Vulkan is the K-37 empty-window
+        // deadlock shape. Dump the driver/ICD view (layers, physical devices)
+        // into the switch log so field runs attribute the stall without a
+        // manual enumeration pass. Diagnostics only: the failure decision and
+        // the recovery ladder are unchanged.
+        if (m_Composition.backend == RhiBackend::Vulkan) {
+            std::cerr << ProbeVulkanSwitchDiagnostics() << std::endl;
+        }
+#endif
         return;
     }
 
