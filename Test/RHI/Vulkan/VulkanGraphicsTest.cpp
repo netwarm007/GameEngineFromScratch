@@ -128,18 +128,19 @@ void CheckStagedCompute(TestGraphics& graphics,
     graphics.BindTextureForAccess(secondary, 1, ComputeAccess::WriteOnly);
     Reject<std::invalid_argument>([&] { graphics.Dispatch(0, 1, 1); },
                                   "Vulkan staged dispatch accepted an empty grid");
-    graphics.Dispatch(8, 8, 1);
+    // Full coverage first, then a smaller second grid that rewrites a corner.
+    // Sample coordinates stay at 32 and above: the BRDF integrand is steep near
+    // the origin, and the existing 512 check deliberately avoids that corner.
+    graphics.Dispatch(64, 64, 1);
     graphics.BarrierCompute();
-    graphics.Dispatch(4, 4, 1);
+    graphics.Dispatch(48, 48, 1);
     graphics.EndCompute();
 
     const auto bytes = graphics.ReadTexture(source);
     Require(bytes.size() == 64 * 64 * 4 * sizeof(float),
             "Staged compute readback does not match the 64-by-64 float4 output");
-    // Samples outside the second grid prove stage one landed; samples inside it
-    // prove the second dispatch ran after the barrier. Distinct messages, so a
-    // failure says which stage broke.
-    for (const auto& spot : {std::array<uint32_t, 2>{7, 7}, {5, 2}, {4, 6}}) {
+    // Outside the second grid: only stage one can have written these.
+    for (const auto& spot : {std::array<uint32_t, 2>{60, 55}, {55, 60}, {63, 63}}) {
         const auto reference = VulkanTest::ReferenceBrdf(spot[0], spot[1]);
         std::array<float, 4> pixel{};
         std::memcpy(pixel.data(),
@@ -150,7 +151,8 @@ void CheckStagedCompute(TestGraphics& graphics,
                     "Staged compute stage one did not produce the CPU reference output");
         }
     }
-    for (const auto& spot : {std::array<uint32_t, 2>{0, 0}, {3, 3}, {1, 2}}) {
+    // Inside the second grid: these were overwritten after the barrier.
+    for (const auto& spot : {std::array<uint32_t, 2>{35, 40}, {44, 32}, {47, 46}}) {
         const auto reference = VulkanTest::ReferenceBrdf(spot[0], spot[1]);
         std::array<float, 4> pixel{};
         std::memcpy(pixel.data(),
