@@ -343,19 +343,33 @@ void VulkanGraphicsManager::Dispatch(const uint32_t width, const uint32_t height
         }
     }
     const auto device = m_rhi.GetDevice();
+    // More than one bound slot needs the multi-slot layout; a single-slot
+    // staged region keeps the original layout so nothing about the existing
+    // one-image compute path changes shape.
+    const bool useMulti = m_computeStaged && boundCount > 1;
     const std::array sizes{
         vk::DescriptorPoolSize(vk::DescriptorType::eUniformBufferDynamic, 4),
         vk::DescriptorPoolSize(vk::DescriptorType::eSampledImage, 12),
         vk::DescriptorPoolSize(vk::DescriptorType::eSampler, 2),
-        vk::DescriptorPoolSize(vk::DescriptorType::eStorageImage, kMaxComputeStorageSlots)};
+        vk::DescriptorPoolSize(vk::DescriptorType::eStorageImage,
+                               useMulti ? kMaxComputeStorageSlots : 1u)};
     const auto pool = device.createDescriptorPoolUnique({{}, 1, sizes});
-    const auto set = device.allocateDescriptorSets(
-        {*pool, *m_computePipeline->descriptorSetLayout}).front();
+    const auto& setLayout = useMulti ? *m_computePipeline->stagedDescriptorSetLayout
+                                     : *m_computePipeline->descriptorSetLayout;
+    const auto set = device.allocateDescriptorSets({*pool, setLayout}).front();
     std::array<vk::DescriptorImageInfo, kMaxComputeStorageSlots> infos{};
     std::vector<vk::WriteDescriptorSet> writes;
+    TextureHandler filler = 0;
+    for (const auto handler : bound) {
+        if (handler) { filler = handler; break; }
+    }
     for (uint32_t slot = 0; slot < kMaxComputeStorageSlots; ++slot) {
-        if (!bound[slot]) continue;
-        auto& image = m_ownedTextures.at(bound[slot])->texture;
+        if (!useMulti && slot > 0) break;
+        // Every declared binding gets a real image: an unwritten one would be
+        // fine on desktop drivers but MoltenVK requires each bound buffer to
+        // exist, so unused slots are pointed at the first bound image.
+        const auto handler = bound[slot] ? bound[slot] : filler;
+        auto& image = m_ownedTextures.at(handler)->texture;
         infos[slot] = vk::DescriptorImageInfo({}, image.descriptor, vk::ImageLayout::eGeneral);
         writes.push_back(vk::WriteDescriptorSet(set,
             VulkanShaderBindings::kStorageImageBase + slot, 0, 1,
@@ -389,10 +403,15 @@ void VulkanGraphicsManager::Dispatch(const uint32_t width, const uint32_t height
             command.pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader,
                                     vk::PipelineStageFlagBits::eComputeShader, {}, {}, {}, barriers);
         }
-        command.bindPipeline(vk::PipelineBindPoint::eCompute, *m_computePipeline->pipelineState);
+        if (useMulti) {
+            command.bindPipeline(vk::PipelineBindPoint::eCompute, *m_computePipeline->stagedPipelineState);
+        } else {
+            command.bindPipeline(vk::PipelineBindPoint::eCompute, *m_computePipeline->pipelineState);
+        }
         const std::array<uint32_t, 4> offsets{};
-        command.bindDescriptorSets(vk::PipelineBindPoint::eCompute,
-            *m_computePipeline->pipelineLayout, 0, set, offsets);
+        const auto& bindLayout = useMulti ? *m_computePipeline->stagedPipelineLayout
+                                          : *m_computePipeline->pipelineLayout;
+        command.bindDescriptorSets(vk::PipelineBindPoint::eCompute, bindLayout, 0, set, offsets);
         command.dispatch(width, height, depth);
         if (!staged) {
             m_rhi.TransitionTexture(command, m_ownedTextures.at(m_computeOutput)->texture,

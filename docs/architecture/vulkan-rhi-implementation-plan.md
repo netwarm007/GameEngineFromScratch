@@ -1024,20 +1024,32 @@ existing test expectation had to stay exactly as they were.
 
 Implementation, checked against the plan:
 
-- **Layout.** `VulkanPipelineStateManager` now declares the storage-image binding
-  with `arrayCount = kMaxComputeStorageSlots` **for compute pipelines only**
-  (`VulkanPipelineStateManager.cpp`). Graphics layouts, and therefore the graphics
-  descriptor pools in `VulkanGraphicsRendering.cpp` and the material-copy set, are
-  unchanged — that is why no existing pool sizing needed revisiting. Deviation from
-  the plan's original single-binding layout is deliberate: a staged region cannot be
-  expressed through one binding, and widening graphics layouts as well would have
-  grown every per-frame set for no consumer.
+- **Layout.** `VulkanPipelineStateManager` leaves the existing single storage-image
+  binding exactly as it was, and gives **compute** pipelines a second, staged
+  variant of the same layout whose storage range covers every `u-slot`
+  (`stagedDescriptorSetLayout` / `stagedPipelineLayout` / `stagedPipelineState`).
+  Each slot is its own binding, mirroring how the sampled-image range is declared,
+  because the shared HLSL maps `u0`, `u1`, ... to consecutive binding numbers.
+  Graphics layouts and every existing pool sizing are untouched.
+  Two iterations were needed to land this: the first attempt widened the shared
+  layout into one array binding, which failed the Linux run (bindings written at
+  consecutive numbers do not exist in an array binding), and the second attempt
+  declared eight separate bindings in the shared layout, which failed the macOS
+  MoltenVK run because MoltenVK expects every declared binding to be backed.
+  The current shape is the one that leaves the legacy path byte-identical.
 - **Region modes.** `VulkanGraphicsManager` keeps two paths. The legacy path
   (`BindTextureForWrite`) retains the exact `512×512×1`-and-output-equal rejection
   that `VulkanGraphicsTest` asserts, so the BRDF contract cannot silently drift. A
   region becomes staged only when a binding arrives through
   `BindTextureForAccess`; that is the marker, chosen instead of a new begin/end API
-  pair so the shared interface added in P1.1 stays byte-identical.
+  pair so the shared interface added in P1.1 stays byte-identical. A staged region
+  that binds a single image keeps using the original layout, so the extra variant
+  is only exercised when a region actually has two or more slots.
+- **Descriptor completeness.** Every binding of the staged layout is written before
+  use; slots the region does not address are pointed at the first bound image
+  rather than left unwritten, which is what MoltenVK (and validation layers on top
+  of it) requires. Unwritten-but-declared bindings are legal on desktop drivers and
+  were the specific thing that made the first multi-slot attempt fail on macOS.
 - **Lifetime.** Bound images are transitioned to `GENERAL` on dispatch (the helper
   skips subresources already in the target layout, so a second stage re-binding the
   same image records no redundant barrier), the stage barrier is a compute-to-compute

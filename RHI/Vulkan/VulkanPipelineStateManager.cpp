@@ -178,16 +178,7 @@ bool VulkanPipelineStateManager::InitializePipelineState(
     }
     bindings.emplace_back(kSamplerBase, vk::DescriptorType::eSampler, 1, visibility);
     bindings.emplace_back(kShadowSampler, vk::DescriptorType::eSampler, 1, visibility);
-    // A staged compute region addresses several storage images, and each u-slot
-    // is its own binding (mirroring how the sampled-image range above is
-    // declared) rather than one array binding, because the shared HLSL maps u0,
-    // u1, ... to consecutive binding numbers. Graphics layouts keep the single
-    // slot they have always had, so no graphics pool sizing changes.
-    const uint32_t storageSlots = compute ? kMaxComputeStorageSlots : 1u;
-    for (uint32_t slot = 0; slot < storageSlots; ++slot) {
-        bindings.emplace_back(kStorageImageBase + slot, vk::DescriptorType::eStorageImage,
-                              1, visibility);
-    }
+    bindings.emplace_back(kStorageImageBase, vk::DescriptorType::eStorageImage, 1, visibility);
     const auto device = m_rhi.GetDevice();
     state->descriptorSetLayout = device.createDescriptorSetLayoutUnique({{}, bindings});
     const auto layout = *state->descriptorSetLayout;
@@ -196,6 +187,25 @@ bool VulkanPipelineStateManager::InitializePipelineState(
         const auto stages = ShaderStages(*state);
         state->pipelineState = device.createComputePipelineUnique(
             {}, vk::ComputePipelineCreateInfo({}, stages.front(), *state->pipelineLayout)).value;
+
+        // K-39 P1.2: a staged region binds several storage images, so compute
+        // pipelines also get a multi-slot variant. Each u-slot is its own
+        // binding (the shared HLSL maps u0, u1, ... to consecutive binding
+        // numbers), mirroring how the sampled-image range above is declared.
+        // The single-binding layout stays exactly what it was, because that is
+        // the layout the legacy BRDF path - and MoltenVK, which requires every
+        // declared buffer binding to be backed - keeps using.
+        auto multiBindings = bindings;
+        for (uint32_t slot = 1; slot < kMaxComputeStorageSlots; ++slot) {
+            multiBindings.emplace_back(kStorageImageBase + slot,
+                                       vk::DescriptorType::eStorageImage, 1, visibility);
+        }
+        state->stagedDescriptorSetLayout =
+            device.createDescriptorSetLayoutUnique({{}, multiBindings});
+        state->stagedPipelineLayout = device.createPipelineLayoutUnique(
+            {}, *state->stagedDescriptorSetLayout);
+        state->stagedPipelineState = device.createComputePipelineUnique(
+            {}, vk::ComputePipelineCreateInfo({}, stages.front(), *state->stagedPipelineLayout)).value;
     }
     *ppPipelineState = state.release();
     return true;
