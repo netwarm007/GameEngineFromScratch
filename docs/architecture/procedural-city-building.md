@@ -1658,7 +1658,7 @@ serialization.
 
 A separate seed-17, four-storey masonry walk-up package was exported on
 2026-12-24 with Blender 4.5.10 LTS
-(`D:\BlenderStudio	oolslender-4.5.10-windows-x64lender.exe`) to
+(local Blender 4.5.10 LTS executable on the authoring machine; its absolute path was redacted per the D65 public-repository rule, and the previous text was also corrupt -- the \t and \b escapes had eaten the letters) to
 `build/approved-warm-sandstone-pine-20261224/walkup`. Package checks passed:
 `building.json` records `exterior_design: warm_sandstone_pine` and the roof
 metadata above (including two skylights); all 12 chunks have finite,
