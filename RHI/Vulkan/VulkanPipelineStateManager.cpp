@@ -178,13 +178,16 @@ bool VulkanPipelineStateManager::InitializePipelineState(
     }
     bindings.emplace_back(kSamplerBase, vk::DescriptorType::eSampler, 1, visibility);
     bindings.emplace_back(kShadowSampler, vk::DescriptorType::eSampler, 1, visibility);
-    // A staged compute region addresses several storage images through one
-    // shared table, so compute layouts carry the full slot range. Graphics
-    // layouts keep the single binding they have always had, which is also why
-    // the existing graphics descriptor pools need no resizing.
+    // A staged compute region addresses several storage images, and each u-slot
+    // is its own binding (mirroring how the sampled-image range above is
+    // declared) rather than one array binding, because the shared HLSL maps u0,
+    // u1, ... to consecutive binding numbers. Graphics layouts keep the single
+    // slot they have always had, so no graphics pool sizing changes.
     const uint32_t storageSlots = compute ? kMaxComputeStorageSlots : 1u;
-    bindings.emplace_back(kStorageImageBase, vk::DescriptorType::eStorageImage,
-                          storageSlots, visibility);
+    for (uint32_t slot = 0; slot < storageSlots; ++slot) {
+        bindings.emplace_back(kStorageImageBase + slot, vk::DescriptorType::eStorageImage,
+                              1, visibility);
+    }
     const auto device = m_rhi.GetDevice();
     state->descriptorSetLayout = device.createDescriptorSetLayoutUnique({{}, bindings});
     const auto layout = *state->descriptorSetLayout;
