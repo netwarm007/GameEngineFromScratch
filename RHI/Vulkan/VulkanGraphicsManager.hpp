@@ -124,6 +124,7 @@ class VulkanGraphicsManager : public GraphicsManager {
     bool m_computeStaged = false;
     bool m_computeBarrierPending = false;
     std::array<TextureHandler, kMaxComputeStorageSlots> m_computeSlots{};
+    TextureHandler m_stagedScratch = 0;
 
     struct BufferResource {
         vk::UniqueDeviceMemory memory;

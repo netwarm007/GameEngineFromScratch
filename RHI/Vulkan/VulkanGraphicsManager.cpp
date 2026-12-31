@@ -353,29 +353,42 @@ void VulkanGraphicsManager::Dispatch(const uint32_t width, const uint32_t height
     // More than one bound slot needs the multi-slot layout; a single-slot
     // staged region keeps the original layout so nothing about the existing
     // one-image compute path changes shape.
+    const uint32_t stagedSlots = m_computePipeline->stagedStorageSlots;
     const bool useMulti = m_computeStaged && boundCount > 1;
+    if (useMulti && boundCount > stagedSlots) {
+        throw std::runtime_error(
+            "Vulkan staged region binds more storage images than the device allows per stage");
+    }
+    if (useMulti && (!m_stagedScratch || !m_ownedTextures.count(m_stagedScratch))) {
+        // Unused slots still have to be backed, and pointing them at an image the
+        // stage writes would alias two writable bindings. A private 1x1 storage
+        // image is cheaper to reason about.
+        Texture2D scratch;
+        scratch.width = scratch.height = 1;
+        scratch.pixel_format = PIXEL_FORMAT::RGBA32;
+        GenerateTextureForWrite(scratch);
+        m_stagedScratch = scratch.handler;
+    }
     const std::array sizes{
         vk::DescriptorPoolSize(vk::DescriptorType::eUniformBufferDynamic, 4),
         vk::DescriptorPoolSize(vk::DescriptorType::eSampledImage, 12),
         vk::DescriptorPoolSize(vk::DescriptorType::eSampler, 2),
         vk::DescriptorPoolSize(vk::DescriptorType::eStorageImage,
-                               useMulti ? kMaxComputeStorageSlots : 1u)};
+                               useMulti ? stagedSlots : 1u)};
     const auto pool = device.createDescriptorPoolUnique({{}, 1, sizes});
     const auto& setLayout = useMulti ? *m_computePipeline->stagedDescriptorSetLayout
                                      : *m_computePipeline->descriptorSetLayout;
     const auto set = device.allocateDescriptorSets({*pool, setLayout}).front();
     std::array<vk::DescriptorImageInfo, kMaxComputeStorageSlots> infos{};
     std::vector<vk::WriteDescriptorSet> writes;
-    TextureHandler filler = 0;
-    for (const auto handler : bound) {
-        if (handler) { filler = handler; break; }
-    }
-    for (uint32_t slot = 0; slot < kMaxComputeStorageSlots; ++slot) {
-        if (!useMulti && slot > 0) break;
-        // Every declared binding gets a real image: an unwritten one would be
-        // fine on desktop drivers but MoltenVK requires each bound buffer to
-        // exist, so unused slots are pointed at the first bound image.
-        const auto handler = bound[slot] ? bound[slot] : filler;
+    for (uint32_t slot = 0; slot < (useMulti ? stagedSlots : 1u); ++slot) {
+        // Every declared binding gets a real image: MoltenVK requires a backing
+        // resource for each one, so slots the region does not address resolve to
+        // the private scratch image.
+        const auto handler = bound[slot] ? bound[slot] : m_stagedScratch;
+        if (!handler || !m_ownedTextures.count(handler)) {
+            throw std::logic_error("Vulkan compute dispatch has an unbacked storage binding");
+        }
         auto& image = m_ownedTextures.at(handler)->texture;
         infos[slot] = vk::DescriptorImageInfo({}, image.descriptor, vk::ImageLayout::eGeneral);
         writes.push_back(vk::WriteDescriptorSet(set,

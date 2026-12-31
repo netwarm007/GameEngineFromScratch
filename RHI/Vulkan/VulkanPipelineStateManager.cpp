@@ -193,10 +193,18 @@ bool VulkanPipelineStateManager::InitializePipelineState(
         // binding (the shared HLSL maps u0, u1, ... to consecutive binding
         // numbers), mirroring how the sampled-image range above is declared.
         // The single-binding layout stays exactly what it was, because that is
-        // the layout the legacy BRDF path - and MoltenVK, which requires every
-        // declared buffer binding to be backed - keeps using.
+        // the layout the legacy BRDF path keeps using.
+        // MoltenVK-backed drivers report a small per-stage writeable-image limit
+        // (Metal itself caps shader-write textures per encoder), so the variant
+        // is clamped to what the device actually allows instead of always
+        // declaring the full engine range.
+        const auto perStage = m_rhi.GetPhysicalDevice().getProperties()
+                                  .limits.maxPerStageDescriptorStorageImages;
+        const uint32_t stagedSlots = (std::min)(
+            kMaxComputeStorageSlots, (std::max)(1u, perStage));
+        state->stagedStorageSlots = stagedSlots;
         auto multiBindings = bindings;
-        for (uint32_t slot = 1; slot < kMaxComputeStorageSlots; ++slot) {
+        for (uint32_t slot = 1; slot < stagedSlots; ++slot) {
             multiBindings.emplace_back(kStorageImageBase + slot,
                                        vk::DescriptorType::eStorageImage, 1, visibility);
         }

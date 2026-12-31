@@ -136,7 +136,10 @@ void CheckStagedCompute(TestGraphics& graphics,
     const auto bytes = graphics.ReadTexture(source);
     Require(bytes.size() == 64 * 64 * 4 * sizeof(float),
             "Staged compute readback does not match the 64-by-64 float4 output");
-    for (const auto& spot : {std::array<uint32_t, 2>{0, 0}, {3, 3}, {7, 7}, {5, 2}}) {
+    // Samples outside the second grid prove stage one landed; samples inside it
+    // prove the second dispatch ran after the barrier. Distinct messages, so a
+    // failure says which stage broke.
+    for (const auto& spot : {std::array<uint32_t, 2>{7, 7}, {5, 2}, {4, 6}}) {
         const auto reference = VulkanTest::ReferenceBrdf(spot[0], spot[1]);
         std::array<float, 4> pixel{};
         std::memcpy(pixel.data(),
@@ -144,7 +147,18 @@ void CheckStagedCompute(TestGraphics& graphics,
         for (size_t channel = 0; channel < pixel.size(); ++channel) {
             Require(std::isfinite(pixel[channel]) &&
                         std::abs(pixel[channel] - reference[channel % 2]) <= 0.001,
-                    "Staged compute output differs from the independent CPU reference");
+                    "Staged compute stage one did not produce the CPU reference output");
+        }
+    }
+    for (const auto& spot : {std::array<uint32_t, 2>{0, 0}, {3, 3}, {1, 2}}) {
+        const auto reference = VulkanTest::ReferenceBrdf(spot[0], spot[1]);
+        std::array<float, 4> pixel{};
+        std::memcpy(pixel.data(),
+                    bytes.data() + (spot[1] * 64 + spot[0]) * sizeof(pixel), sizeof(pixel));
+        for (size_t channel = 0; channel < pixel.size(); ++channel) {
+            Require(std::isfinite(pixel[channel]) &&
+                        std::abs(pixel[channel] - reference[channel % 2]) <= 0.001,
+                    "Staged compute stage two did not produce the CPU reference output");
         }
     }
     graphics.ReleaseTexture(source);
