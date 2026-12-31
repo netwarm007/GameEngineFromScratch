@@ -1386,7 +1386,16 @@ void D3d12GraphicsManager::GenerateTextureForWrite(Texture2D& texture) {
     auto& rhi = m_rhi;
     auto* device = rhi.GetDevice();
     const auto type = GetComputeStorageType(texture.pixel_format);
-    my_assert(type != ComputeStorageType::Unsupported && texture.width && texture.height);
+    // Explicit, not asserted: this is a public manager entry point that the
+    // legacy BRDF path calls directly, and a release build has to refuse an
+    // unsupported format instead of quietly building an RGBA32 resource for it.
+    if (type == ComputeStorageType::Unsupported) {
+        throw std::invalid_argument(
+            "Storage textures are limited to the float formats the shared HLSL declares");
+    }
+    if (!texture.width || !texture.height) {
+        throw std::invalid_argument("A storage texture needs a non-zero extent");
+    }
 
     D3D12_HEAP_PROPERTIES heap{};
     heap.Type = D3D12_HEAP_TYPE_DEFAULT;
@@ -1432,10 +1441,66 @@ void D3d12GraphicsManager::BindTextureForAccess(Texture2D& texture,
                                                 [[maybe_unused]] const ComputeAccess access) {
     // A UAV view is readable and writable, so the access mode needs no view
     // change here; it is what the Vulkan and OpenGL backends will use.
-    my_assert(slot_index < kMaxComputeStorageSlots && texture.buff);
+    // Refused explicitly rather than asserted, because an out-of-range slot
+    // would otherwise index past the descriptor heap in a release build.
+    if (slot_index >= kMaxComputeStorageSlots) {
+        throw std::invalid_argument("Compute storage slot is out of range");
+    }
+    if (!texture.buff) {
+        throw std::invalid_argument("Binding an unallocated storage texture");
+    }
     auto& rhi = m_rhi;
     m_pComputeTexture = reinterpret_cast<ID3D12Resource*>(texture.buff);
     rhi.BindComputeTexture(m_pComputeTexture, m_pComputeHeap, slot_index);
+}
+
+void D3d12GraphicsManager::CreateStorageBuffer(ComputeBuffer& buffer) {
+    if (!buffer.Valid()) {
+        throw std::invalid_argument(
+            "A storage buffer needs a 4-byte-aligned stride, at least one element and a consistent size");
+    }
+    auto& rhi = m_rhi;
+    auto* device = rhi.GetDevice();
+    D3D12_HEAP_PROPERTIES heap{};
+    heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+    heap.CreationNodeMask = 1;
+    heap.VisibleNodeMask = 1;
+    D3D12_RESOURCE_DESC desc{};
+    desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+    desc.Width = buffer.size;
+    desc.Height = 1;
+    desc.DepthOrArraySize = 1;
+    desc.MipLevels = 1;
+    desc.Format = DXGI_FORMAT_UNKNOWN;
+    desc.SampleDesc.Count = 1;
+    desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+    ID3D12Resource* resource = nullptr;
+    if (FAILED(device->CreateCommittedResource(
+            &heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COMMON,
+            nullptr, IID_PPV_ARGS(&resource)))) {
+        throw std::runtime_error("Could not allocate a compute storage buffer");
+    }
+    buffer.handle = reinterpret_cast<std::uint64_t>(resource);
+}
+
+void D3d12GraphicsManager::ReleaseStorageBuffer(ComputeBuffer& buffer) {
+    if (!buffer.handle) return;
+    reinterpret_cast<ID3D12Resource*>(buffer.handle)->Release();
+    buffer.handle = 0;
+    buffer.stride = buffer.count = buffer.size = 0;
+}
+
+void D3d12GraphicsManager::BindBufferForAccess(ComputeBuffer& buffer,
+                                              const uint32_t slot_index,
+                                              [[maybe_unused]] const ComputeAccess access) {
+    if (slot_index >= kMaxComputeStorageSlots) {
+        throw std::invalid_argument("Compute storage slot is out of range");
+    }
+    if (!buffer.Valid()) {
+        throw std::invalid_argument("Binding an unallocated storage buffer");
+    }
+    m_rhi.BindComputeBuffer(reinterpret_cast<ID3D12Resource*>(buffer.handle),
+                            m_pComputeHeap, slot_index, buffer.stride, buffer.count);
 }
 
 void D3d12GraphicsManager::BindTexture(Texture2D& texture, const uint32_t slot_index) {

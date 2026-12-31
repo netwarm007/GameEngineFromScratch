@@ -25,8 +25,13 @@ void BaseDispatchPass::DispatchStages(Frame& frame,
             stage.pipelineStateName);
         m_pGraphicsManager->SetPipelineState(pPipelineState, frame);
         for (const auto& binding : stage.bindings) {
-            m_pGraphicsManager->BindTextureForAccess(*binding.texture,
-                                                    binding.slot, binding.access);
+            if (binding.buffer) {
+                m_pGraphicsManager->BindBufferForAccess(*binding.buffer, binding.slot,
+                                                        binding.access);
+            } else {
+                m_pGraphicsManager->BindTextureForAccess(*binding.texture, binding.slot,
+                                                         binding.access);
+            }
         }
         const auto groups = ComputeGroupCount(stage);
         m_pGraphicsManager->Dispatch(groups[0], groups[1], groups[2]);

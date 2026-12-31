@@ -2158,34 +2158,64 @@ void D3d12RHI::BindComputeTexture(ID3D12Resource* texture,
     BindComputeTexture(texture, descriptorHeap, 0);
 }
 
+void D3d12RHI::BindComputeBuffer(ID3D12Resource* buffer,
+                                 ID3D12DescriptorHeap* descriptorHeap,
+                                 uint32_t slot, uint32_t stride,
+                                 uint32_t elements) {
+    my_assert(buffer && descriptorHeap);
+    my_assert(stride >= 4 && (stride % 4) == 0);
+    my_assert(slot < descriptorHeap->GetDesc().NumDescriptors);
+
+    TrackComputeResource(buffer);
+
+    D3D12_UNORDERED_ACCESS_VIEW_DESC view{};
+    // A structured view has no pixel format; the stride is the type.
+    view.Format = DXGI_FORMAT_UNKNOWN;
+    view.ViewDimension = D3D12_UAV_DIMENSION_BUFFER;
+    view.Buffer.FirstElement = 0;
+    view.Buffer.NumElements = elements;
+    view.Buffer.StructureByteStride = stride;
+    view.Buffer.Flags = D3D12_BUFFER_UAV_FLAG_NONE;
+    m_pDev->CreateUnorderedAccessView(buffer, nullptr, &view,
+                                      GetCpuDescriptorHandle(descriptorHeap, slot));
+    ID3D12DescriptorHeap* heaps[] = {descriptorHeap};
+    m_pComputeCommandList->SetDescriptorHeaps(1, heaps);
+    m_pComputeCommandList->SetComputeRootDescriptorTable(
+        0, descriptorHeap->GetGPUDescriptorHandleForHeapStart());
+}
+
+// Moves a resource into unordered-access state exactly once per region, so a
+// later stage that re-binds it does not replay a stale transition.
+void D3d12RHI::TrackComputeResource(ID3D12Resource* resource) {
+    size_t index = 0;
+    while (index < m_ComputeResources.size() &&
+           m_ComputeResources[index].resource != resource) {
+        ++index;
+    }
+    if (index == m_ComputeResources.size()) {
+        m_ComputeResources.push_back({resource, D3D12_RESOURCE_STATE_COMMON});
+    }
+    auto& tracked = m_ComputeResources[index];
+    if (tracked.state == D3D12_RESOURCE_STATE_UNORDERED_ACCESS) {
+        return;
+    }
+    D3D12_RESOURCE_BARRIER barrier{};
+    barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    barrier.Transition.pResource = resource;
+    barrier.Transition.StateBefore = tracked.state;
+    barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+    barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    m_pComputeCommandList->ResourceBarrier(1, &barrier);
+    tracked.state = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+}
+
 void D3d12RHI::BindComputeTexture(ID3D12Resource* texture,
                                   ID3D12DescriptorHeap* descriptorHeap,
                                   uint32_t slot) {
     my_assert(texture && descriptorHeap);
     my_assert(slot < descriptorHeap->GetDesc().NumDescriptors);
 
-    size_t index = 0;
-    while (index < m_ComputeResources.size() &&
-           m_ComputeResources[index].resource != texture) {
-        ++index;
-    }
-    if (index == m_ComputeResources.size()) {
-        m_ComputeResources.push_back({texture, D3D12_RESOURCE_STATE_COMMON});
-    }
-    auto& tracked = m_ComputeResources[index];
-
-    // A later stage that re-binds the resource is already unordered access;
-    // repeating the transition would be an invalid state change.
-    if (tracked.state != D3D12_RESOURCE_STATE_UNORDERED_ACCESS) {
-        D3D12_RESOURCE_BARRIER barrier{};
-        barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-        barrier.Transition.pResource = texture;
-        barrier.Transition.StateBefore = tracked.state;
-        barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
-        barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-        m_pComputeCommandList->ResourceBarrier(1, &barrier);
-        tracked.state = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
-    }
+    TrackComputeResource(texture);
 
     D3D12_UNORDERED_ACCESS_VIEW_DESC view{};
     view.Format = texture->GetDesc().Format;
@@ -2209,20 +2239,6 @@ void D3d12RHI::ComputeUAVBarrier() {
         barrier.UAV.pResource = tracked.resource;
         m_pComputeCommandList->ResourceBarrier(1, &barrier);
     }
-}
-
-void D3d12RHI::EndCompute(ID3D12Resource* texture) {
-    D3D12_RESOURCE_BARRIER barrier{};
-    barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-    barrier.Transition.pResource = texture;
-    barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
-    barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_COMMON;
-    barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-    m_pComputeCommandList->ResourceBarrier(1, &barrier);
-    submitComputeCommands();
-    // The region is closed, so the tracked states are no longer authoritative.
-    m_ComputeResources.clear();
-    std::cerr << "Compute completed" << std::endl;
 }
 
 void D3d12RHI::EndCompute() {

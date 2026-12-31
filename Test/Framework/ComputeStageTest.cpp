@@ -56,6 +56,7 @@ class RecordingGraphics : public GraphicsManager {
     using GraphicsManager::GraphicsManager;
 
     void Tag(Texture2D& texture, const std::string& name) { tags[&texture] = name; }
+    void Tag(ComputeBuffer& buffer, const std::string& name) { bufferTags[&buffer] = name; }
 
     void SetPipelineState(const std::shared_ptr<PipelineState>& pipeline,
                           const Frame&) override {
@@ -78,6 +79,13 @@ class RecordingGraphics : public GraphicsManager {
                          (access == ComputeAccess::ReadWrite ? "rw" : "w"));
         ++binds;
     }
+    void BindBufferForAccess(ComputeBuffer& buffer, const uint32_t slot,
+                             const ComputeAccess access) override {
+        events.push_back(std::string("bindbuf:") + bufferTags[&buffer] + ":" +
+                         std::to_string(slot) + ":" +
+                         (access == ComputeAccess::ReadWrite ? "rw" : "w"));
+        ++bufferBinds;
+    }
     void BarrierCompute() override {
         events.push_back("barrier");
         ++barriers;
@@ -96,7 +104,9 @@ class RecordingGraphics : public GraphicsManager {
 
     std::vector<std::string> events;
     std::map<Texture2D*, std::string> tags;
+    std::map<ComputeBuffer*, std::string> bufferTags;
     int binds = 0;
+    int bufferBinds = 0;
     int barriers = 0;
     int dispatches = 0;
     int legacyBinds = 0;
@@ -147,7 +157,7 @@ void TestValidation() {
     ComputeStage stage;
     stage.pipelineStateName = "A";
     stage.extent = {{7, 3, 1}};
-    stage.bindings.push_back({&target, 0, ComputeAccess::WriteOnly});
+    stage.bindings.push_back({&target, nullptr, 0, ComputeAccess::WriteOnly});
 
     Expect(ValidateComputeStages({stage}).empty(), "a single stage is valid");
     Expect(!ValidateComputeStages({}).empty(), "an empty pass is rejected");
@@ -191,7 +201,7 @@ void TestValidation() {
            "an extent wider than the storage texture is rejected");
     stage.extent = {{7, 3, 1}};
 
-    stage.bindings.push_back({&target, 0, ComputeAccess::ReadWrite});
+    stage.bindings.push_back({&target, nullptr, 0, ComputeAccess::ReadWrite});
     Expect(!ValidateComputeStages({stage}).empty(),
            "a stage cannot bind the same slot twice");
     stage.bindings.pop_back();
@@ -202,13 +212,105 @@ void TestValidation() {
     ComputeStage second;
     second.pipelineStateName = "B";
     second.extent = {{7, 3, 1}};
-    second.bindings.push_back({&wide, 0, ComputeAccess::ReadWrite});
-    second.bindings.push_back({&target, 1, ComputeAccess::WriteOnly});
+    second.bindings.push_back({&wide, nullptr, 0, ComputeAccess::ReadWrite});
+    second.bindings.push_back({&target, nullptr, 1, ComputeAccess::WriteOnly});
     Expect(!ValidateComputeStages({stage, second}).empty(),
            "a slot cannot change element type between stages");
     second.bindings[0].texture = &target;
+    auto other = MakeStorage(7, 3, PIXEL_FORMAT::RGBA32);
+    second.bindings[1].texture = &other;
     Expect(ValidateComputeStages({stage, second}).empty(),
            "a second stage may read slot 0 and write slot 1");
+
+    // Review item (K-39 P1.3): one resource on two slots would build two UAVs
+    // for the same resource, so the contract refuses it instead of leaving the
+    // "last writer wins" outcome undefined.
+    ComputeStage aliased;
+    aliased.pipelineStateName = "C";
+    aliased.extent = {{7, 3, 1}};
+    aliased.bindings.push_back({&target, nullptr, 0, ComputeAccess::WriteOnly});
+    aliased.bindings.push_back({&target, nullptr, 1, ComputeAccess::WriteOnly});
+    Expect(!ValidateComputeStages({aliased}).empty(),
+           "the same texture may not sit on two slots");
+
+    // Review item: the group-limit branch had no case until now.
+    ComputeStage huge;
+    huge.pipelineStateName = "D";
+    huge.extent = {{kMaxComputeGroupsYZ + 1, 1, 1}};
+    huge.bindings.push_back({&target, nullptr, 0, ComputeAccess::WriteOnly});
+    Expect(!ValidateComputeStages({huge}).empty(),
+           "a grid beyond the group limit is rejected");
+    auto wideTarget = MakeStorage(kMaxComputeGroupsYZ + 8u, kMaxComputeGroupsYZ + 8u,
+                                  PIXEL_FORMAT::RGBA32);
+    ComputeStage atLimit;
+    atLimit.pipelineStateName = "D2";
+    atLimit.extent = {{kMaxComputeGroupsYZ, kMaxComputeGroupsYZ, 1}};
+    atLimit.bindings.push_back({&wideTarget, nullptr, 0, ComputeAccess::WriteOnly});
+    Expect(ValidateComputeStages({atLimit}).empty(),
+           "a grid at the group limit is still accepted");
+
+    ComputeBuffer params;
+    params.stride = 16;
+    params.count = 4;
+    params.size = 64;
+    params.handle = 1;
+    ComputeStage buffered;
+    buffered.pipelineStateName = "E";
+    buffered.extent = {{7, 3, 1}};
+    buffered.bindings.push_back({nullptr, &params, 0, ComputeAccess::WriteOnly});
+    Expect(ValidateComputeStages({buffered}).empty(), "a valid buffer binding is accepted");
+    params.stride = 6;
+    Expect(!ValidateComputeStages({buffered}).empty(),
+           "a stride that is not 4-byte aligned is rejected");
+    params.stride = 16;
+    params.size = 65;
+    Expect(!ValidateComputeStages({buffered}).empty(),
+           "a buffer size inconsistent with stride and count is rejected");
+    params.size = 16 * 4;
+    ComputeStage mixed;
+    mixed.pipelineStateName = "F";
+    mixed.extent = {{7, 3, 1}};
+    mixed.bindings.push_back({&target, nullptr, 2, ComputeAccess::WriteOnly});
+    mixed.bindings.push_back({nullptr, &params, 3, ComputeAccess::WriteOnly});
+    Expect(ValidateComputeStages({buffered, mixed}).empty(),
+           "buffer and texture slots may coexist across stages");
+    ComputeStage swappedKind;
+    swappedKind.pipelineStateName = "G";
+    swappedKind.extent = {{7, 3, 1}};
+    swappedKind.bindings.push_back({&target, nullptr, 0, ComputeAccess::WriteOnly});
+    Expect(!ValidateComputeStages({buffered, swappedKind}).empty(),
+           "a slot may not change from buffer to texture between stages");
+}
+
+void TestBufferSequence() {
+    RecordingGraphics graphics;
+    TestPipelines pipelines;
+    StagedPass pass(&graphics, &pipelines);
+
+    auto target = MakeStorage(8, 8, PIXEL_FORMAT::RGBA32);
+    ComputeBuffer params;
+    params.stride = 16;
+    params.count = 8;
+    params.size = 128;
+    params.handle = 7;
+    graphics.Tag(target, "target");
+    graphics.Tag(params, "params");
+
+    ComputeStage stage;
+    stage.pipelineStateName = "STEP";
+    stage.extent = {{8, 8, 1}};
+    stage.bindings.push_back({nullptr, &params, 0, ComputeAccess::WriteOnly});
+    stage.bindings.push_back({&target, nullptr, 1, ComputeAccess::ReadWrite});
+
+    Frame frame;
+    pass.RunStages(frame, {stage});
+    const std::vector<std::string> expected{
+        "pipeline:STEP", "bindbuf:params:0:w", "bind:target:1:rw",
+        "dispatch:8x8x1", "barrier"};
+    Expect(graphics.events == expected,
+           "buffer and texture bindings run in declared slot order");
+    Expect(graphics.bufferBinds == 1 && graphics.binds == 1,
+           "each resource kind reaches its own backend call");
 }
 
 void TestStageSequence() {
@@ -225,14 +327,14 @@ void TestStageSequence() {
     fill.pipelineStateName = "FILL";
     fill.extent = {{7, 3, 1}};
     fill.threadGroupSize = {{4, 4, 1}};
-    fill.bindings.push_back({&source, 0, ComputeAccess::WriteOnly});
+    fill.bindings.push_back({&source, nullptr, 0, ComputeAccess::WriteOnly});
 
     ComputeStage fold;
     fold.pipelineStateName = "FOLD";
     fold.extent = {{7, 3, 1}};
     fold.threadGroupSize = {{4, 4, 1}};
-    fold.bindings.push_back({&source, 0, ComputeAccess::ReadWrite});
-    fold.bindings.push_back({&destination, 1, ComputeAccess::WriteOnly});
+    fold.bindings.push_back({&source, nullptr, 0, ComputeAccess::ReadWrite});
+    fold.bindings.push_back({&destination, nullptr, 1, ComputeAccess::WriteOnly});
 
     Frame frame;
     pass.RunStages(frame, {fill, fold});
@@ -259,7 +361,7 @@ void TestUnsupportedBackend() {
     ComputeStage stage;
     stage.pipelineStateName = "FILL";
     stage.extent = {{4, 4, 1}};
-    stage.bindings.push_back({&target, 0, ComputeAccess::WriteOnly});
+    stage.bindings.push_back({&target, nullptr, 0, ComputeAccess::WriteOnly});
 
     Frame frame;
     bool threw = false;
@@ -311,6 +413,7 @@ void TestBaseManagerReportsNoStages() {
 int main() {
     TestGroupCount();
     TestValidation();
+    TestBufferSequence();
     TestStageSequence();
     TestUnsupportedBackend();
     TestBrdfPassIsUnchanged();

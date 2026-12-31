@@ -93,6 +93,28 @@ _Interface_ IGraphicsManager : _inherits_ IFrameModule {
             "This graphics backend does not support compute storage bindings");
     }
 
+    // Binds a typed storage buffer. Buffers are the second resource kind a
+    // staged region needs (K-39 P1.3): an FFT stage carries per-iteration
+    // parameters and spectrum data that do not fit a texture ping-pong.
+    // Backends create, bind and release them as one unit; a backend that has
+    // not implemented the kind leaves all three default-throwing.
+    virtual void CreateStorageBuffer(ComputeBuffer& buffer) {
+        throw std::logic_error(
+            "This graphics backend does not support storage buffers");
+    }
+
+    virtual void ReleaseStorageBuffer(ComputeBuffer& buffer) {
+        throw std::logic_error(
+            "This graphics backend does not support storage buffers");
+    }
+
+    virtual void BindBufferForAccess(ComputeBuffer& buffer,
+                                     const uint32_t slot_index,
+                                     const ComputeAccess access) {
+        throw std::logic_error(
+            "This graphics backend does not support storage buffer bindings");
+    }
+
     // Publishes the writes of the stage that just ran before the next one
     // reads them. The final submit still happens in EndCompute.
     virtual void BarrierCompute() {
