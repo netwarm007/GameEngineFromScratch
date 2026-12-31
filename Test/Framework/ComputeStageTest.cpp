@@ -267,13 +267,27 @@ void TestValidation() {
     Expect(!ValidateComputeStages({buffered}).empty(),
            "a buffer size inconsistent with stride and count is rejected");
     params.size = 16 * 4;
+    // The pass-wide slot table also refuses one buffer on two slots, so this
+    // coexistence case must use a second buffer: slot 3 holds a different
+    // resource than slot 0, next to a texture on slot 2.
+    ComputeBuffer aux;
+    aux.stride = 16;
+    aux.count = 2;
+    aux.size = 32;
+    aux.handle = 2;
     ComputeStage mixed;
     mixed.pipelineStateName = "F";
     mixed.extent = {{7, 3, 1}};
     mixed.bindings.push_back({&target, nullptr, 2, ComputeAccess::WriteOnly});
-    mixed.bindings.push_back({nullptr, &params, 3, ComputeAccess::WriteOnly});
+    mixed.bindings.push_back({nullptr, &aux, 3, ComputeAccess::WriteOnly});
     Expect(ValidateComputeStages({buffered, mixed}).empty(),
            "buffer and texture slots may coexist across stages");
+    ComputeStage aliased2;
+    aliased2.pipelineStateName = "F2";
+    aliased2.extent = {{7, 3, 1}};
+    aliased2.bindings.push_back({nullptr, &params, 1, ComputeAccess::WriteOnly});
+    Expect(!ValidateComputeStages({buffered, aliased2}).empty(),
+           "the same buffer may not sit on two slots across stages");
     ComputeStage swappedKind;
     swappedKind.pipelineStateName = "G";
     swappedKind.extent = {{7, 3, 1}};
