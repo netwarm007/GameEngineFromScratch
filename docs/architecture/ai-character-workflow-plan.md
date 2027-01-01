@@ -64,6 +64,26 @@ already define what may and may not drift. For a character we reuse that exact
 contract: structure (proportions, silhouette, costume topology) locked;
 appearance (palette, ramp levels, trim colours) tunable.
 
+**Setting metadata first, then the concept image — both archived together
+(用户 2027-01-01 19:36 定，concept 出图前置要求)**. The order is mandatory:
+
+1. **先落仓角色设定**（非角色对象=对应类型的设定）：a setting/metadata document
+   committed to the repo **before** any concept image is generated — the machine-
+   readable half of the eventual style card (identity, silhouette beats, part
+   inventory, palette, position priors such as hair length class). This document
+   is the single source of truth that the semantic QC framework (playbook 总则
+   10) derives its constraints from; an object whose setting metadata is missing
+   may not enter the pipeline (无设定元数据的产物不进产线).
+2. **出 concept 图**：image generation consumes the committed setting metadata as
+   its brief — the picture illustrates the setting, it does not define it.
+3. **一并入档**：the setting document and the concept image(s) are archived in
+   the same commit/record (setting sha + image sha side by side), so every later
+   gate can trace both the pixels and the text they were supposed to obey.
+
+Retroactive note: p01's setting metadata exists (style card §1 structure lock +
+`p01-palette.json`), but was written alongside/after the concept rather than
+strictly before it; for new objects the order above is binding.
+
 **Reason.** Concept output is cheap and disposable, but it is the single object
 that keeps a multi-stage AI pipeline from drifting. Locking it as a reviewable
 text+image artifact, not as a chat transcript, is what makes later gates
