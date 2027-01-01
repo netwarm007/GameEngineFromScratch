@@ -84,3 +84,9 @@ add_test(NAME TEST_PhysicsSceneIntegrationTest COMMAND PhysicsSceneIntegrationTe
 add_executable(DrawPassPairingTest DrawPassPairingTest.cpp)
 target_link_libraries(DrawPassPairingTest PRIVATE Framework PlatformInterface)
 add_test(NAME TEST_DrawPassPairingTest COMMAND DrawPassPairingTest)
+
+# K-49 S1 measurement harness: tone curve and exposure numbers against a CPU
+# reference. Deliberately links nothing - the whole point is that the curve
+# arithmetic is checkable without a window, a GPU or the Framework target.
+add_executable(ToneMapParityTest ToneMapParityTest.cpp)
+add_test(NAME TEST_ToneMapParityTest COMMAND ToneMapParityTest)
