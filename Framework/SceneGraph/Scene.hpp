@@ -11,6 +11,7 @@
 
 #include "SceneNode.hpp"
 #include "SceneObject.hpp"
+#include "SceneObjectWater.hpp"
 #include "VegetationData.hpp"
 
 namespace My {
@@ -45,6 +46,9 @@ class Scene {
     std::shared_ptr<SceneObjectSkyBox> SkyBox;
 
     std::shared_ptr<SceneObjectTerrain> Terrain;
+
+    // Optional still-water body (K-39). Null until a scene provides one.
+    std::shared_ptr<SceneObjectWater> Water;
 
     std::unordered_map<std::string, VegetationSpecies> vegetationSpecies;
 

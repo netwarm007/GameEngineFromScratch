@@ -139,8 +139,20 @@ class D3d12RHI {
                                  ID3D12RootSignature* rootSignature);
     void BindComputeTexture(ID3D12Resource* texture,
                             ID3D12DescriptorHeap* descriptorHeap);
+    // Slot form of the same binding: a staged pass keeps one descriptor heap
+    // alive for the whole region and puts each storage resource on its own
+    // u-register (K-39 P1).
+    void BindComputeTexture(ID3D12Resource* texture,
+                            ID3D12DescriptorHeap* descriptorHeap,
+                            uint32_t slot);
+    // Orders the stages of a compute region: publishes the writes of the
+    // dispatch that just ran before the next stage reads them.
+    void ComputeUAVBarrier();
     void Dispatch(uint32_t width, uint32_t height, uint32_t depth);
     void EndCompute(ID3D12Resource* texture);
+    // Closes a staged region: returns every resource the region touched to
+    // COMMON and submits.
+    void EndCompute();
     void BeginPass(const Vector3f& clearColor, bool clear = true);
     void SetPipelineState(ID3D12PipelineState* pPipelineState);
     void SetRootSignature(ID3D12RootSignature* pRootSignature);
@@ -209,6 +221,15 @@ class D3d12RHI {
 
     ID3D12GraphicsCommandList* m_pComputeCommandList = nullptr;
     ID3D12GraphicsCommandList* m_pCopyCommandList = nullptr;
+
+    // States of the resources touched by the open compute region. A staged
+    // pass binds the same resource again, and replaying its COMMON transition
+    // would be an invalid state change (K-39 P1).
+    struct ComputeResourceState {
+        ID3D12Resource* resource = nullptr;
+        D3D12_RESOURCE_STATES state = D3D12_RESOURCE_STATE_COMMON;
+    };
+    std::vector<ComputeResourceState> m_ComputeResources;
 
     ID3D12CommandQueue*
         m_pGraphicsCommandQueue;                 // the pointer to command queue

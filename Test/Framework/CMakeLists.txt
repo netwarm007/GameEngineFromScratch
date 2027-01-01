@@ -1,12 +1,14 @@
 set(FRAMEWORK_TEST_CASES 
     AnimationTest
     AssetLoaderTest 
+    ComputeStageTest
     GeomMathTest
     GuiSubPassLayoutTest
     ImageTest
     SceneGraphTest
     SceneLoadingTest 
     SceneObjectTest
+    SceneObjectWaterTest
     SelectionServiceTest
 )
 

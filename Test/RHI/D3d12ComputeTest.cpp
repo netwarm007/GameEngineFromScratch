@@ -5,6 +5,7 @@
 #include <iterator>
 #include <vector>
 
+#include "ComputeStructure.hpp"
 #include "D3d/D3d12RHI.hpp"
 #include "D3d/D3d12ShadowUtils.hpp"
 #include "D3d/D3d12Utility.hpp"
@@ -48,8 +49,9 @@ bool TestPointShadowDirections() {
 
 int main(int argc, char** argv) {
     if (!TestPointShadowDirections()) return 1;
-    if (argc != 4) {
-        std::cerr << "Expected the compiled BRDF, mipmap and shadow coordinate shader paths\n";
+    if (argc != 6) {
+        std::cerr << "Expected the compiled BRDF, mipmap, shadow coordinate and "
+                     "two staged compute shader paths\n";
         return 1;
     }
 
@@ -421,6 +423,167 @@ int main(int argc, char** argv) {
         std::cerr << "Compressed mipmap readback failed\n";
         valid = false;
     }
+
+    // K-39 P1: a two-stage compute region over typed float4 storage on two
+    // slots, at a 7x3 extent that is deliberately not the 512x512 BRDF LUT.
+    // The region runs twice so a second pass reuses the same resources instead
+    // of only working on a freshly created one.
+    auto makeFloat4Target = [&](uint32_t width, uint32_t height) {
+        D3D12_HEAP_PROPERTIES properties{};
+        properties.Type = D3D12_HEAP_TYPE_DEFAULT;
+        properties.CreationNodeMask = properties.VisibleNodeMask = 1;
+        D3D12_RESOURCE_DESC targetDesc{};
+        targetDesc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+        targetDesc.Width = width;
+        targetDesc.Height = height;
+        targetDesc.DepthOrArraySize = 1;
+        targetDesc.MipLevels = 1;
+        targetDesc.Format = DXGI_FORMAT_R32G32B32A32_FLOAT;
+        targetDesc.SampleDesc.Count = 1;
+        targetDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+        ID3D12Resource* resource = nullptr;
+        if (FAILED(device->CreateCommittedResource(
+                &properties, D3D12_HEAP_FLAG_NONE, &targetDesc,
+                D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(&resource)))) {
+            std::cerr << "Could not create staged compute target\n";
+            return static_cast<ID3D12Resource*>(nullptr);
+        }
+        return resource;
+    };
+
+    ID3D12Resource* stageSource = nullptr;
+    ID3D12Resource* stageTarget = nullptr;
+    ID3D12Resource* stageReadback = nullptr;
+    ID3D12DescriptorHeap* stageHeap = nullptr;
+    ID3D12PipelineState* fillPipeline = nullptr;
+    ID3D12RootSignature* fillRoot = nullptr;
+    ID3D12PipelineState* foldPipeline = nullptr;
+    ID3D12RootSignature* foldRoot = nullptr;
+    D3D12_PLACED_SUBRESOURCE_FOOTPRINT stageLayout{};
+    const uint32_t stageWidth = 7;
+    const uint32_t stageHeight = 3;
+    // The 4x4 thread group cannot tile 7x3 exactly, so the dispatch rounds up
+    // and the shaders drop the threads that fall outside the target.
+    const uint32_t stageGroupsX = (stageWidth + 3) / 4;
+    const uint32_t stageGroupsY = (stageHeight + 3) / 4;
+    std::ifstream fillInput(argv[4], std::ios::binary);
+    std::vector<char> fillData((std::istreambuf_iterator<char>(fillInput)),
+                               std::istreambuf_iterator<char>());
+    std::ifstream foldInput(argv[5], std::ios::binary);
+    std::vector<char> foldData((std::istreambuf_iterator<char>(foldInput)),
+                               std::istreambuf_iterator<char>());
+    if (fillData.empty() || foldData.empty()) {
+        std::cerr << "Could not read the staged compute shaders\n";
+        return 1;
+    }
+    D3D12_SHADER_BYTECODE fillCode{fillData.data(), fillData.size()};
+    D3D12_SHADER_BYTECODE foldCode{foldData.data(), foldData.size()};
+    fillRoot = rhi.CreateRootSignature(fillCode);
+    D3D12_COMPUTE_PIPELINE_STATE_DESC fillPsod{};
+    fillPsod.pRootSignature = fillRoot;
+    fillPsod.CS = fillCode;
+    fillPipeline = rhi.CreateComputePipeline(fillPsod);
+    foldRoot = rhi.CreateRootSignature(foldCode);
+    D3D12_COMPUTE_PIPELINE_STATE_DESC foldPsod{};
+    foldPsod.pRootSignature = foldRoot;
+    foldPsod.CS = foldCode;
+    foldPipeline = rhi.CreateComputePipeline(foldPsod);
+    stageHeap = rhi.CreateDescriptorHeap(kMaxComputeStorageSlots, L"Staged Compute Heap");
+    stageSource = makeFloat4Target(stageWidth, stageHeight);
+    stageTarget = makeFloat4Target(stageWidth, stageHeight);
+    if (!fillPipeline || !foldPipeline || !stageHeap || !stageSource || !stageTarget) {
+        std::cerr << "Staged compute setup failed\n";
+        return 1;
+    }
+
+    for (int pass = 0; pass < 2; ++pass) {
+        rhi.BeginCompute();
+        rhi.SetComputePipelineState(fillPipeline, fillRoot);
+        rhi.BindComputeTexture(stageSource, stageHeap, 0);
+        rhi.Dispatch(stageGroupsX, stageGroupsY, 1);
+        rhi.ComputeUAVBarrier();
+        rhi.SetComputePipelineState(foldPipeline, foldRoot);
+        rhi.BindComputeTexture(stageSource, stageHeap, 0);
+        rhi.BindComputeTexture(stageTarget, stageHeap, 1);
+        rhi.Dispatch(stageGroupsX, stageGroupsY, 1);
+        rhi.ComputeUAVBarrier();
+        rhi.EndCompute();
+    }
+
+    auto stageDesc = stageTarget->GetDesc();
+    device->GetCopyableFootprints(&stageDesc, 0, 1, 0, &stageLayout,
+                                  &rows, &rowSize, &readbackSize);
+    D3D12_HEAP_PROPERTIES stageReadbackHeap{};
+    stageReadbackHeap.Type = D3D12_HEAP_TYPE_READBACK;
+    stageReadbackHeap.CreationNodeMask = stageReadbackHeap.VisibleNodeMask = 1;
+    D3D12_RESOURCE_DESC stageBuffer{};
+    stageBuffer.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+    stageBuffer.Width = readbackSize;
+    stageBuffer.Height = 1;
+    stageBuffer.DepthOrArraySize = 1;
+    stageBuffer.MipLevels = 1;
+    stageBuffer.SampleDesc.Count = 1;
+    stageBuffer.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    if (FAILED(device->CreateCommittedResource(
+            &stageReadbackHeap, D3D12_HEAP_FLAG_NONE, &stageBuffer,
+            D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&stageReadback)))) {
+        std::cerr << "Could not create the staged readback buffer\n";
+        return 1;
+    }
+    if (FAILED(allocator->Reset()) || FAILED(list->Reset(allocator, nullptr))) return 1;
+    D3D12_RESOURCE_BARRIER stageBarrier{};
+    stageBarrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    stageBarrier.Transition.pResource = stageTarget;
+    stageBarrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    stageBarrier.Transition.StateBefore = D3D12_RESOURCE_STATE_COMMON;
+    stageBarrier.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_SOURCE;
+    list->ResourceBarrier(1, &stageBarrier);
+    src.pResource = stageTarget;
+    src.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+    src.SubresourceIndex = 0;
+    dst.pResource = stageReadback;
+    dst.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+    dst.PlacedFootprint = stageLayout;
+    list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+    stageBarrier.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_SOURCE;
+    stageBarrier.Transition.StateAfter = D3D12_RESOURCE_STATE_COMMON;
+    list->ResourceBarrier(1, &stageBarrier);
+    if (FAILED(list->Close())) return 1;
+    queue->ExecuteCommandLists(1, lists);
+    if (FAILED(queue->Signal(fence, 10)) ||
+        FAILED(fence->SetEventOnCompletion(10, event)) ||
+        WaitForSingleObject(event, INFINITE) != WAIT_OBJECT_0) {
+        std::cerr << "Staged compute readback synchronization failed\n";
+        return 1;
+    }
+    if (FAILED(stageReadback->Map(0, nullptr, &data))) return 1;
+    for (UINT y = 0; y < stageHeight; ++y) {
+        const auto* row = reinterpret_cast<const float*>(
+            static_cast<const uint8_t*>(data) + stageLayout.Offset +
+            y * stageLayout.Footprint.RowPitch);
+        for (UINT x = 0; x < stageWidth; ++x) {
+            const float u = float(x) / float(stageWidth);
+            const float v = float(y) / float(stageHeight);
+            const float expected[4] = {2.0f * u + v, 1.0f - u, v * v, 1.0f};
+            for (UINT c = 0; c < 4; ++c) {
+                if (std::abs(row[x * 4 + c] - expected[c]) > 0.0002f) {
+                    std::cerr << "Staged compute output is incorrect at "
+                              << x << "," << y << "\n";
+                    valid = false;
+                }
+            }
+        }
+    }
+    stageReadback->Unmap(0, nullptr);
+
+    SafeRelease(&stageSource);
+    SafeRelease(&stageTarget);
+    SafeRelease(&stageReadback);
+    SafeRelease(&stageHeap);
+    SafeRelease(&fillPipeline);
+    SafeRelease(&fillRoot);
+    SafeRelease(&foldPipeline);
+    SafeRelease(&foldRoot);
 
     SafeRelease(&mipPipeline);
     SafeRelease(&mipRoot);

@@ -3,6 +3,8 @@
 
 #include <memory>
 #include <optional>
+#include <stdexcept>
+#include "ComputeStructure.hpp"
 #include "FrameStructure.hpp"
 #include "IPipelineStateManager.hpp"
 
@@ -74,6 +76,32 @@ _Interface_ IGraphicsManager : _inherits_ IFrameModule {
     virtual void BindTextureForWrite(Texture2D& texture,
                                      const uint32_t slot_index) = 0;
 
+    // K-39 P1 compute foundation. A stage-able backend accepts several typed
+    // storage bindings per compute region and an explicit ordering point
+    // between the stages that produce and consume them. Backends adopt this
+    // one at a time and report false until they do, so a caller states the
+    // gap instead of silently under-dispatching.
+    virtual bool SupportsComputeStages() const { return false; }
+
+    // Binds a storage texture at an explicit slot and access mode.
+    // BindTextureForWrite remains the write-only slot contract the BRDF
+    // integrator has always used.
+    virtual void BindTextureForAccess([[maybe_unused]] Texture2D& texture,
+                                      [[maybe_unused]] const uint32_t slot_index,
+                                      [[maybe_unused]] const ComputeAccess access) {
+        throw std::logic_error(
+            "This graphics backend does not support compute storage bindings");
+    }
+
+    // Publishes the writes of the stage that just ran before the next one
+    // reads them. The final submit still happens in EndCompute.
+    virtual void BarrierCompute() {
+        throw std::logic_error(
+            "This graphics backend does not support compute stage barriers");
+    }
+
+    // width, height and depth are dispatch group counts, not thread extents;
+    // use ComputeGroupCount to convert an extent.
     virtual void Dispatch(const uint32_t width, const uint32_t height,
                           const uint32_t depth) = 0;
 

@@ -66,11 +66,23 @@ if(OS_WINDOWS)
             -I "${PROJECT_SOURCE_DIR}/Asset/Shaders/HLSL"
             -Fo "${CMAKE_CURRENT_BINARY_DIR}/ShadowCoordinatesTest.cso"
             "${CMAKE_CURRENT_SOURCE_DIR}/ShadowCoordinatesTest.comp.hlsl"
+        COMMAND dxc.exe -T cs_6_1 -E main
+            -I "${PROJECT_SOURCE_DIR}" -I "${PROJECT_SOURCE_DIR}/Framework/Common"
+            -I "${PROJECT_SOURCE_DIR}/Asset/Shaders/HLSL"
+            -Fo "${CMAKE_CURRENT_BINARY_DIR}/StageFillTest.cso"
+            "${CMAKE_CURRENT_SOURCE_DIR}/StageFillTest.comp.hlsl"
+        COMMAND dxc.exe -T cs_6_1 -E main
+            -I "${PROJECT_SOURCE_DIR}" -I "${PROJECT_SOURCE_DIR}/Framework/Common"
+            -I "${PROJECT_SOURCE_DIR}/Asset/Shaders/HLSL"
+            -Fo "${CMAKE_CURRENT_BINARY_DIR}/StageFoldTest.cso"
+            "${CMAKE_CURRENT_SOURCE_DIR}/StageFoldTest.comp.hlsl"
         VERBATIM)
     add_test(NAME TEST_D3d12Compute COMMAND D3d12ComputeTest
         "${PROJECT_BINARY_DIR}/Asset/Shaders/HLSL/integrateBRDF.comp.cso"
         "${PROJECT_BINARY_DIR}/Asset/Shaders/HLSL/generate_mips.comp.cso"
-        "${CMAKE_CURRENT_BINARY_DIR}/ShadowCoordinatesTest.cso")
+        "${CMAKE_CURRENT_BINARY_DIR}/ShadowCoordinatesTest.cso"
+        "${CMAKE_CURRENT_BINARY_DIR}/StageFillTest.cso"
+        "${CMAKE_CURRENT_BINARY_DIR}/StageFoldTest.cso")
 
     add_executable(D3d12GuiTextureTest D3d12GuiTextureTest.cpp)
     target_link_libraries(D3d12GuiTextureTest Framework D3dRHI PlatformInterface)

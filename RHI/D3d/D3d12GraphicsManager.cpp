@@ -162,7 +162,8 @@ int D3d12GraphicsManager::Initialize() {
 
     // 创建资源描述子池
     m_pCbvSrvUavHeap = rhi.CreateDescriptorHeap(2, L"CbvSrvUav Heap");
-    m_pComputeHeap = rhi.CreateDescriptorHeap(1, L"Compute UAV Heap");
+    m_pComputeHeap = rhi.CreateDescriptorHeap(kMaxComputeStorageSlots,
+                                              L"Compute UAV Heap");
 
     // 创建采样器
     m_pSamplerHeap = rhi.CreateTextureSampler(8);
@@ -1384,7 +1385,8 @@ void D3d12GraphicsManager::ReleaseTexture(TextureBase& texture) {
 void D3d12GraphicsManager::GenerateTextureForWrite(Texture2D& texture) {
     auto& rhi = m_rhi;
     auto* device = rhi.GetDevice();
-    my_assert(texture.pixel_format == PIXEL_FORMAT::RG32);
+    const auto type = GetComputeStorageType(texture.pixel_format);
+    my_assert(type != ComputeStorageType::Unsupported && texture.width && texture.height);
 
     D3D12_HEAP_PROPERTIES heap{};
     heap.Type = D3D12_HEAP_TYPE_DEFAULT;
@@ -1397,7 +1399,12 @@ void D3d12GraphicsManager::GenerateTextureForWrite(Texture2D& texture) {
     desc.Height = texture.height;
     desc.DepthOrArraySize = 1;
     desc.MipLevels = 1;
-    desc.Format = DXGI_FORMAT_R32G32_FLOAT;
+    // The view type has to match what the shared HLSL declares for the slot.
+    desc.Format = type == ComputeStorageType::Float1
+                      ? DXGI_FORMAT_R32_FLOAT
+                      : (type == ComputeStorageType::Float2
+                             ? DXGI_FORMAT_R32G32_FLOAT
+                             : DXGI_FORMAT_R32G32B32A32_FLOAT);
     desc.SampleDesc.Count = 1;
     desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
 
@@ -1417,10 +1424,18 @@ void D3d12GraphicsManager::GenerateTextureForWrite(Texture2D& texture) {
 }
 
 void D3d12GraphicsManager::BindTextureForWrite(Texture2D& texture, const uint32_t slot_index) {
-    my_assert(slot_index == 0 && texture.buff);
+    BindTextureForAccess(texture, slot_index, ComputeAccess::WriteOnly);
+}
+
+void D3d12GraphicsManager::BindTextureForAccess(Texture2D& texture,
+                                                const uint32_t slot_index,
+                                                [[maybe_unused]] const ComputeAccess access) {
+    // A UAV view is readable and writable, so the access mode needs no view
+    // change here; it is what the Vulkan and OpenGL backends will use.
+    my_assert(slot_index < kMaxComputeStorageSlots && texture.buff);
     auto& rhi = m_rhi;
     m_pComputeTexture = reinterpret_cast<ID3D12Resource*>(texture.buff);
-    rhi.BindComputeTexture(m_pComputeTexture, m_pComputeHeap);
+    rhi.BindComputeTexture(m_pComputeTexture, m_pComputeHeap, slot_index);
 }
 
 void D3d12GraphicsManager::BindTexture(Texture2D& texture, const uint32_t slot_index) {
@@ -1438,15 +1453,22 @@ void D3d12GraphicsManager::BindDebugTexture(Texture2D& texture, const uint32_t s
 
 void D3d12GraphicsManager::Dispatch(const uint32_t width, const uint32_t height,
                                     const uint32_t depth) {
+    my_assert(m_pComputeTexture);
     m_rhi.Dispatch(width, height, depth);
 }
 
 void D3d12GraphicsManager::BeginCompute() {
     m_rhi.BeginCompute();
+    m_pComputeTexture = nullptr;
+}
+
+void D3d12GraphicsManager::BarrierCompute() {
+    m_rhi.ComputeUAVBarrier();
 }
 
 void D3d12GraphicsManager::EndCompute() {
     my_assert(m_pComputeTexture);
-    m_rhi.EndCompute(m_pComputeTexture);
+    // Closes every storage resource the region bound, not just the last one.
+    m_rhi.EndCompute();
     m_pComputeTexture = nullptr;
 }
