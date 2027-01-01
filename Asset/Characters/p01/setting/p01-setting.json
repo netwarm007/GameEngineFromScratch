@@ -1,0 +1,103 @@
+{
+  "schema": "sdf-setting/v1",
+  "identity": {
+    "object_id": "p01",
+    "title": "p01 学院风少女角色设定元数据",
+    "version": "1.0.0",
+    "created": "2027-01-01",
+    "created_by": "追溯补录：识图 AI（qwen3.8-flash, token-plan）从既有产物反推，风格卡为对照权威（用户 19:36 令）",
+    "status": "retroactive_backfill; conflicts=CF-01..CF-04 pending adjudication (总原则9 矛盾即问人)",
+    "framework": "SDF 通用语义推导框架输入契约首个载体（docs 待段2 验收入仓）"
+  },
+  "authorities": {
+    "prose": {
+      "path": "Asset/Characters/_style/anime-default/p01-style-card.md",
+      "sha256": "cefc27fec35f4c5f3e54bc63c3e6f28d034572633d319790d2ab7ae739546c06",
+      "note": "工作树版=权威（2026-12-30 用户裁 skirt #D2BAB7→#BAB7B7，合法改动）"
+    },
+    "palette": {
+      "path": "Asset/Characters/p01/concept/p01-palette.json",
+      "sha256": "d0055c0533ea2662d795dd51e28d0645bdeb5a97d986b53445a4b1b13042f348",
+      "note": "十族色板；out/char/p01/palette.json 与 turnaround/palette.json 同值"
+    }
+  },
+  "vision_inputs": [
+    {"path": "Asset/Characters/p01/concept/p01-concept-A.png", "sha256": "2c5b1cc9de67b610fb7f9a8b3c0e4333c51c4638cb626a7a2f436f7b6eea4b52", "role": "主参考（全身立绘）"},
+    {"path": "Asset/Characters/p01/concept/p01-colorkey-swatches.png", "sha256": "fb5be9f324f2a4dec3119813583d40e5c14a13889eee9d5198f1135330ac9bd1", "role": "色卡色块表（代码采样生成）"},
+    {"path": "Asset/Characters/p01/turnaround/p01-turnaround.png", "sha256": "f2b0eaf14ab90276f27b6a8ed259b76b026f31183a41bc4ecf26f172e2403ca6", "role": "三视图 正/侧/背（T-pose）"},
+    {"path": "Asset/Characters/p01/turnaround/p01-face-34.png", "sha256": "bccd7768a29ea98cbce913b179421d29fa55fd9a58c34cab84bacd934b4ed079", "role": "脸部 3/4 + 表情组"}
+  ],
+  "clauses": [
+    {"id": "CL-01", "text": "物种/体型：日系二次元 humanoid 少女；单套服装（学院外套）", "source": "style-card §1", "vision_check": {"result": "agree"}},
+    {"id": "CL-02", "text": "头身比约 6.2–6.6（实测约 6.4），锁定区间 [6.0,6.8]", "source": "style-card §1", "vision_check": {"result": "not_checked", "note": "识图未量化头身比"}},
+    {"id": "CL-03", "text": "齐颈银白波波头（bob）+ 齐刘海；发尾在肩线以上；无长发、无麻花辫", "source": "style-card §1 剪影层级1", "vision_check": {"result": "variance", "note": "识图：short bob ending at neck, touches shoulder line；bangs=center-parted wispy（非齐刘海）", "conflicts": ["CF-02", "CF-03"]}},
+    {"id": "CL-04", "text": "深藏青长外套（及膝），立领+前襟开合；金饰边沿领口/前襟/袖口/下摆", "source": "style-card §1 剪影层级2", "vision_check": {"result": "variance", "note": "识图：hem at mid-thigh to just above knee；另观察到胸章/袖章金徽（卡片金饰清单未列）", "conflicts": ["CF-04", "CF-06"]}},
+    {"id": "CL-05", "text": "内搭白衬衫 + 深色领结（领口 V 区）", "source": "style-card §1 剪影层级3", "vision_check": {"result": "agree"}},
+    {"id": "CL-06", "text": "浅灰百褶裙（膝上），A 字展开", "source": "style-card §1 剪影层级4", "vision_check": {"result": "agree", "note": "识图补充：裙摆从外套下摆下露出（与及膝外套的相对长度识图自报不确定）"}},
+    {"id": "CL-07", "text": "深色短靴（踝上）", "source": "style-card §1 剪影层级5", "vision_check": {"result": "agree", "note": "识图：lace-up ankle boots + 折叠深色袜口"}},
+    {"id": "CL-08", "text": "服装部件拓扑：外套独立件（含袖）；衬衫/领结内层；裙独立；靴独立", "source": "style-card §1 服装部件拓扑", "vision_check": {"result": "agree", "note": "识图另列 socks 为独立件——卡片未列，见 CF-05"}},
+    {"id": "CL-09", "text": "袖口白内衬与黑外套交接：内衬独立部件、独立 UV 岛，禁止贴图糊边", "source": "style-card §1（S1 记录 §4bis 人审附带项）", "vision_check": {"result": "not_checked", "note": "识图未观察到袖口内衬色块（概念图袖口为金边）"}},
+    {"id": "CL-10", "text": "face 部件：表情走贴图（eye/brow set），无 blendshape", "source": "style-card §1", "vision_check": {"result": "agree", "note": "识图：face_3/4 + expressions 四表情组图"}},
+    {"id": "CL-11", "text": "对称面：躯干、外套、裙以 X=0 镜像对称；发刘海/领结可含小幅非对称细节", "source": "style-card §1", "vision_check": {"result": "variance", "note": "识图：胸章/袖章左右位置观感略不对称（可能为透视），记 CF-06 关联观察"}}
+  ],
+  "parts": [
+    {"name": "hair", "layer": "independent", "coverage": "head and neck", "visible_views": ["front", "side", "back", "face_3/4"], "source": "CL-03 + 识图"},
+    {"name": "shirt", "layer": "inner", "coverage": "torso; collar/cuffs visible", "visible_views": ["front", "side", "face_3/4"], "source": "CL-05 + 识图"},
+    {"name": "ribbon", "layer": "independent", "coverage": "neck/collar V 区", "visible_views": ["front", "side", "face_3/4"], "source": "CL-05 + 识图"},
+    {"name": "coat", "layer": "outer", "coverage": "torso+arms, 前襟开合, 及膝", "visible_views": ["front", "side", "back"], "source": "CL-04 + 识图"},
+    {"name": "skirt", "layer": "independent", "coverage": "waist→knee 上, A字百褶", "visible_views": ["front", "side", "back"], "source": "CL-06 + 识图"},
+    {"name": "boots", "layer": "independent", "coverage": "ankle→lower shin", "visible_views": ["front", "side", "back"], "source": "CL-07 + 识图"},
+    {"name": "sock", "layer": "independent", "coverage": "踝上深色袜带（靴口以上）", "visible_views": ["front", "side", "back"], "source": "识图 + flatpipe mask prompt（p01 黑色短袜）；卡片部件表未列 → CF-05"},
+    {"name": "gold_trim", "layer": "detail", "coverage": "领口/前襟/袖口/下摆（卡片）；识图另见胸章/袖章", "visible_views": ["front", "side", "back"], "source": "CL-04 + 识图 → CF-06"},
+    {"name": "face/eye", "layer": "detail", "coverage": "贴图表情（eye/brow set）", "visible_views": ["front", "side", "face_3/4"], "source": "CL-10"}
+  ],
+  "hair": {
+    "style": "短波波头（bob）+ 侧发缕",
+    "length_semantics": "发尾在肩线以上（权威）；识图读作 ends at neck, touches shoulder line → CF-03",
+    "bangs": "齐刘海（权威）；识图读作 center-parted wispy → CF-02",
+    "color": "#E3E4EA（palette key hair；识图同值）",
+    "source": "CL-03, palette hair key"
+  },
+  "garment_lengths": {
+    "coat": "及膝（权威 CL-04）；识图 mid-thigh→just-above-knee → CF-04",
+    "skirt": "膝上百褶（CL-06）",
+    "boots": "踝上短靴（CL-07）",
+    "sock": "靴口以上袜带（识图+mask 链）→ CF-05"
+  },
+  "palette_ref": {
+    "path": "Asset/Characters/p01/concept/p01-palette.json",
+    "sha256": "d0055c0533ea2662d795dd51e28d0645bdeb5a97d986b53445a4b1b13042f348",
+    "vision_cross_check": "9 族中 8 族识图值与 json 逐字一致（hair/eye/coat/gold_trim/shirt/ribbon/skirt/boot）；skin 不一致见 CF-01",
+    "swatch_deterministic_check": "色卡图程序化采样：skin 芯=#F2E3D4（与识图一致），其余芯片与 json 一致"
+  },
+  "position_priors": [
+    {"class": "hair", "y_semantics": "发顶在头顶部，发尾不越过肩线（锚=hy1 0.24HH）", "source": "CL-03", "confidence": "high"},
+    {"class": "face", "y_semantics": "头颈带内（锚=hy1 0.24HH 以上）", "source": "CL-02/CL-10 + maskgate 派生带", "confidence": "high"},
+    {"class": "ribbon", "y_semantics": "领口 V 区，颏下至上胸（实测四视 ribbon rmax≤0.250HH）", "source": "CL-05", "confidence": "high"},
+    {"class": "coat", "y_semantics": "肩线至膝（及膝），前襟开合", "source": "CL-04", "confidence": "high"},
+    {"class": "skirt", "y_semantics": "腰至膝上（锚=waist 0.40HH 起、hem 0.62HH 带）", "source": "CL-06", "confidence": "high"},
+    {"class": "boots", "y_semantics": "踝至小腿下段，膝以下（锚=ankle 0.85HH 实测）", "source": "CL-07", "confidence": "high"},
+    {"class": "legs(skin)", "y_semantics": "裙摆以下、靴口以上的裸露腿（合法 skin 区）", "source": "CL-06+CL-07", "confidence": "high"},
+    {"class": "gold_trim", "y_semantics": "沿领口/前襟/袖口/下摆线状分布，不出现在无 coat 邻接区", "source": "CL-04", "confidence": "high"}
+  ],
+  "conflicts": [
+    {"id": "CF-01", "topic": "skin 色值", "style_card_says": "#FEF6ED（§2.1 表 + 三份 palette.json）", "vision_and_swatch_say": "#F2E3D4（色卡图程序化采样 + 识图一致）", "evidence": "docs/verification/k47-flat-color-pipeline-record-20261229.md:43 载『#F2E3D4 过审脸亮部校准，原 #FEF6ED 与脸 dE≈88 废弃』；flat 产线 prompt（gen_orthoflat.py）已用 F2E3D4", "assessment": "产线 12-29 已裁换新值但风格卡/色板未同步（同 skirt 12-30 裁的先例）", "status": "pending_adjudication"},
+    {"id": "CF-02", "topic": "刘海样式", "style_card_says": "齐刘海（CL-03）", "vision_says": "center-parted wispy bangs", "evidence": "concept-A + face-34 识图", "status": "pending_adjudication"},
+    {"id": "CF-03", "topic": "发尾长度", "style_card_says": "发尾在肩线以上（CL-03）", "vision_says": "ends at neck, touches shoulder line", "evidence": "concept-A + turnaround 识图；影响 T4 A1 锚语义（hy1 0.24HH）", "status": "pending_adjudication"},
+    {"id": "CF-04", "topic": "外套长度", "style_card_says": "及膝（CL-04）", "vision_says": "hem at mid-thigh to just above knee；裙摆似略露于外套下摆之下", "evidence": "concept-A + turnaround 识图（识图自报该处不确定）", "status": "pending_adjudication"},
+    {"id": "CF-05", "topic": "sock 部件缺失", "finding": "识图与 mask 产线均有独立深色袜带（sock 类，p01 黑色短袜），但风格卡部件表与 palette 均无 sock 条目/色", "evidence": "识图 parts；flatpipe_orthof mask prompt『p01 为黑色短袜』", "status": "pending_adjudication（补录条目=改设定范畴，候裁）"},
+    {"id": "CF-06", "topic": "金徽章（胸章/袖章）", "finding": "识图观察到胸章/袖章金徽与下摆金饰纹样；风格卡金饰清单=领口/前襟/袖口/下摆，未列徽章", "evidence": "concept-A + turnaround 识图", "status": "pending_adjudication（补录条目候裁）"}
+  ],
+  "notes": [
+    "姿态差异：concept A 双臂下垂微张 vs turnaround 严格 T-pose——两件用途不同（立绘 vs 建模基准），非冲突",
+    "外套开合：concept A 前襟敞开露内搭，back 视读作整片闭合——记为观察，待目视核实",
+    "coat #1F2331 与 boot #101216 为邻近暗色，分界依赖明度非色相（QC 颜色门参考）"
+  ],
+  "vision_usage": {
+    "provider": "qianwen-vision skill",
+    "model": "qwen3.8-flash",
+    "plan": "token-plan（sk-sp，零现金）",
+    "calls": 1,
+    "tokens": {"prompt": 4283, "completion": 2753, "total": 7036, "image": 3314}
+  }
+}
