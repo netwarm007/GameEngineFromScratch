@@ -75,3 +75,10 @@ add_executable(PhysicsSceneIntegrationTest PhysicsSceneIntegrationTest.cpp)
 target_link_libraries(PhysicsSceneIntegrationTest PRIVATE
     BulletPhysics MyPhysics Parser AssetIO PlatformAssetIO SplashSequence)
 add_test(NAME TEST_PhysicsSceneIntegrationTest COMMAND PhysicsSceneIntegrationTest)
+
+# K-39 (#165) pairing assertion: BeginPass/EndPass stay paired when a pass throws.
+# Needs a manager, no window and no GPU - GraphicsManager's base implementation is
+# the graphics-only one and the passes under test are records.
+add_executable(DrawPassPairingTest DrawPassPairingTest.cpp)
+target_link_libraries(DrawPassPairingTest PRIVATE Manager)
+add_test(NAME TEST_DrawPassPairingTest COMMAND DrawPassPairingTest)
