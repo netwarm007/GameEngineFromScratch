@@ -9,7 +9,7 @@
 
 | 角色 | 路径 | sha256(前16) |
 | --- | --- | --- |
-| 散文权威（结构锁） | `Asset/Characters/_style/anime-default/p01-style-card.md` | `cefc27fec35f4c5f` |
+| 散文权威（结构锁） | `Asset/Characters/_style/anime-default/p01-style-card.md` | `ca4a33802da8d92f`（2027-01-01 CF-01 同步 + CF-05/06 追加后；含 12-30 skirt 裁） |
 | 色板权威 | `Asset/Characters/p01/concept/p01-palette.json` | `d0055c0533ea2662` |
 | 识图主参考 | `concept/p01-concept-A.png` | `2c5b1cc9de67b610` |
 | 识图色卡 | `concept/p01-colorkey-swatches.png` | `fb5be9f324f2a4de` |
@@ -37,18 +37,19 @@
 ## 2. 色板识图交叉核对
 
 9 族中 **8 族识图值与 `p01-palette.json` 逐字一致**（hair/eye/coat/gold_trim/shirt/ribbon/skirt/boot）；
-**skin 不一致**：色卡图程序化采样（确定性）与识图均为 `#F2E3D4`，json/风格卡为 `#FEF6ED` → **CF-01**。
+**skin 不一致**：色卡图程序化采样（确定性）与识图均为 `#F2E3D4`，json 为 `#FEF6ED` → **CF-01（已解决：
+2027-01-01 用户批，卡 §2.1 已同步 `#F2E3D4`；palette json 不动，sha 钉死采样件）**。
 
-## 3. 冲突与缺口清单（全部 pending_adjudication，候裁后回填）
+## 3. 冲突与缺口清单（2027-01-01 用户裁后状态）
 
-| ID | 主题 | 权威说 | 识图/实测说 | 证据 |
+| ID | 主题 | 权威说 | 识图/实测说 | 状态（2027-01-01 用户裁） |
 | --- | --- | --- | --- | --- |
-| CF-01 | skin 色值 | `#FEF6ED`（卡 §2.1 + 三份 palette.json） | `#F2E3D4`（色卡采样+识图） | pipeline-record 12-29 载「F2E3D4 过审校准，FEF6ED dE≈88 **废弃**」；flat 产线 prompt 已用 F2E3D4——**卡未同步**（同 skirt 先例） |
-| CF-02 | 刘海 | 齐刘海 | center-parted wispy | concept-A + face-34 |
-| CF-03 | 发尾 | 肩线以上 | touches shoulder line | concept-A + turnaround；**影响 T4 A1 锚语义** |
-| CF-04 | 外套长 | 及膝 | mid-thigh→just-above-knee | 识图自报不确定 |
-| CF-05 | sock 缺条目 | 卡部件表/色板均无 sock | 识图+mask 产线均有独立袜带 | mask prompt「p01 为黑色短袜」；补录=改设定范畴，候裁 |
-| CF-06 | 金徽章 | 金饰清单无徽章 | 胸章/袖章金徽+下摆纹样 | concept-A+turnaround；补录候裁 |
+| CF-01 | skin 色值 | `#FEF6ED`（卡旧值 + 三份 palette.json） | `#F2E3D4`（色卡采样+识图） | **resolved**：卡 §2.1 已同步 `#F2E3D4`（12-29 产线裁废注记），json 不动 |
+| CF-02 | 刘海 | 齐刘海 | center-parted wispy | **deferred-observation**：卡为准，识图读数仅观察记录（structure_rule 待用户下轮明确） |
+| CF-03 | 发尾 | 肩线以上 | touches shoulder line | **deferred-observation**：卡为准，**T4 A1 锚照卡条款执行**；识图读数作对照 |
+| CF-04 | 外套长 | 及膝 | mid-thigh→just-above-knee | **deferred-observation**：卡为准，识图读数仅观察记录 |
+| CF-05 | sock 缺条目 | 卡部件表/色板均无 sock | 识图+mask 产线均有独立袜带 | **resolved**：卡 §1 部件拓扑追加 sock（12-29 产线已裁、01-01 用户批补录，既有文字零改动）；palette 仍无独立族 |
+| CF-06 | 金徽章 | 金饰清单无徽章 | 胸章/袖章金徽+下摆纹样 | **resolved**：卡 §1 剪影2 金饰清单追加胸章/袖章金徽（01-01 用户批补录，识图可见）；色=gold `#C4AB82` 同族 |
 
 非冲突记录：姿态差（立绘 vs T-pose 基准，用途不同）；外套开合 front 敞/back 似闭（待目视）；
 coat `#1F2331` 与 boot `#101216` 邻近暗色分界靠明度（QC 颜色门参考）。

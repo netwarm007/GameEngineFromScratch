@@ -6,14 +6,14 @@
     "version": "1.0.0",
     "created": "2027-01-01",
     "created_by": "追溯补录：识图 AI（qwen3.8-flash, token-plan）从既有产物反推，风格卡为对照权威（用户 19:36 令）",
-    "status": "retroactive_backfill; conflicts=CF-01..CF-04 pending adjudication (总原则9 矛盾即问人)",
+    "status": "retroactive_backfill; CF-01/05/06 resolved(用户批同步卡,2027-01-01) / CF-02..04 deferred-observation(卡为准)",
     "framework": "SDF 通用语义推导框架输入契约首个载体（docs 待段2 验收入仓）"
   },
   "authorities": {
     "prose": {
       "path": "Asset/Characters/_style/anime-default/p01-style-card.md",
-      "sha256": "cefc27fec35f4c5f3e54bc63c3e6f28d034572633d319790d2ab7ae739546c06",
-      "note": "工作树版=权威（2026-12-30 用户裁 skirt #D2BAB7→#BAB7B7，合法改动）"
+      "sha256": "ca4a33802da8d92f7a07785d3164a586faf5f828bf6cbae3e35c0330286d4f56",
+      "note": "工作树版=权威；含 2026-12-30 skirt 裁（BAB7B7）、2027-01-01 CF-01 同步（skin F2E3D4）与 CF-05/06 追加式补录（§1 既有文字零改动，带出处标注）"
     },
     "palette": {
       "path": "Asset/Characters/p01/concept/p01-palette.json",
@@ -81,12 +81,12 @@
     {"class": "gold_trim", "y_semantics": "沿领口/前襟/袖口/下摆线状分布，不出现在无 coat 邻接区", "source": "CL-04", "confidence": "high"}
   ],
   "conflicts": [
-    {"id": "CF-01", "topic": "skin 色值", "style_card_says": "#FEF6ED（§2.1 表 + 三份 palette.json）", "vision_and_swatch_say": "#F2E3D4（色卡图程序化采样 + 识图一致）", "evidence": "docs/verification/k47-flat-color-pipeline-record-20261229.md:43 载『#F2E3D4 过审脸亮部校准，原 #FEF6ED 与脸 dE≈88 废弃』；flat 产线 prompt（gen_orthoflat.py）已用 F2E3D4", "assessment": "产线 12-29 已裁换新值但风格卡/色板未同步（同 skirt 12-30 裁的先例）", "status": "pending_adjudication"},
-    {"id": "CF-02", "topic": "刘海样式", "style_card_says": "齐刘海（CL-03）", "vision_says": "center-parted wispy bangs", "evidence": "concept-A + face-34 识图", "status": "pending_adjudication"},
-    {"id": "CF-03", "topic": "发尾长度", "style_card_says": "发尾在肩线以上（CL-03）", "vision_says": "ends at neck, touches shoulder line", "evidence": "concept-A + turnaround 识图；影响 T4 A1 锚语义（hy1 0.24HH）", "status": "pending_adjudication"},
-    {"id": "CF-04", "topic": "外套长度", "style_card_says": "及膝（CL-04）", "vision_says": "hem at mid-thigh to just above knee；裙摆似略露于外套下摆之下", "evidence": "concept-A + turnaround 识图（识图自报该处不确定）", "status": "pending_adjudication"},
-    {"id": "CF-05", "topic": "sock 部件缺失", "finding": "识图与 mask 产线均有独立深色袜带（sock 类，p01 黑色短袜），但风格卡部件表与 palette 均无 sock 条目/色", "evidence": "识图 parts；flatpipe_orthof mask prompt『p01 为黑色短袜』", "status": "pending_adjudication（补录条目=改设定范畴，候裁）"},
-    {"id": "CF-06", "topic": "金徽章（胸章/袖章）", "finding": "识图观察到胸章/袖章金徽与下摆金饰纹样；风格卡金饰清单=领口/前襟/袖口/下摆，未列徽章", "evidence": "concept-A + turnaround 识图", "status": "pending_adjudication（补录条目候裁）"}
+    {"id": "CF-01", "topic": "skin 色值", "style_card_says": "#FEF6ED（§2.1 表 + 三份 palette.json）", "vision_and_swatch_say": "#F2E3D4（色卡图程序化采样 + 识图一致）", "evidence": "docs/verification/k47-flat-color-pipeline-record-20261229.md:43 载『#F2E3D4 过审脸亮部校准，原 #FEF6ED 与脸 dE≈88 废弃』；flat 产线 prompt（gen_orthoflat.py）已用 F2E3D4", "assessment": "产线 12-29 已裁换新值但风格卡未同步", "status": "resolved", "resolution": "2027-01-01 用户批同步卡：style-card §2.1 skin→#F2E3D4（带 12-29 裁废注记）；palette json 不动（sha 钉死 concept 采样件）；卡新 sha=4ece253d391c5c4d85490a3a1a977db0db7cb659c899df770e1157c0a880b703"},
+    {"id": "CF-02", "topic": "刘海样式", "style_card_says": "齐刘海（CL-03）", "vision_says": "center-parted wispy bangs", "evidence": "concept-A + face-34 识图", "status": "deferred-observation", "resolution": "2027-01-01 用户裁：未批改卡，卡为准；识图读数仅作观察记录（structure_rule 待用户下轮明确）"},
+    {"id": "CF-03", "topic": "发尾长度", "style_card_says": "发尾在肩线以上（CL-03）", "vision_says": "ends at neck, touches shoulder line", "evidence": "concept-A + turnaround 识图；影响 T4 A1 锚语义", "status": "deferred-observation", "resolution": "2027-01-01 用户裁：未批改卡，卡为准；T4 A1 锚照卡条款『肩线以上』执行；识图读数作观察对照"},
+    {"id": "CF-04", "topic": "外套长度", "style_card_says": "及膝（CL-04）", "vision_says": "hem at mid-thigh to just above knee；裙摆似略露于外套下摆之下", "evidence": "concept-A + turnaround 识图（识图自报该处不确定）", "status": "deferred-observation", "resolution": "2027-01-01 用户裁：未批改卡，卡为准；识图读数仅作观察记录"},
+    {"id": "CF-05", "topic": "sock 部件缺失", "finding": "识图与 mask 产线均有独立深色袜带（sock 类，p01 黑色短袜），但风格卡部件表与 palette 均无 sock 条目/色", "evidence": "识图 parts；flatpipe_orthof mask prompt『p01 为黑色短袜』", "status": "resolved", "resolution": "2027-01-01 用户批；父席裁 (a) 追加式：卡 §1 部件拓扑尾追加『深色短袜 sock（独立部件，12-29 产线已裁，2027-01-01 用户批补录）』，既有文字零改动；palette 仍无独立族（按产线实际，不虚构色值）"},
+    {"id": "CF-06", "topic": "金徽章（胸章/袖章）", "finding": "识图观察到胸章/袖章金徽与下摆金饰纹样；风格卡金饰清单=领口/前襟/袖口/下摆，未列徽章", "evidence": "concept-A + turnaround 识图", "status": "resolved", "resolution": "2027-01-01 用户批；父席裁 (a) 追加式：卡 §1 剪影2 金饰清单尾追加『胸章/袖章金徽（2027-01-01 用户批补录，识图可见）』，既有文字零改动；色=gold #C4AB82 同族"}
   ],
   "notes": [
     "姿态差异：concept A 双臂下垂微张 vs turnaround 严格 T-pose——两件用途不同（立绘 vs 建模基准），非冲突",
