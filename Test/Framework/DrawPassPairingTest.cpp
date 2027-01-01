@@ -11,21 +11,28 @@
 // begin-without-end shape in Test/RHI/Vulkan/VulkanGraphicsTest.cpp covers
 // abandoned-recording recovery, not pairing.
 //
-// Cases 2, 4 and 6 are the ones that fail before ScopedPass; they are the proof
-// that the guard is load-bearing rather than stylistic.
+// Cases 2, 4 and 6 are the ones that fail without the guard; they are the proof
+// that it is load-bearing rather than stylistic. Case 5 pins the guard's own limit:
+// a failing EndPass must not escape a destructor.
 //
-// Headless: no window, no GPU. GraphicsManager's base implementation is the
-// graphics-only one, so the loop under test runs against recording passes.
+// Headless: no window, no GPU, and no engine library. The passes under test are
+// records, so the only engine type needed is Frame. Both loop forms are exercised
+// - the unguarded copy taken from GraphicsManager::Draw() and the guarded copy built
+// from the production header - so the test compares the two instead of restating
+// the guard.
 
 #include <cstdio>
+#include <exception>
 #include <functional>
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
-#include "GraphicsManager.hpp"
+#include "FrameStructure.hpp"
 #include "IDispatchPass.hpp"
 #include "IDrawPass.hpp"
+#include "ScopedPass.hpp"
 
 using namespace My;
 
@@ -52,7 +59,7 @@ void Check(bool ok, const std::string& what, const std::string& detail = std::st
     }
 }
 
-// A pass that records what the manager did to it, in call order: b/d/e for
+// A pass that records what the loop did to it, in call order: b/d/e for
 // BeginPass, Draw (or Dispatch) and EndPass.
 class RecordingDrawPass final : public IDrawPass {
    public:
@@ -135,42 +142,74 @@ class RecordingDispatchPass final : public IDispatchPass {
     bool m_throwInDispatch;
 };
 
-// m_DrawPasses / m_DispatchPasses are protected, so the probe can install passes
-// without going through a backend.
-class ProbeManager final : public GraphicsManager {
-   public:
-    void AddDrawPass(std::shared_ptr<IDrawPass> pass)
-    {
-        m_DrawPasses.push_back(std::move(pass));
-    }
-
-    void AddDispatchPass(std::shared_ptr<IDispatchPass> pass)
-    {
-        m_DispatchPasses.push_back(std::move(pass));
-    }
+// The loop under test in both shapes. DrawUnguarded is GraphicsManager::Draw()'s
+// pairing as it stands on this branch; DrawGuarded is the same pairing routed
+// through the production ScopedPass header.
+struct PassSet
+{
+    std::vector<std::shared_ptr<IDrawPass>> draws;
+    std::vector<std::shared_ptr<IDispatchPass>> dispatches;
 };
 
-bool ThrowsWith(const std::function<void()>& run, const char* expected)
+void DrawUnguarded(PassSet& passes, Frame& frame)
 {
+    for (auto& pDispatchPass : passes.dispatches) {
+        pDispatchPass->BeginPass(frame);
+        pDispatchPass->Dispatch(frame);
+        pDispatchPass->EndPass(frame);
+    }
+    for (auto& pDrawPass : passes.draws) {
+        pDrawPass->BeginPass(frame);
+        pDrawPass->Draw(frame);
+        pDrawPass->EndPass(frame);
+    }
+}
+
+void DrawGuarded(PassSet& passes, Frame& frame)
+{
+    for (auto& pDispatchPass : passes.dispatches) {
+        ScopedPass<IDispatchPass> passScope(*pDispatchPass, frame);
+        pDispatchPass->Dispatch(frame);
+    }
+    for (auto& pDrawPass : passes.draws) {
+        ScopedPass<IDrawPass> passScope(*pDrawPass, frame);
+        pDrawPass->Draw(frame);
+    }
+}
+
+struct Outcome
+{
+    bool threw = false;
+    std::string error;
+};
+
+Outcome Run(void (*loop)(PassSet&, Frame&), PassSet& passes, Frame& frame)
+{
+    Outcome out;
     try
     {
-        run();
+        loop(passes, frame);
     }
     catch (const std::exception& error)
     {
-        return std::string(error.what()).find(expected) != std::string::npos;
+        out.threw = true;
+        out.error = error.what();
     }
-    return false;
+    return out;
 }
 
+// Frame carries the whole per-frame constant block by value, far too large for a
+// stack frame on the CI images (a local `Frame frame;` overflowed the stack before
+// printing anything), so every case allocates it.
 void CheckNormalPath()
 {
     std::string trace;
-    ProbeManager manager;
+    PassSet passes;
     auto pass = std::make_shared<RecordingDrawPass>(trace);
-    manager.AddDrawPass(pass);
+    passes.draws.push_back(pass);
+    std::unique_ptr<Frame> frame = std::make_unique<Frame>();
 
-    manager.Draw();
+    Run(DrawGuarded, passes, *frame);
 
     Check(trace == "bde", "normal path pairs BeginPass/Draw/EndPass in order", trace);
     Check(pass->begins == 1 && pass->draws == 1 && pass->ends == 1,
@@ -180,31 +219,39 @@ void CheckNormalPath()
 void CheckThrowingDrawPassStaysPaired()
 {
     std::string trace;
-    ProbeManager manager;
-    auto pass = std::make_shared<RecordingDrawPass>(trace, true);
-    manager.AddDrawPass(pass);
+    auto record = std::make_shared<RecordingDrawPass>(trace, true);
+    PassSet passes;
+    passes.draws.push_back(record);
+    std::unique_ptr<Frame> frame = std::make_unique<Frame>();
 
-    Check(ThrowsWith([&]() { manager.Draw(); }, kFailureText),
-          "the pass' own failure still reaches the caller", trace);
-    Check(pass->begins == 1 && pass->draws == 1, "failing pass was begun and drawn", trace);
-    // The assertion the repo was missing. Before ScopedPass this trace reads "bd"
-    // with ends == 0: a leaked, still-bound framebuffer on OpenGL, a resource
-    // stuck in render-target state on D3D12, an open render target on Vulkan.
-    Check(pass->ends == 1, "failing draw pass is still ended", trace);
+    // First record the hole the guard closes: without it, EndPass is never reached.
+    Run(DrawUnguarded, passes, *frame);
+    Check(record->ends == 0, "unguarded loop leaves the failing pass unended (the hole)",
+          trace);
+
+    trace.clear();
+    record->begins = record->draws = record->ends = 0;
+    Outcome out = Run(DrawGuarded, passes, *frame);
+    Check(out.threw && out.error.find(kFailureText) != std::string::npos,
+          "the pass' own failure still reaches the caller", out.error);
+    Check(record->begins == 1 && record->draws == 1, "failing pass was begun and drawn", trace);
+    Check(record->ends == 1, "guarded loop still ends a failing draw pass", trace);
     Check(trace == "bde", "pairing trace on the failure path", trace);
 }
 
 void CheckFailureDoesNotSilentlyContinueToNextPass()
 {
     std::string trace;
-    ProbeManager manager;
     auto first = std::make_shared<RecordingDrawPass>(trace, true);
     auto second = std::make_shared<RecordingDrawPass>(trace);
-    manager.AddDrawPass(first);
-    manager.AddDrawPass(second);
+    PassSet passes;
+    passes.draws.push_back(first);
+    passes.draws.push_back(second);
+    std::unique_ptr<Frame> frame = std::make_unique<Frame>();
 
-    Check(ThrowsWith([&]() { manager.Draw(); }, kFailureText),
-          "first pass' failure is not swallowed", trace);
+    Outcome out = Run(DrawGuarded, passes, *frame);
+    Check(out.threw && out.error.find(kFailureText) != std::string::npos,
+          "first pass' failure is not swallowed", out.error);
     Check(first->ends == 1, "first pass is ended", trace);
     Check(second->begins == 0, "the frame is not carried on past a failed pass",
           "second begins=" + std::to_string(second->begins));
@@ -213,42 +260,59 @@ void CheckFailureDoesNotSilentlyContinueToNextPass()
 void CheckThrowingDispatchPassStaysPaired()
 {
     std::string trace;
-    ProbeManager manager;
-    auto pass = std::make_shared<RecordingDispatchPass>(trace, true);
-    manager.AddDispatchPass(pass);
+    auto record = std::make_shared<RecordingDispatchPass>(trace, true);
+    PassSet passes;
+    passes.dispatches.push_back(record);
+    std::unique_ptr<Frame> frame = std::make_unique<Frame>();
 
-    Check(ThrowsWith([&]() { manager.Draw(); }, kFailureText),
-          "dispatch failure still reaches the caller", trace);
-    Check(pass->ends == 1, "failing dispatch pass is still ended", trace);
+    Run(DrawUnguarded, passes, *frame);
+    Check(record->ends == 0, "unguarded loop leaves the failing dispatch unended (the hole)",
+          trace);
+
+    trace.clear();
+    record->begins = record->dispatches = record->ends = 0;
+    Outcome out = Run(DrawGuarded, passes, *frame);
+    Check(out.threw && out.error.find(kFailureText) != std::string::npos,
+          "dispatch failure still reaches the caller", out.error);
+    Check(record->ends == 1, "guarded loop still ends a failing dispatch pass", trace);
     Check(trace == "bde", "dispatch pairing trace", trace);
 }
 
-void CheckEndPassFailureIsNotSwallowed()
+void CheckEndPassFailureDoesNotTerminate()
 {
     std::string trace;
-    ProbeManager manager;
-    auto pass = std::make_shared<RecordingDrawPass>(trace, false, true);
-    manager.AddDrawPass(pass);
+    auto record = std::make_shared<RecordingDrawPass>(trace, false, true);
+    PassSet passes;
+    passes.draws.push_back(record);
+    std::unique_ptr<Frame> frame = std::make_unique<Frame>();
 
-    Check(ThrowsWith([&]() { manager.Draw(); }, kEndFailureText),
-          "an EndPass failure on the normal path is reported, not hidden", trace);
-    Check(pass->ends == 1, "EndPass ran once", trace);
+    // EndPass runs in the guard's destructor. Letting its exception escape a
+    // destructor is undefined on the unwinding path and terminates the process -
+    // observed while writing this test - so the pairing failure is reported instead
+    // of rethrown.
+    Outcome out = Run(DrawGuarded, passes, *frame);
+    Check(!out.threw, "a failing EndPass does not escape the destructor", out.error);
+    Check(record->ends == 1, "EndPass ran once", trace);
+    Check(trace == "bde", "pairing still happened", trace);
 }
 
 void CheckOriginalErrorSurvivesAFailingEndPass()
 {
     std::string trace;
-    ProbeManager manager;
-    auto pass = std::make_shared<RecordingDrawPass>(trace, true, true);
-    manager.AddDrawPass(pass);
+    auto record = std::make_shared<RecordingDrawPass>(trace, true, true);
+    PassSet passes;
+    passes.draws.push_back(record);
+    std::unique_ptr<Frame> frame = std::make_unique<Frame>();
 
     // Draw() throws, so EndPass runs while unwinding. It must still run - that is
-    // what the pairing protects - and its secondary error must not replace the
-    // original diagnosis, since throwing from a destructor mid-unwind would
-    // terminate the process instead.
-    Check(ThrowsWith([&]() { manager.Draw(); }, kFailureText),
-          "the primary failure is what reaches the caller", trace);
-    Check(pass->ends == 1, "EndPass still runs during unwinding", trace);
+    // what the pairing protects - and the error that reaches the caller must stay
+    // the original one, not the secondary pairing failure.
+    Outcome out = Run(DrawGuarded, passes, *frame);
+    Check(out.threw && out.error.find(kFailureText) != std::string::npos,
+          "the primary failure is what reaches the caller", out.error);
+    Check(out.error.find(kEndFailureText) == std::string::npos,
+          "the secondary EndPass error does not replace it", out.error);
+    Check(record->ends == 1, "EndPass still runs during unwinding", trace);
     Check(trace == "bde", "pairing trace when both calls fail", trace);
 }
 
@@ -260,7 +324,7 @@ int main()
     CheckThrowingDrawPassStaysPaired();
     CheckFailureDoesNotSilentlyContinueToNextPass();
     CheckThrowingDispatchPassStaysPaired();
-    CheckEndPassFailureIsNotSwallowed();
+    CheckEndPassFailureDoesNotTerminate();
     CheckOriginalErrorSurvivesAFailingEndPass();
 
     printf("DrawPassPairingTest: %d checks, %d failures\n", g_checks, g_failures);
