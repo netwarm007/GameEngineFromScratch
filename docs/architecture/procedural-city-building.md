@@ -1,5 +1,11 @@
 # Procedural mixed-use building sample
 
+> **Process authority:** the end-to-end stage gates, roles, freeze/change
+> control, evidence rules and maintenance duties for this pipeline are defined
+> in [procedural-generation-workflow.md](procedural-generation-workflow.md).
+> This document remains the implementation guide and measured-evidence
+> reference for the generator, package format, runtime and Viewer.
+
 ## Project handoff
 
 The sample is an end-to-end pipeline: a parameterized building generator, a
@@ -58,6 +64,64 @@ real-Viewer checks. Interior fit-out and furniture begin only after the spatial
 structure and facade opening constraints are stable. This ordering prevents a
 facade adjustment from silently changing usable rooms, circulation, or furniture
 clearances.
+
+### Furniture support/contact: data boundary and limitations
+
+The procedural workflow now requires a geometric support/contact gate on each
+final stage-4 furniture export, before formal stage-5 visual or stage-6
+streaming verification. See
+[procedural-generation-workflow.md](procedural-generation-workflow.md),
+"Post-export furniture support/contact gate", for the required review,
+tolerance, support-chain rules, report and failure handling. This section
+records the current generator boundary; it does not claim that the gate is
+automated or that existing packages have passed it.
+
+The current source geometry is building-local, metre-scale, Z-up data
+([`geometry.py`](../../scripts/city_building/geometry.py),
+[`layout.py`](../../scripts/city_building/layout.py), and package metadata in
+[`metadata.py`](../../scripts/city_building/metadata.py)). A `Box` contains
+only `low`, `high`, `material`, `slope` and `slope_axis`; layout geometry is
+grouped under chunk names. Building metadata records rooms, routes, walls,
+stairs and other package properties, but does not identify each furniture
+instance/component, a bearing or mounting surface, or a support target/chain.
+The market `Stall` keeps solids and detail as box tuples, but does not add
+part-level support relations. For example, `LibraryBuilding.make` authors a
+table top and its legs as separate boxes without an assembly/support link;
+`LinearMarketBuilding.make` similarly emits the assembly seating as unrelated
+boxes. Materials such as `furniture`/`timber`, chunk membership, AABB height
+and arbitrary geometric touch therefore cannot reliably identify furniture,
+its intended support, or whether contact is load-bearing.
+
+Existing layout checks may assert that furniture geometry exists, and
+`CityBuildingWalk` checks player support, collision and route traversal around
+furniture. Neither is a geometric support test between a furniture item and
+its intended host. `Building.box` rejects empty/inverted authored boxes, and
+layout, package/export and runtime checks remain useful for their existing
+geometry-integrity, collision and route claims; none is a support-contact
+check. Source boxes and exported meshes make geometric contact candidates
+enumerable, but without semantic item/group/target labels a candidate pair
+cannot be promoted to a support verdict. The current automated
+furniture-support scope is therefore **none**; do not report an automated
+pass. Until those labels exist, the workflow's per-package report
+must inventory the final evaluated geometry and support chain, and the
+reviewer must inspect actual mesh contact locations (not only images, shadows
+or bounds). Ambiguous identities or surfaces are BLOCKED pending a revised
+export or geometry inspection, not waived.
+
+A future reusable checker requires stable per-instance furniture and part
+ids, assembly membership, an intent class, support-target ids, semantic
+bearing/mounting/anchor surfaces, applied transforms and units/axes, and
+evaluated geometry identity in the exported package. It can then validate the
+support graph and narrow-phase mesh contact; visual intent and exception
+approval remain human review. Introduce that contract together with exporter/
+package changes and focused contact tests; until then there is no safe
+general-purpose checker over the existing material/chunk/box data.
+
+This workflow addition does not modify, invalidate or retrofit old package
+files. Older packages have no evidence under this new gate and are not
+retroactively certified; if an older package is used for a new stage-5/6
+verification, run the gate against its exact export or mark the result
+BLOCKED. This documentation change does not repair any building instance.
 
 ### Site-first functional planning prototype
 
@@ -1312,6 +1376,17 @@ not enough: compare the rendered viewport with culling disabled at the same
 pose.
 
 ### PBR surfaces and interior lighting
+
+> Per-room interior wall/floor/ceiling/ceiling-mounted-equipment/clear-height
+> design, natural and artificial lighting (luminaires and actual light
+> sources), day/night scene states, exportable assets and Viewer verification
+> requirements are defined in
+> [procedural-generation-workflow.md](procedural-generation-workflow.md)
+> stage 4 and stage 5. The prototype finishes, fixtures, lighting and
+> lightmap behavior below are implementation evidence only; they do not
+> constitute a K-42 per-room design or acceptance, and no structural, fire,
+> code or illuminance/lighting-standard compliance is claimed.
+> K-42 per-room design records and Viewer verification remain [U].
 
 Regenerate the building package to get the new appearance. The exporter
 reuses the existing GEFS `redbricks2b`, `mahogfloor` and
