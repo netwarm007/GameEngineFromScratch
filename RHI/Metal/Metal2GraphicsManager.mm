@@ -1,5 +1,7 @@
 #import <Metal/Metal.h>
 
+#include <stdexcept>
+
 #include "Metal2RHI.h"
 #include "MetalView.h"
 #include "Metal2GraphicsManager.h"
@@ -95,19 +97,6 @@ void Metal2GraphicsManager::initializeGeometries(const Scene& scene) {
                 // Set the number of vertices in the vertex array.
                 // auto vertexCount = pMesh->GetVertexCount();
 
-                for (decltype(vertexPropertiesCount) i = 0; i < vertexPropertiesCount; i++) {
-                    const SceneObjectVertexArray& v_property_array = pMesh->GetVertexPropertyArray(i);
-
-                    const auto& attribute = v_property_array.GetAttributeName();
-                    const bool skinned = pMesh->GetSkin() &&
-                        (attribute == "position" || attribute == "normal" ||
-                         attribute == "tangent");
-                    [m_pRHI createVertexBuffer:v_property_array skinned:skinned];
-                }
-
-                const SceneObjectIndexArray& index_array = pMesh->GetIndexArray(0);
-                [m_pRHI createIndexBuffer:index_array];
-
                 MTLPrimitiveType mode;
                 switch (pMesh->GetPrimitiveType()) {
                     case PrimitiveType::kPrimitiveTypePointList:
@@ -130,120 +119,146 @@ void Metal2GraphicsManager::initializeGeometries(const Scene& scene) {
                         continue;
                 }
 
-                MTLIndexType type;
-                switch (index_array.GetIndexType()) {
-                    case IndexDataType::kIndexDataTypeInt8:
-                        // not supported
-                        assert(0);
-                        break;
-                    case IndexDataType::kIndexDataTypeInt16:
-                        type = MTLIndexTypeUInt16;
-                        break;
-                    case IndexDataType::kIndexDataTypeInt32:
-                        type = MTLIndexTypeUInt32;
-                        break;
-                    default:
-                        // not supported by OpenGL
-                        cerr << "Error: Unsupported Index Type " << index_array << endl;
-                        cerr << "Mesh: " << *pMesh << endl;
-                        cerr << "Geometry: " << *pGeometry << endl;
-                        continue;
+                for (decltype(vertexPropertiesCount) i = 0; i < vertexPropertiesCount; i++) {
+                    const SceneObjectVertexArray& v_property_array = pMesh->GetVertexPropertyArray(i);
+
+                    const auto& attribute = v_property_array.GetAttributeName();
+                    const bool skinned = pMesh->GetSkin() &&
+                        (attribute == "position" || attribute == "normal" ||
+                         attribute == "tangent");
+                    [m_pRHI createVertexBuffer:v_property_array skinned:skinned];
                 }
 
-                auto material_index = index_array.GetMaterialIndex();
-                auto material_key = pGeometryNode->GetMaterialRef(material_index);
-                auto material = scene.GetMaterial(material_key);
-
-                auto dbc = make_shared<MtlDrawBatchContext>();
-                dbc->batchIndex = batch_index++;
-                dbc->meshLOD = static_cast<uint32_t>(meshLod);
-                dbc->index_offset = index_offset++;
-                dbc->index_count = (uint32_t)index_array.GetIndexCount();
-                dbc->index_mode = mode;
-                dbc->index_type = type;
-                dbc->property_offset = v_property_offset;
-                dbc->property_count = vertexPropertiesCount;
-
-                auto it = material_map.find(material_key);
-                if (it == material_map.end()) {
-                    // load material textures
-                    if (material) {
-                        const auto pixels = GetMaterialSolidPixels(*material);
-                        auto solid_texture = [&](const std::array<uint8_t, 4>& pixel,
-                                                 const char* slot) {
-                            (void)slot;
-                            auto image = MakeSolidImage(pixel);
-                            adjust_image(image);
-                            auto texture = [m_pRHI createMaterialTexture:image];
-                            m_Textures.push_back(texture);
-                            return texture;
-                        };
-
-                        if (auto& texture = material->GetBaseColor().ValueMap) {
-                            auto image = texture->GetTextureImage();
-                            if (image) {
-                                adjust_image(*image);
-                                dbc->material.diffuseMap = [m_pRHI createMaterialTexture:*image];
-                                m_Textures.push_back(dbc->material.diffuseMap);
-                            }
-                        } else {
-                            dbc->material.diffuseMap = solid_texture(pixels.diffuse, "diffuse");
-                        }
-
-                        if (auto& texture = material->GetNormal().ValueMap) {
-                            auto image = texture->GetTextureImage();
-                            if (image) {
-                                adjust_image(*image);
-                                dbc->material.normalMap = [m_pRHI createMaterialTexture:*image];
-                                m_Textures.push_back(dbc->material.normalMap);
-                            }
-                        } else {
-                            dbc->material.normalMap = solid_texture(pixels.normal, "normal");
-                        }
-
-                        if (auto& texture = material->GetMetallic().ValueMap) {
-                            auto image = texture->GetTextureImage();
-                            if (image) {
-                                adjust_image(*image);
-                                dbc->material.metallicMap = [m_pRHI createMaterialTexture:*image];
-                                m_Textures.push_back(dbc->material.metallicMap);
-                            }
-                        } else {
-                            dbc->material.metallicMap = solid_texture(pixels.metallic, "metallic");
-                        }
-
-                        if (auto& texture = material->GetRoughness().ValueMap) {
-                            auto image = texture->GetTextureImage();
-                            if (image) {
-                                adjust_image(*image);
-                                dbc->material.roughnessMap = [m_pRHI createMaterialTexture:*image];
-                                m_Textures.push_back(dbc->material.roughnessMap);
-                            }
-                        } else {
-                            dbc->material.roughnessMap = solid_texture(pixels.roughness, "roughness");
-                        }
-
-                        if (auto& texture = material->GetAO().ValueMap) {
-                            auto image = texture->GetTextureImage();
-                            if (image) {
-                                adjust_image(*image);
-                                dbc->material.aoMap = [m_pRHI createMaterialTexture:*image];
-                                m_Textures.push_back(dbc->material.aoMap);
-                            }
-                        } else {
-                            dbc->material.aoMap = solid_texture(pixels.ao, "ao");
-                        }
-
-                        material_map.emplace(material_key, dbc->material);
+                // One draw batch per material index group (bark, leaf cards, ...)
+                // like the D3D12, OpenGL and Vulkan backends. Metal previously
+                // only ever submitted index group 0, so every submesh beyond the
+                // first of a mesh (the procedural vegetation catalog's leaf cards)
+                // never reached the color or shadow passes on Metal.
+                for (size_t group = 0; group < pMesh->GetIndexGroupCount(); ++group) {
+                    if (batch_index >= GfxConfiguration::kMaxDrawBatchCount) {
+                        throw std::runtime_error(
+                            "Metal draw batch capacity exceeded");
                     }
-                } else {
-                    dbc->material = it->second;
-                }
+                    const SceneObjectIndexArray& index_array = pMesh->GetIndexArray(group);
 
-                dbc->node = pGeometryNode;
+                    MTLIndexType type;
+                    switch (index_array.GetIndexType()) {
+                        case IndexDataType::kIndexDataTypeInt8:
+                            // not supported
+                            assert(0);
+                            break;
+                        case IndexDataType::kIndexDataTypeInt16:
+                            type = MTLIndexTypeUInt16;
+                            break;
+                        case IndexDataType::kIndexDataTypeInt32:
+                            type = MTLIndexTypeUInt32;
+                            break;
+                        default:
+                            // not supported by OpenGL
+                            cerr << "Error: Unsupported Index Type " << index_array << endl;
+                            cerr << "Mesh: " << *pMesh << endl;
+                            cerr << "Geometry: " << *pGeometry << endl;
+                            continue;
+                    }
 
-                for (uint32_t i = 0; i < GfxConfiguration::kMaxInFlightFrameCount; i++) {
-                    m_Frames[i].batchContexts.push_back(dbc);
+                    [m_pRHI createIndexBuffer:index_array];
+
+                    auto material_index = index_array.GetMaterialIndex();
+                    auto material_key = pGeometryNode->GetMaterialRef(material_index);
+                    auto material = scene.GetMaterial(material_key);
+
+                    auto dbc = make_shared<MtlDrawBatchContext>();
+                    dbc->batchIndex = batch_index++;
+                    dbc->meshLOD = static_cast<uint32_t>(meshLod);
+                    dbc->index_offset = index_offset++;
+                    dbc->index_count = (uint32_t)index_array.GetIndexCount();
+                    dbc->index_mode = mode;
+                    dbc->index_type = type;
+                    dbc->property_offset = v_property_offset;
+                    dbc->property_count = vertexPropertiesCount;
+
+                    auto it = material_map.find(material_key);
+                    if (it == material_map.end()) {
+                        // load material textures
+                        if (material) {
+                            const auto pixels = GetMaterialSolidPixels(*material);
+                            auto solid_texture = [&](const std::array<uint8_t, 4>& pixel,
+                                                     const char* slot) {
+                                (void)slot;
+                                auto image = MakeSolidImage(pixel);
+                                adjust_image(image);
+                                auto texture = [m_pRHI createMaterialTexture:image];
+                                m_Textures.push_back(texture);
+                                return texture;
+                            };
+
+                            if (auto& texture = material->GetBaseColor().ValueMap) {
+                                auto image = texture->GetTextureImage();
+                                if (image) {
+                                    adjust_image(*image);
+                                    dbc->material.diffuseMap = [m_pRHI createMaterialTexture:*image];
+                                    m_Textures.push_back(dbc->material.diffuseMap);
+                                }
+                            } else {
+                                dbc->material.diffuseMap = solid_texture(pixels.diffuse, "diffuse");
+                            }
+
+                            if (auto& texture = material->GetNormal().ValueMap) {
+                                auto image = texture->GetTextureImage();
+                                if (image) {
+                                    adjust_image(*image);
+                                    dbc->material.normalMap = [m_pRHI createMaterialTexture:*image];
+                                    m_Textures.push_back(dbc->material.normalMap);
+                                }
+                            } else {
+                                dbc->material.normalMap = solid_texture(pixels.normal, "normal");
+                            }
+
+                            if (auto& texture = material->GetMetallic().ValueMap) {
+                                auto image = texture->GetTextureImage();
+                                if (image) {
+                                    adjust_image(*image);
+                                    dbc->material.metallicMap = [m_pRHI createMaterialTexture:*image];
+                                    m_Textures.push_back(dbc->material.metallicMap);
+                                }
+                            } else {
+                                dbc->material.metallicMap = solid_texture(pixels.metallic, "metallic");
+                            }
+
+                            if (auto& texture = material->GetRoughness().ValueMap) {
+                                auto image = texture->GetTextureImage();
+                                if (image) {
+                                    adjust_image(*image);
+                                    dbc->material.roughnessMap = [m_pRHI createMaterialTexture:*image];
+                                    m_Textures.push_back(dbc->material.roughnessMap);
+                                }
+                            } else {
+                                dbc->material.roughnessMap = solid_texture(pixels.roughness, "roughness");
+                            }
+
+                            if (auto& texture = material->GetAO().ValueMap) {
+                                auto image = texture->GetTextureImage();
+                                if (image) {
+                                    adjust_image(*image);
+                                    dbc->material.aoMap = [m_pRHI createMaterialTexture:*image];
+                                    m_Textures.push_back(dbc->material.aoMap);
+                                }
+                            } else {
+                                dbc->material.aoMap = solid_texture(pixels.ao, "ao");
+                            }
+
+                            material_map.emplace(material_key, dbc->material);
+                        }
+                    } else {
+                        dbc->material = it->second;
+                    }
+
+                    dbc->node = pGeometryNode;
+
+                    for (uint32_t i = 0; i < GfxConfiguration::kMaxInFlightFrameCount; i++) {
+                        m_Frames[i].batchContexts.push_back(dbc);
+                    }
+
                 }
 
                 v_property_offset += vertexPropertiesCount;

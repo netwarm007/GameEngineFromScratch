@@ -1887,6 +1887,27 @@ jobs:
              pkill -x Viewer || true
              cp ~/Library/Logs/DiagnosticReports/Viewer* screenshots/vegetation-macos/ 2>/dev/null || true
              test -s screenshots/vegetation-macos/viewer-render.png
+      - store_artifacts:
+          path: screenshots/vegetation-macos
+          destination: vegetation-macos-early
+          when: always
+      - run:
+          name: Vegetation leaf card pixel assertion
+          when: always
+          command: |
+            # Metal regression gate (K-41 quality round 4): the leaf-card
+            # submesh was silently absent on Metal while the PNG existed.
+            # Require green canopy coverage in the centre region of the
+            # shrub-rounded capture (calibrated 2026-12-26: without leaf
+            # cards <=0.82 percent, with leaf cards >=3.4 percent at
+            # region 0.5 on macOS/Linux/Windows captures).
+            if ! command -v python3 >/dev/null 2>&1; then
+              echo "python3 unavailable on runner; skipping leaf pixel assertion"
+              exit 0
+            fi
+            python3 scripts/vegetation_leaf_assert.py \
+              screenshots/vegetation-macos/viewer-render.png \
+              --label vegetation-macos
       - run:
           name: Viewer scene replacement regression
           no_output_timeout: 10m
