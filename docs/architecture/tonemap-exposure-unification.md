@@ -1,7 +1,11 @@
 # K-49 — shared tone map and exposure (design)
 
-Status: design reviewed at the content level (2026-12-31) and open for user final review; no code
-in this change. Rulings from that pass are recorded in §7. Purpose: settle one tone curve and one
+Status: design reviewed at the content level (2026-12-31) and passed final review at the
+review seat on 2027-01-01; the "open for user final review" this document originally
+carried had no basis in the card's approval chain (§7 ruling 5). No production code in
+this change — only the §5.1a measurement harness. Rulings are recorded in §7.
+
+Purpose: settle one tone curve and one
 exposure value for the whole renderer, because every HDR brightness claim in the
 open work (K-40 sky/interior conclusions, K-44 §9 overbright analysis, K-45's
 `K45.0b`, K-39 P3 water shading) is currently unmeasurable while two curves
@@ -158,6 +162,72 @@ must be verified on all enabled platforms in CI, not locally.
    approved scenes beyond the accepted band, that is a decision for the user, not a detail to
    absorb in the implementation.
 
+### 5.1a The harness that exists now (`TEST_ToneMapParityTest`)
+
+Item 1 is in the repo as `Test/Framework/ToneMapParityTest.cpp`. It links nothing — no
+window, no GPU, no `Framework` — runs under `ctest -L fast`, and prints its tables
+instead of describing them. Its assertions bind this document to code: the §2 ladder is
+recomputed and compared against the published numbers, so editing either one alone turns
+the test red. Every table header carries the §1 call sites by `path:line`, because a
+curve number that does not say which site it belongs to is precisely the ambiguity this
+card exists to remove.
+
+Baseline facts about the curves in use today (exposure doubled, e in {0.25, 0.5, 1, 2, 4}):
+
+```
+doubling exposure moves the reinhard site by at most 0 RGBA8 codes
+doubling exposure moves the exposure site by at most 41 RGBA8 codes
+```
+
+The first line is §1's "there is no engine-side exposure at all" turned into a
+measurement: the PBR site is not merely unconfigured today, it is *unconfigurable* — the
+curve has no input for the value to act on. That is why the shared wrapper takes
+exposure as a parameter even in the behaviour-preserving slice.
+
+Screen on the S2 candidates (working range 0.05 … 2.00, e in {0.5, 1, 2}). Gate:
+monotone, `tonemap(0)=0`, no band inversion once quantized to RGBA8, `2e` never darkens,
+and `2e` visible — at least one code — inside every decade of that range.
+
+| candidate | verdict | min Δcodes from doubling exposure | first c whose code saturates at 255 (e=1) |
+| --- | --- | --- | --- |
+| A1 w=1 | screened out | 0.00 | 1.07 |
+| A1 w=2 | screened out | 0.00 | 2.10 |
+| A1 w=4 | PASS | 22.00 | 4.15 |
+| A1 w=8 | PASS | 22.00 | 7.99 |
+| A1 w=16 | PASS | 19.00 | 15.92 |
+| A2 | PASS | 14.00 | 5.68 |
+
+Two findings the §3 prose could not have produced on its own:
+
+- **A1 needs `w >= 4`.** At `w` = 1 or 2, `c*exposure` reaches the white point inside a
+  decade of the working range, so doubling exposure changes nothing there at all
+  (min Δcodes = 0.00): the curve is clipped flat across the very region an exposure
+  control is supposed to act on. The failing rows stay in the record rather than being
+  deleted — a clipped decade is the argument for a larger `w`, not a row to hide.
+- **Float32 costs nothing here.** The harness re-runs the same scan in the shader's own
+  precision and the saturation points agree to within one sample step of the scan
+  (0.24), so "the shader is float32" is not a reason to prefer one candidate.
+
+Per-site cost of switching, over 0.05 … 2.00 at e=1, both candidates in the same batch
+(single-side-first is out of bounds per §7 ruling 1):
+
+| site (`path:line`) | curve today | mean ΔA1 | max ΔA1 | mean ΔA2 | max ΔA2 |
+| --- | --- | --- | --- | --- | --- |
+| `Asset/Shaders/HLSL/pbr.frag.hlsl:156` | reinhard | 2.59 | 11.63 | 10.38 | 26.61 |
+| `Asset/Shaders/HLSL/skybox.frag.hlsl:19` | exposure | 7.79 | 16.86 | 0.00 | 0.00 |
+| `Asset/Shaders/HLSL/basic.frag.hlsl:133` | exposure | 7.79 | 16.86 | 0.00 | 0.00 |
+| `Asset/Effects/BasicLit.mgefx:151` | exposure | 7.79 | 16.86 | 0.00 | 0.00 |
+
+Read that as a shape, not a winner: A2 leaves the three exposure sites exactly as they
+are and moves only the PBR site, while A1 moves every site and moves the exposure sites
+more than it moves the PBR site. The unweighted sum of the four means is A1 = 25.95
+levels against A2 = 10.38 levels, and that sum is **not** the S2 criterion — §3's
+prediction is about pixel coverage, and coverage only comes from a real frame (§5.4).
+
+Out of this harness's reach, unchanged: the ≤2-level parity of §5.2 (needs the
+renderer's own camera on a real frame), the coverage-weighted comparison of §5.4, and
+`w` itself, which stays open until the S2 kickoff.
+
 ## 6. Slices
 
 | slice | content | evidence | depends on |
@@ -182,6 +252,20 @@ S1 is deliberately behaviour-preserving so the risky part (the curve switch) lan
 4. **`EXPOSURE=` in Radiance headers stays unread for now.** The author-side source of truth is the
    scene/config value; honouring file metadata would create a second one, so it needs its own
    ruling after §5 has numbers. Until then the risk is only recorded, in §8.
+
+5. **No user gate on this card, and none on K-39's code PRs** (2027-01-01). The board row
+   for this card reads `GEFS-主开(实施) → 司需(初核)` in its owner column; the
+   "open for user final review" this document carried at 12-31 was a step the review pass
+   had added to itself. Raising the user is limited to three cases: a user-set deadline, a
+   product or art baseline, or money. The same reading settles K-39's three code PRs —
+   merge is adjudicated at the review seat, conditional on the card's own acceptance gates,
+   three-platform CI green (local-only evidence does not count) and no cross-backend ABI
+   break. **The authority for an approval chain is the deadline row's owner column, not the
+   wording copied from the previous card.**
+
+6. **B's start condition is an event, not a date**: the K-33/K-43 G-buffer route settling
+   (§3B). Until then this card stays on branch A, whose shared function moves into B
+   verbatim, so A is not a detour.
 
 ## 8. Known limitations and follow-ups
 
