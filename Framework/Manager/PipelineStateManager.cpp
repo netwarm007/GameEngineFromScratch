@@ -11,6 +11,7 @@ using namespace std;
 #define PS_BASIC_SOURCE_FILE "basic.frag"
 #define VS_PBR_SOURCE_FILE "pbr.vert"
 #define PS_PBR_SOURCE_FILE "pbr.frag"
+#define PS_PBR_A2C_SOURCE_FILE "pbr_a2c.frag"
 #define CS_PBR_BRDF_SOURCE_FILE "integrateBRDF.comp"
 #define VS_SHADOWMAP_SOURCE_FILE "shadowmap.vert"
 #define PS_SHADOWMAP_SOURCE_FILE "shadowmap.frag"
@@ -99,7 +100,19 @@ int PipelineStateManager::Initialize() {
 
     pipelineState.pipelineStateName = "PBR";
     pipelineState.vertexShaderName = VS_PBR_SOURCE_FILE;
-    pipelineState.pixelShaderName = PS_PBR_SOURCE_FILE;
+    // Alpha-to-coverage cutout completion (K-41 quality round 4): each RHI
+    // already turns on alpha-to-coverage for this pipeline when the target
+    // is multisampled, but the hard discard in pbr.frag clamps the coverage
+    // drive range away from alpha < 0.5, which nullifies most of the MSAA
+    // edge benefit for leaf cutouts (GPU Gems 3, section 4.6 drives
+    // coverage from the full smooth alpha). With MSAA active, bind the
+    // discard-free permutation so cutout silhouettes resolve through the
+    // coverage mask; fully opaque materials keep alpha = 1 and render
+    // pixel-identically. Without MSAA there is no coverage mask, so the
+    // classic alpha-test permutation is kept.
+    pipelineState.pixelShaderName = pipelineState.sampleCount > 1
+        ? PS_PBR_A2C_SOURCE_FILE
+        : PS_PBR_SOURCE_FILE;
     RegisterPipelineState(pipelineState);
 
     pipelineState.pipelineStateName = "PBR BRDF CS";

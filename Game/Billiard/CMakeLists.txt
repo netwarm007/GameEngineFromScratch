@@ -51,7 +51,7 @@ endif()
 IF(APPLE AND (BUILD_ALL_DESKTOP_RHIS OR NOT VULKAN_APPLICATIONS))
     set(SHADER_SOURCES basic.vert basic.frag
     debug.vert debug.frag
-    pbr.vert pbr.frag
+    pbr.vert pbr.frag pbr_a2c.frag
     skybox.vert skybox.frag
     shadowmap.vert shadowmap.frag
     shadowmap_omni.vert shadowmap_omni.frag
