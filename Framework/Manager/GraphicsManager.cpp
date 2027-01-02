@@ -1,4 +1,5 @@
 #include "GraphicsManager.hpp"
+#include "ScopedPass.hpp"
 
 #include <cstring>
 #include <cmath>
@@ -292,16 +293,17 @@ bool GraphicsManager::UpdateConstants() {
 void GraphicsManager::Draw() {
     auto& frame = m_Frames[m_nFrameIndex];
 
+    // ScopedPass keeps BeginPass/EndPass paired when a pass throws mid-frame;
+    // see Framework/Manager/ScopedPass.hpp for why an unended pass is not
+    // cosmetic on any backend.
     for (auto& pDispatchPass : m_DispatchPasses) {
-        pDispatchPass->BeginPass(frame);
+        ScopedPass<IDispatchPass> passScope(*pDispatchPass, frame);
         pDispatchPass->Dispatch(frame);
-        pDispatchPass->EndPass(frame);
     }
 
     for (auto& pDrawPass : m_DrawPasses) {
-        pDrawPass->BeginPass(frame);
+        ScopedPass<IDrawPass> passScope(*pDrawPass, frame);
         pDrawPass->Draw(frame);
-        pDrawPass->EndPass(frame);
     }
 }
 

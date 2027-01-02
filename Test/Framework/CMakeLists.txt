@@ -75,3 +75,12 @@ add_executable(PhysicsSceneIntegrationTest PhysicsSceneIntegrationTest.cpp)
 target_link_libraries(PhysicsSceneIntegrationTest PRIVATE
     BulletPhysics MyPhysics Parser AssetIO PlatformAssetIO SplashSequence)
 add_test(NAME TEST_PhysicsSceneIntegrationTest COMMAND PhysicsSceneIntegrationTest)
+
+# K-39 (#165) pairing assertion: BeginPass/EndPass stay paired when a pass throws.
+# The test needs no window, no GPU and no engine class - only Frame, the two pass
+# interfaces and the ScopedPass header - but it links the Framework aggregate the
+# same way GuiSubPassLayoutTest does, which is the shape proven on all three
+# platforms and supplies the Guid symbols Frame's members reference.
+add_executable(DrawPassPairingTest DrawPassPairingTest.cpp)
+target_link_libraries(DrawPassPairingTest PRIVATE Framework PlatformInterface)
+add_test(NAME TEST_DrawPassPairingTest COMMAND DrawPassPairingTest)

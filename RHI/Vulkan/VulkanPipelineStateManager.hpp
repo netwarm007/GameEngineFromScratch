@@ -16,6 +16,14 @@ struct VulkanPipelineState : public PipelineState {
     std::vector<Stage> stages;
     vk::UniquePipeline pipelineState;
 
+    // K-39 P1.2: compute pipelines additionally carry a layout whose storage
+    // range covers every usable u-slot, used only by a staged region that binds
+    // more than one image. Graphics paths never see these.
+    vk::UniqueDescriptorSetLayout stagedDescriptorSetLayout;
+    vk::UniquePipelineLayout stagedPipelineLayout;
+    vk::UniquePipeline stagedPipelineState;
+    uint32_t stagedStorageSlots = 1;
+
     explicit VulkanPipelineState(const PipelineState& state) : PipelineState(state) {}
 };
 

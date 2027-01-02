@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <string_view>
 
+#include "ComputeStructure.hpp"
 #include "VulkanShaderBindings.hpp"
 
 using namespace My;
@@ -186,6 +187,33 @@ bool VulkanPipelineStateManager::InitializePipelineState(
         const auto stages = ShaderStages(*state);
         state->pipelineState = device.createComputePipelineUnique(
             {}, vk::ComputePipelineCreateInfo({}, stages.front(), *state->pipelineLayout)).value;
+
+        // K-39 P1.2: a staged region binds several storage images, so compute
+        // pipelines also get a multi-slot variant. Each u-slot is its own
+        // binding (the shared HLSL maps u0, u1, ... to consecutive binding
+        // numbers), mirroring how the sampled-image range above is declared.
+        // The single-binding layout stays exactly what it was, because that is
+        // the layout the legacy BRDF path keeps using.
+        // MoltenVK-backed drivers report a small per-stage writeable-image limit
+        // (Metal itself caps shader-write textures per encoder), so the variant
+        // is clamped to what the device actually allows instead of always
+        // declaring the full engine range.
+        const auto perStage = m_rhi.GetPhysicalDevice().getProperties()
+                                  .limits.maxPerStageDescriptorStorageImages;
+        const uint32_t stagedSlots = (std::min)(
+            kMaxComputeStorageSlots, (std::max)(1u, perStage));
+        state->stagedStorageSlots = stagedSlots;
+        auto multiBindings = bindings;
+        for (uint32_t slot = 1; slot < stagedSlots; ++slot) {
+            multiBindings.emplace_back(kStorageImageBase + slot,
+                                       vk::DescriptorType::eStorageImage, 1, visibility);
+        }
+        state->stagedDescriptorSetLayout =
+            device.createDescriptorSetLayoutUnique({{}, multiBindings});
+        state->stagedPipelineLayout = device.createPipelineLayoutUnique(
+            {{}, *state->stagedDescriptorSetLayout});
+        state->stagedPipelineState = device.createComputePipelineUnique(
+            {}, vk::ComputePipelineCreateInfo({}, stages.front(), *state->stagedPipelineLayout)).value;
     }
     *ppPipelineState = state.release();
     return true;
