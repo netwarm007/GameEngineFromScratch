@@ -80,6 +80,12 @@ class D3d12GraphicsManager : public GraphicsManager {
     bool SupportsComputeStages() const final { return true; }
     void BindTextureForAccess(Texture2D& texture, const uint32_t slot_index,
                               const ComputeAccess access) final;
+    // K-39 P1.3: typed storage buffers, used for per-stage parameters and for
+    // the spectral data an FFT chain ping-pongs between frames.
+    void CreateStorageBuffer(ComputeBuffer& buffer) final;
+    void ReleaseStorageBuffer(ComputeBuffer& buffer) final;
+    void BindBufferForAccess(ComputeBuffer& buffer, const uint32_t slot_index,
+                             const ComputeAccess access) final;
 
     void BindTexture(Texture2D& texture, const uint32_t slot_index) final;
     void BindDebugTexture(Texture2D& texture, const uint32_t slot_index) final;

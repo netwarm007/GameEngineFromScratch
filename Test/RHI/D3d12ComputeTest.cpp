@@ -105,7 +105,7 @@ int main(int argc, char** argv) {
         rhi.SetComputePipelineState(pipeline, root);
         rhi.BindComputeTexture(texture, descriptors);
         rhi.Dispatch(2, 2, 1);
-        rhi.EndCompute(texture);
+        rhi.EndCompute();
     }
 
     D3D12_PLACED_SUBRESOURCE_FOOTPRINT layout{};
@@ -195,7 +195,7 @@ int main(int argc, char** argv) {
     rhi.SetComputePipelineState(shadowPipeline, shadowRoot);
     rhi.BindComputeTexture(texture, descriptors);
     rhi.Dispatch(1, 1, 1);
-    rhi.EndCompute(texture);
+    rhi.EndCompute();
     if (FAILED(allocator->Reset()) || FAILED(list->Reset(allocator, nullptr))) return 1;
     list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
     if (FAILED(list->Close())) return 1;

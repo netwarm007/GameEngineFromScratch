@@ -145,13 +145,20 @@ class D3d12RHI {
     void BindComputeTexture(ID3D12Resource* texture,
                             ID3D12DescriptorHeap* descriptorHeap,
                             uint32_t slot);
+    // Structured-buffer form of the same binding (K-39 P1.3): the region's UAV
+    // table covers textures and buffers, and a buffer view carries the element
+    // stride instead of a pixel format.
+    void BindComputeBuffer(ID3D12Resource* buffer,
+                           ID3D12DescriptorHeap* descriptorHeap,
+                           uint32_t slot, uint32_t stride, uint32_t elements);
     // Orders the stages of a compute region: publishes the writes of the
     // dispatch that just ran before the next stage reads them.
     void ComputeUAVBarrier();
     void Dispatch(uint32_t width, uint32_t height, uint32_t depth);
-    void EndCompute(ID3D12Resource* texture);
-    // Closes a staged region: returns every resource the region touched to
-    // COMMON and submits.
+    // Closes a compute region: returns every resource the region touched to
+    // COMMON and submits. There is deliberately no single-resource variant -
+    // a region tracks all its bindings, and closing only one of them leaves
+    // the others stuck in unordered-access state.
     void EndCompute();
     void BeginPass(const Vector3f& clearColor, bool clear = true);
     void SetPipelineState(ID3D12PipelineState* pPipelineState);
@@ -184,6 +191,7 @@ class D3d12RHI {
     void msaaResolve();
     void beginSingleTimeCommands();
     void endSingleTimeCommands();
+    void TrackComputeResource(ID3D12Resource* resource);
     void submitComputeCommands();
     void waitOnFrame();
     void moveToNextFrame();
