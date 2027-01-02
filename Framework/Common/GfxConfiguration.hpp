@@ -48,6 +48,14 @@ struct GfxConfiguration {
     static const uint32_t kMaxShadowMapCount{8};
     static const uint32_t kMaxGlobalShadowMapCount{1};
     static const uint32_t kMaxCubeShadowMapCount{2};
+    // Cascaded sun shadows (K-41 round 5, step 6): casters of one sun occupy
+    // consecutive slices of the shared global shadow map array, so the sun
+    // pool holds kMaxGlobalShadowMapCount x kMaxCsmCascades layers at most.
+    static const uint32_t kMaxCsmCascades{4};
+
+    // Active cascade count for sun lights; 0 or 1 keeps the legacy single
+    // global shadow map. Uploaded per frame by PrepareSceneLights.
+    uint32_t csmCascadeCount{0};
 
     static const uint32_t kShadowMapWidth = 512;       // normal shadow map
     static const uint32_t kShadowMapHeight = 512;      // normal shadow map

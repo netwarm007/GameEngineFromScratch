@@ -38,7 +38,9 @@ int VulkanGraphicsManager::Initialize() {
             ~Rollback() { if (active) owner.Finalize(); }
         } rollback{*this};
         if (m_rhi.GetPhysicalDevice().getProperties().limits.maxUniformBufferRange < sizeof(LightInfo)) {
-            throw std::runtime_error("Vulkan renderer requires the shared 28800-byte light uniform range");
+            throw std::runtime_error(
+                "Vulkan renderer requires the shared 32000-byte light "
+                "uniform range");
         }
         InitializeFallbacks();
         if (m_rhi.HasSurface()) {

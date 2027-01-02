@@ -29,6 +29,9 @@ const AppDescriptor& GetAppDescriptor() {
                                    EngineModule::Animation);
             },
         .rhiSelectionUi = true,
+        // K-41 round 5 step 6: Viewer scenes render the sun with four
+        // cascaded shadow maps; "-csm 0" restores the legacy single map.
+        .defaultCsmCascades = GfxConfiguration::kMaxCsmCascades,
     };
     return descriptor;
 }

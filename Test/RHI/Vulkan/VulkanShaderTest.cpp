@@ -68,6 +68,11 @@ void PrintAbi() {
     FIELD(Light, lightDirection);
     FIELD(Light, lightDistAttenCurveParams);
     FIELD(Light, lightAngleAttenCurveParams);
+    FIELD(Light, lightShadowOnly);
+    FIELD(Light, csmCascadeCount);
+    FIELD(Light, csmFirstCasterEntry);
+    FIELD(Light, csmPadding0);
+    FIELD(Light, csmParams);
     SIZE(DebugConstants);
     FIELD(DebugConstants, front_color);
     FIELD(DebugConstants, back_color);

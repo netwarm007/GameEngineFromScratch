@@ -296,6 +296,22 @@ inline int EngineMain(int argc, char** argv, const AppDescriptor& descriptor) {
     config.fixOpenGLPerspectiveMatrix = true;
 #endif
 #endif
+    // K-41 round 5: sun shadow cascades. The descriptor opts the application
+    // in; "-csm <n>" overrides the budget per run for verification captures.
+    config.csmCascadeCount = descriptor.defaultCsmCascades;
+    for (int i = 1; i + 1 < argc; ++i) {
+        if (std::string(argv[i]) == "-csm") {
+            const int cascades = std::atoi(argv[i + 1]);
+            if (cascades < 0 ||
+                cascades > static_cast<int>(
+                    GfxConfiguration::kMaxCsmCascades)) {
+                std::cerr << "Invalid -csm value; expected 0.."
+                          << GfxConfiguration::kMaxCsmCascades << '\n';
+                return 1;
+            }
+            config.csmCascadeCount = static_cast<uint32_t>(cascades);
+        }
+    }
 #if !defined(MYGE_RUNTIME_RHI)
 #if defined(MYGE_USE_VULKAN)
     VulkanApplication app(config);

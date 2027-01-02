@@ -62,7 +62,19 @@ struct Light {
     Vector4f lightDirection;                  // 16 bytes
     Vector4f lightDistAttenCurveParams[2];    // 32 bytes
     Vector4f lightAngleAttenCurveParams[2];   // 32 bytes
-};                                            // totle 288 bytes
+    // Cascaded sun shadows (K-41 quality round 5, step 6). A sun light with
+    // csmCascadeCount > 0 delegates depth rendering to its caster entries
+    // (csmFirstCasterEntry .. + csmCascadeCount - 1), which are
+    // lightShadowOnly = 1 lights carrying one fitted view/projection pair and
+    // one global-shadow-map layer each; the shader picks the cascade whose
+    // csmParams.x split distance covers the fragment view depth. With
+    // csmCascadeCount = 0 every light behaves as before.
+    int32_t lightShadowOnly;                  // 4 bytes
+    int32_t csmCascadeCount;                  // 4 bytes
+    int32_t csmFirstCasterEntry;              // 4 bytes
+    int32_t csmPadding0;                      // 4 bytes
+    Vector4f csmParams;                       // 16 bytes; x: split far distance
+};                                            // total 320 bytes
 
 unistruct PerFrameConstants REGISTER(b10) {
     Matrix4X4f viewMatrix;        // 64 bytes
