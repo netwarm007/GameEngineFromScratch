@@ -20,8 +20,15 @@ FLEX_TARGET(MGEMXScanner MGEMX.l ${CMAKE_CURRENT_BINARY_DIR}/MGEMX.scanner.gener
 )
 
 add_library(Parser OGEX.cpp
+    GLB.cpp
+    cgltf_impl.c
     ${BISON_MGEMXParser_OUTPUTS}
     ${FLEX_MGEMXScanner_OUTPUTS})
+
+# K-38: cgltf (pinned submodule v1.13) is header-only with one implementation
+# TU (cgltf_impl.c); only the Parser target consumes it.
+target_include_directories(Parser PUBLIC
+    "${PROJECT_SOURCE_DIR}/External/src/cgltf")
 
 target_link_libraries(Parser
     ${OPENGEX_LIBRARY}

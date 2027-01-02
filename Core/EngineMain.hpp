@@ -30,6 +30,7 @@
 #include "MemoryManager.hpp"
 #include "GuiContext.hpp"
 #include "OGEX.hpp"
+#include "SceneParserRouter.hpp"
 #include "Bullet/BulletPhysicsManager.hpp"
 #include "SceneManager.hpp"
 #include "SceneResourceLoader.hpp"
@@ -309,7 +310,7 @@ inline int EngineMain(int argc, char** argv, const AppDescriptor& descriptor) {
 #endif
     AssetLoader assetLoader;
     MemoryManager memoryManager;
-    OgexParser sceneParser;
+    SceneParserRouter sceneParser;
     SceneResourceLoader sceneResources(assetLoader);
     SceneManager sceneManager(assetLoader, sceneParser, sceneResources);
     BulletPhysicsManager physicsManager(sceneManager);

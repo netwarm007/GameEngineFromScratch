@@ -3,6 +3,7 @@ set(FRAMEWORK_TEST_CASES
     AssetLoaderTest 
     ComputeStageTest
     GeomMathTest
+    GlbParserTest
     GuiSubPassLayoutTest
     ImageTest
     SceneGraphTest
